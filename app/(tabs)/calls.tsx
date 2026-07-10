@@ -328,6 +328,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   filtersContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: Layout.spacing.lg,
     paddingBottom: Layout.spacing.sm,
     gap: 8,

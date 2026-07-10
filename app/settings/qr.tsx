@@ -77,7 +77,7 @@ export default function QrCodeScreen() {
 
   const cardBg = isDark ? '#1C2128' : '#FFF';
   const borderColor = isDark ? '#30363D' : '#E1E4E8';
-  const qrColor = isDark ? '#E6EDF2' : '#0D1117';
+  const qrColor = '#0D1117'; // Always dark for scannability against white qrBorderBox
 
   // Make QR code box smaller for mobile screens to fit nicely
   const qrBoxSize = Math.min(width - 64, 260);
