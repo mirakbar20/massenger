@@ -280,16 +280,17 @@ export default function EditProfileScreen() {
 
           <View style={styles.bioWrapper}>
             <AppTextInput
-              label="О себе"
+              label={`О себе (${80 - bio.length} симв.)`}
               placeholder="Расскажите о себе"
               value={bio}
               onChangeText={setBio}
               multiline
               numberOfLines={3}
+              maxLength={80}
               icon="information-circle-outline"
             />
             <Text style={[styles.fieldDescription, { color: colors.textSecondary }]}>
-              Любые подробности, например: возраст, род занятий или город.
+              Любые подробности, например: возраст, род занятий или город (макс. 80 символов).
             </Text>
           </View>
 
