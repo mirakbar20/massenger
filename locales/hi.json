@@ -1,0 +1,65 @@
+{
+  "tabs": {
+    "chats": "चैट्स",
+    "calls": "कॉल्स",
+    "profile": "प्रोफ़ाइल"
+  },
+  "chats": {
+    "title": "चैट्स",
+    "search": "चैट्स खोजें...",
+    "filter_all": "सभी",
+    "filter_personal": "व्यक्तिगत",
+    "filter_groups": "समूह",
+    "filter_unread": "अपठित"
+  },
+  "profile": {
+    "title": "प्रोफ़ाइल",
+    "online": "ऑनलाइन",
+    "get_premium": "प्रीमियम प्राप्त करें",
+    "settings": "सेटिंग्स",
+    "language": "भाषा",
+    "notifications": "सूचनाएं और ध्वनियां",
+    "privacy": "गोपनीयता",
+    "data_storage": "डेटा और स्टोरेज",
+    "appearance": "प्रकटन",
+    "logout": "लॉग आउट"
+  },
+  "sidebar": {
+    "chats": "चैट्स",
+    "projects": "प्रोजेक्ट्स",
+    "voice_rooms": "वॉयस रूम्स",
+    "integrations": "एकीकरण",
+    "workflow": "कार्यप्रवाह",
+    "assistant": "निजी सहायक",
+    "settings": "सेटिंग्स",
+    "new": "नया"
+  },
+  "widgets": {
+    "team_hub": "टीम हब",
+    "files": "फ़ाइलें",
+    "plan": "योजना",
+    "members": "सदस्य",
+    "connect": "कनेक्ट करें",
+    "video": "वीडियो",
+    "audio": "ऑडियो",
+    "screen": "स्क्रीन",
+    "screen_share": "स्क्रीन शेयर",
+    "ai_toolkit": "एआई टूलकिट",
+    "translate_thread": "थ्रेड का अनुवाद करें",
+    "refine_code": "कोड सुधारें",
+    "find_kb": "नॉलेज बेस खोजें",
+    "generate_asset": "एसेट जनरेट करें",
+    "kanban": "कानबन",
+    "project": "प्रोजेक्ट"
+  },
+  "languages": {
+    "en": "English",
+    "ru": "Русский",
+    "es": "Español",
+    "fr": "Français",
+    "de": "Deutsch",
+    "zh": "中文",
+    "ar": "العربية",
+    "hi": "हिन्दी"
+  }
+}

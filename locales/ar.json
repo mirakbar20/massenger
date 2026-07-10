@@ -1,0 +1,65 @@
+{
+  "tabs": {
+    "chats": "الدردشات",
+    "calls": "المكالمات",
+    "profile": "الملف الشخصي"
+  },
+  "chats": {
+    "title": "الدردشات",
+    "search": "البحث في الدردشات...",
+    "filter_all": "الكل",
+    "filter_personal": "شخصي",
+    "filter_groups": "مجموعات",
+    "filter_unread": "غير مقروء"
+  },
+  "profile": {
+    "title": "الملف الشخصي",
+    "online": "متصل",
+    "get_premium": "احصل على بريميوم",
+    "settings": "الإعدادات",
+    "language": "اللغة",
+    "notifications": "الإشعارات والأصوات",
+    "privacy": "الخصوصية",
+    "data_storage": "البيانات والتخزين",
+    "appearance": "المظهر",
+    "logout": "تسجيل الخروج"
+  },
+  "sidebar": {
+    "chats": "الدردشات",
+    "projects": "المشاريع",
+    "voice_rooms": "غرف الصوت",
+    "integrations": "التكاملات",
+    "workflow": "سير العمل",
+    "assistant": "المساعد الشخصي",
+    "settings": "الإعدادات",
+    "new": "جديد"
+  },
+  "widgets": {
+    "team_hub": "مركز الفريق",
+    "files": "الملفات",
+    "plan": "الخطة",
+    "members": "الأعضاء",
+    "connect": "اتصال",
+    "video": "فيديو",
+    "audio": "صوت",
+    "screen": "الشاشة",
+    "screen_share": "مشاركة الشاشة",
+    "ai_toolkit": "أدوات الذكاء الاصطناعي",
+    "translate_thread": "ترجمة المحادثة",
+    "refine_code": "تحسين الكود",
+    "find_kb": "البحث في قاعدة المعرفة",
+    "generate_asset": "توليد مورد",
+    "kanban": "كانبان",
+    "project": "مشروع"
+  },
+  "languages": {
+    "en": "English",
+    "ru": "Русский",
+    "es": "Español",
+    "fr": "Français",
+    "de": "Deutsch",
+    "zh": "中文",
+    "ar": "العربية",
+    "hi": "हिन्दी"
+  }
+}

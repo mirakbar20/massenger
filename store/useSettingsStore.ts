@@ -1,0 +1,136 @@
+import { create } from 'zustand';
+import { persist, createJSONStorage } from 'zustand/middleware';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useThemeStore } from './useThemeStore';
+
+export interface ChatFolder {
+  id: string;
+  name: string;
+  filters: ('personal' | 'groups' | 'unread' | 'projects')[];
+}
+
+interface SettingsState {
+  // Notifications
+  pushNotifications: boolean;
+  messageSounds: boolean;
+  vibration: boolean;
+  messagePreview: boolean;
+  
+  // Privacy
+  lastSeen: 'everyone' | 'contacts' | 'nobody';
+  readReceipts: boolean;
+  whoCanCallMe: 'everyone' | 'contacts' | 'nobody';
+  appLock: boolean;
+
+  // Storage & Data
+  autoDownloadWiFi: boolean;
+  autoDownloadCellular: boolean;
+  dataSaver: boolean;
+
+  // Appearance
+  theme: 'light' | 'dark' | 'auto' | 'neon' | 'ocean';
+  textSize: number; // 12 to 24
+
+  // Translation
+  nativeLanguage: string;
+  autoTranslatePremium: boolean;
+
+  // Chat Folders
+  folders: ChatFolder[];
+
+  // Advanced settings
+  onboardingReset: boolean;
+
+  // Audio & Video
+  microphoneEnabled: boolean;
+  cameraEnabled: boolean;
+  noiseSuppression: boolean;
+  hdVideo: boolean;
+  screenSharing: boolean;
+
+  // Battery & Animation
+  reduceAnimations: boolean;
+  lowPowerMode: boolean;
+  animatedBackgrounds: boolean;
+  compactMode: boolean;
+  mediaAutoplay: boolean;
+
+  // Actions
+  setSetting: <K extends keyof Omit<SettingsState, 'setSetting'>>(key: K, value: SettingsState[K]) => void;
+  addFolder: (folder: ChatFolder) => void;
+  removeFolder: (id: string) => void;
+}
+
+export const useSettingsStore = create<SettingsState>()(
+  persist(
+    (set, get) => ({
+      // Notifications
+      pushNotifications: true,
+      messageSounds: true,
+      vibration: true,
+      messagePreview: true,
+
+      // Privacy
+      lastSeen: 'everyone',
+      readReceipts: true,
+      whoCanCallMe: 'everyone',
+      appLock: false,
+
+      // Storage
+      autoDownloadWiFi: true,
+      autoDownloadCellular: false,
+      dataSaver: false,
+
+      // Appearance
+      theme: 'auto',
+      textSize: 16,
+
+      // Translation
+      nativeLanguage: 'ru',
+      autoTranslatePremium: false,
+
+      // Chat Folders
+      folders: [
+        { id: 'f-1', name: 'Личные', filters: ['personal'] },
+        { id: 'f-2', name: 'Группы', filters: ['groups'] },
+      ],
+
+      // Advanced Settings
+      onboardingReset: false,
+
+      // Audio & Video
+      microphoneEnabled: true,
+      cameraEnabled: true,
+      noiseSuppression: true,
+      hdVideo: false,
+      screenSharing: false,
+
+      // Battery & Animation
+      reduceAnimations: false,
+      lowPowerMode: false,
+      animatedBackgrounds: true,
+      compactMode: false,
+      mediaAutoplay: true,
+
+      setSetting: (key, value) => {
+        set({ [key]: value });
+        if (key === 'theme') {
+          const themeName = value === 'auto' ? 'system' : (value as any);
+          useThemeStore.getState().setTheme(themeName);
+        }
+      },
+
+      addFolder: (folder) => set((state) => ({
+        folders: [...state.folders, folder]
+      })),
+
+      removeFolder: (id) => set((state) => ({
+        folders: state.folders.filter(f => f.id !== id)
+      }))
+    }),
+    {
+      name: 'messenger-settings',
+      storage: createJSONStorage(() => AsyncStorage),
+    }
+  )
+);

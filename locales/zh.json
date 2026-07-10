@@ -1,0 +1,65 @@
+{
+  "tabs": {
+    "chats": "聊天",
+    "calls": "通话",
+    "profile": "个人资料"
+  },
+  "chats": {
+    "title": "聊天",
+    "search": "搜索聊天...",
+    "filter_all": "全部",
+    "filter_personal": "个人",
+    "filter_groups": "群组",
+    "filter_unread": "未读"
+  },
+  "profile": {
+    "title": "个人资料",
+    "online": "在线",
+    "get_premium": "获取高级版",
+    "settings": "设置",
+    "language": "语言",
+    "notifications": "通知与声音",
+    "privacy": "隐私",
+    "data_storage": "数据与存储",
+    "appearance": "外观",
+    "logout": "退出登录"
+  },
+  "sidebar": {
+    "chats": "聊天",
+    "projects": "项目",
+    "voice_rooms": "语音室",
+    "integrations": "集成",
+    "workflow": "工作流",
+    "assistant": "个人助手",
+    "settings": "设置",
+    "new": "新"
+  },
+  "widgets": {
+    "team_hub": "团队中心",
+    "files": "文件",
+    "plan": "计划",
+    "members": "成员",
+    "connect": "连接",
+    "video": "视频",
+    "audio": "音频",
+    "screen": "屏幕",
+    "screen_share": "屏幕共享",
+    "ai_toolkit": "AI工具",
+    "translate_thread": "翻译对话",
+    "refine_code": "优化代码",
+    "find_kb": "查找知识库",
+    "generate_asset": "生成资产",
+    "kanban": "看板",
+    "project": "项目"
+  },
+  "languages": {
+    "en": "English",
+    "ru": "Русский",
+    "es": "Español",
+    "fr": "Français",
+    "de": "Deutsch",
+    "zh": "中文",
+    "ar": "العربية",
+    "hi": "हिन्दी"
+  }
+}

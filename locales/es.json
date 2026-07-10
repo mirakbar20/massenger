@@ -1,0 +1,65 @@
+{
+  "tabs": {
+    "chats": "Chats",
+    "calls": "Llamadas",
+    "profile": "Perfil"
+  },
+  "chats": {
+    "title": "Chats",
+    "search": "Buscar chats...",
+    "filter_all": "Todos",
+    "filter_personal": "Personal",
+    "filter_groups": "Grupos",
+    "filter_unread": "No leídos"
+  },
+  "profile": {
+    "title": "Perfil",
+    "online": "En línea",
+    "get_premium": "Obtener Premium",
+    "settings": "Ajustes",
+    "language": "Idioma",
+    "notifications": "Notificaciones y Sonidos",
+    "privacy": "Privacidad",
+    "data_storage": "Datos y Almacenamiento",
+    "appearance": "Apariencia",
+    "logout": "Cerrar Sesión"
+  },
+  "sidebar": {
+    "chats": "Chats",
+    "projects": "Proyectos",
+    "voice_rooms": "Salas de Voz",
+    "integrations": "Integraciones",
+    "workflow": "Flujo de Trabajo",
+    "assistant": "Asistente Personal",
+    "settings": "Ajustes",
+    "new": "nuevo"
+  },
+  "widgets": {
+    "team_hub": "Centro de Equipo",
+    "files": "Archivos",
+    "plan": "Plan",
+    "members": "Miembros",
+    "connect": "Conectar",
+    "video": "Video",
+    "audio": "Audio",
+    "screen": "Pantalla",
+    "screen_share": "Compartir Pantalla",
+    "ai_toolkit": "Herramientas de IA",
+    "translate_thread": "Traducir Hilo",
+    "refine_code": "Refinar Código",
+    "find_kb": "Buscar en Base de Conocimientos",
+    "generate_asset": "Generar Recurso",
+    "kanban": "Kanban",
+    "project": "Proyecto"
+  },
+  "languages": {
+    "en": "English",
+    "ru": "Русский",
+    "es": "Español",
+    "fr": "Français",
+    "de": "Deutsch",
+    "zh": "中文",
+    "ar": "العربية",
+    "hi": "हिन्दी"
+  }
+}

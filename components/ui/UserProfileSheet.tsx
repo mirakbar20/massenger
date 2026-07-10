@@ -1,0 +1,494 @@
+import React, { useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  Pressable,
+  Modal,
+  TextInput,
+  Dimensions,
+  Alert,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAppTheme } from '@/hooks/useAppTheme';
+import { Layout } from '@/constants/Layout';
+import { Avatar } from './Avatar';
+import { supabase } from '@/lib/supabase';
+import { useAuthStore } from '@/store/useAuthStore';
+import { router } from 'expo-router';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+interface UserProfileProps {
+  visible: boolean;
+  onClose: () => void;
+  userId: string;
+  userName?: string;
+  userAvatar?: string;
+}
+
+interface UserData {
+  id: string;
+  username: string;
+  full_name: string;
+  avatar_url: string;
+  phone: string;
+  birthday: string;
+  bio: string;
+  status: string;
+  last_seen: string;
+}
+
+export function UserProfileSheet({ visible, onClose, userId, userName, userAvatar }: UserProfileProps) {
+  const { colors, isDark } = useAppTheme();
+  const currentUser = useAuthStore((state) => state.user);
+  const [userData, setUserData] = useState<UserData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [showMoreActions, setShowMoreActions] = useState(false);
+
+  // Contact state
+  const [contact, setContact] = useState<any>(null);
+  const [showEditContact, setShowEditContact] = useState(false);
+  const [customName, setCustomName] = useState('');
+
+  // Block state
+  const [isBlocked, setIsBlocked] = useState(false);
+
+  useEffect(() => {
+    if (visible && userId) {
+      fetchUserData();
+      checkContact();
+      checkBlocked();
+    }
+  }, [visible, userId]);
+
+  const fetchUserData = async () => {
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', userId)
+        .single();
+      if (!error && data) setUserData(data);
+    } catch (err) {
+      if (__DEV__) console.warn('Failed to fetch user:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const checkContact = async () => {
+    if (!currentUser) return;
+    try {
+      const { data, error } = await supabase
+        .from('contacts')
+        .select('*')
+        .eq('user_id', currentUser.id)
+        .eq('contact_id', userId)
+        .single();
+      if (!error && data) {
+        setContact(data);
+        setCustomName(data.custom_name || '');
+        return;
+      }
+    } catch (err) {
+      if (__DEV__) console.warn('Supabase checkContact error, falling back locally:', err);
+    }
+    // Local fallback
+    try {
+      const localVal = await AsyncStorage.getItem('local_contacts');
+      const localContacts = localVal ? JSON.parse(localVal) : [];
+      const found = localContacts.find((c: any) => c.user_id === currentUser.id && c.contact_id === userId);
+      if (found) {
+        setContact(found);
+        setCustomName(found.custom_name || '');
+      } else {
+        setContact(null);
+        setCustomName('');
+      }
+    } catch {
+      setContact(null);
+      setCustomName('');
+    }
+  };
+
+  const checkBlocked = async () => {
+    if (!currentUser) return;
+    try {
+      const { data, error } = await supabase
+        .from('blocked_users')
+        .select('id')
+        .eq('user_id', currentUser.id)
+        .eq('blocked_id', userId)
+        .single();
+      if (!error && data) {
+        setIsBlocked(true);
+        return;
+      }
+    } catch (err) {
+      if (__DEV__) console.warn('Supabase checkBlocked error, falling back locally:', err);
+    }
+    // Local fallback
+    try {
+      const localVal = await AsyncStorage.getItem('local_blocked');
+      const localBlocked = localVal ? JSON.parse(localVal) : [];
+      setIsBlocked(localBlocked.includes(userId));
+    } catch {
+      setIsBlocked(false);
+    }
+  };
+
+  const handleAddContact = async () => {
+    if (!currentUser) return;
+    let success = false;
+    try {
+      const { error } = await supabase
+        .from('contacts')
+        .insert({ user_id: currentUser.id, contact_id: userId, custom_name: customName || null });
+      if (!error) success = true;
+    } catch (err) {
+      if (__DEV__) console.warn('Supabase handleAddContact error, falling back locally:', err);
+    }
+
+    // Local save
+    try {
+      const localVal = await AsyncStorage.getItem('local_contacts');
+      const localContacts = localVal ? JSON.parse(localVal) : [];
+      const newContact = { id: `local-c-${Date.now()}`, user_id: currentUser.id, contact_id: userId, custom_name: customName || null };
+      const filtered = localContacts.filter((c: any) => !(c.user_id === currentUser.id && c.contact_id === userId));
+      filtered.push(newContact);
+      await AsyncStorage.setItem('local_contacts', JSON.stringify(filtered));
+      success = true;
+    } catch {}
+
+    if (success) {
+      checkContact();
+      setShowEditContact(false);
+      Alert.alert('Контакт добавлен', customName ? `"${customName}" добавлен в контакты` : 'Пользователь добавлен в контакты');
+    }
+  };
+
+  const handleUpdateContact = async () => {
+    if (!currentUser) return;
+    let success = false;
+    try {
+      const { error } = await supabase
+        .from('contacts')
+        .update({ custom_name: customName || null })
+        .eq('user_id', currentUser.id)
+        .eq('contact_id', userId);
+      if (!error) success = true;
+    } catch (err) {
+      if (__DEV__) console.warn('Supabase handleUpdateContact error, falling back locally:', err);
+    }
+
+    // Local save
+    try {
+      const localVal = await AsyncStorage.getItem('local_contacts');
+      const localContacts = localVal ? JSON.parse(localVal) : [];
+      const updated = localContacts.map((c: any) => {
+        if (c.user_id === currentUser.id && c.contact_id === userId) {
+          return { ...c, custom_name: customName || null };
+        }
+        return c;
+      });
+      await AsyncStorage.setItem('local_contacts', JSON.stringify(updated));
+      success = true;
+    } catch {}
+
+    if (success) {
+      checkContact();
+      setShowEditContact(false);
+    }
+  };
+
+  const handleDeleteContact = async () => {
+    if (!currentUser) return;
+    Alert.alert('Удалить контакт', 'Удалить из контактов?', [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Удалить', style: 'destructive', onPress: async () => {
+          try {
+            await supabase.from('contacts').delete().eq('user_id', currentUser.id).eq('contact_id', userId);
+          } catch {}
+          try {
+            const localVal = await AsyncStorage.getItem('local_contacts');
+            const localContacts = localVal ? JSON.parse(localVal) : [];
+            const filtered = localContacts.filter((c: any) => !(c.user_id === currentUser.id && c.contact_id === userId));
+            await AsyncStorage.setItem('local_contacts', JSON.stringify(filtered));
+          } catch {}
+          setContact(null);
+          setCustomName('');
+          setShowMoreActions(false);
+        }
+      }
+    ]);
+  };
+
+  const handleBlock = async () => {
+    if (!currentUser) return;
+    Alert.alert('Заблокировать', 'Заблокированный пользователь не сможет писать вам', [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Заблокировать', style: 'destructive', onPress: async () => {
+          try {
+            await supabase.from('blocked_users').insert({ user_id: currentUser.id, blocked_id: userId });
+          } catch {}
+          try {
+            const localVal = await AsyncStorage.getItem('local_blocked');
+            const localBlocked = localVal ? JSON.parse(localVal) : [];
+            if (!localBlocked.includes(userId)) {
+              localBlocked.push(userId);
+              await AsyncStorage.setItem('local_blocked', JSON.stringify(localBlocked));
+            }
+          } catch {}
+          setIsBlocked(true);
+          setShowMoreActions(false);
+        }
+      }
+    ]);
+  };
+
+  const handleUnblock = async () => {
+    if (!currentUser) return;
+    try {
+      await supabase.from('blocked_users').delete().eq('user_id', currentUser.id).eq('blocked_id', userId);
+    } catch {}
+    try {
+      const localVal = await AsyncStorage.getItem('local_blocked');
+      const localBlocked = localVal ? JSON.parse(localVal) : [];
+      const filtered = localBlocked.filter((id: string) => id !== userId);
+      await AsyncStorage.setItem('local_blocked', JSON.stringify(filtered));
+    } catch {}
+    setIsBlocked(false);
+    setShowMoreActions(false);
+  };
+
+  const handleShareContact = () => {
+    setShowMoreActions(false);
+    Alert.alert('Поделиться контактом', `Ссылка на профиль: @${userData?.username || userId.slice(0, 8)}`);
+  };
+
+  const formatLastSeen = (lastSeen: string) => {
+    if (!lastSeen) return 'давно';
+    const date = new Date(lastSeen);
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    const diffMin = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMin / 60);
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffMin < 1) return 'только что';
+    if (diffMin < 60) return `${diffMin} мин. назад`;
+    if (diffHours < 24) return `сегодня в ${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
+    if (diffDays === 1) return `вчера в ${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
+    return `${date.getDate()} ${date.toLocaleDateString('ru', { month: 'short' })}`;
+  };
+
+  const displayName = contact?.custom_name || userData?.full_name || userName || 'Пользователь';
+  const isOnline = userData?.status === 'online';
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent>
+      <View style={styles.overlay}>
+        <View style={[styles.container, { backgroundColor: colors.surface }]}>
+          <View style={[styles.header, { borderBottomColor: colors.border }]}>
+            <Pressable onPress={onClose} hitSlop={8}>
+              <Ionicons name="close" size={28} color={colors.text} />
+            </Pressable>
+            <Text style={[styles.headerTitle, { color: colors.text }]}>Профиль</Text>
+            <View style={{ width: 28 }} />
+          </View>
+
+          <ScrollView contentContainerStyle={styles.content}>
+            {/* Avatar + Name */}
+            <View style={styles.avatarSection}>
+              <Avatar uri={userData?.avatar_url || userAvatar} name={displayName} size="xl" />
+              <Text style={[styles.userName, { color: colors.text }]}>{displayName}</Text>
+              {contact?.custom_name && (
+                <Text style={[styles.customName, { color: colors.primary }]}>{contact.custom_name}</Text>
+              )}
+              <Text style={[styles.userStatus, { color: isOnline ? colors.primary : colors.textSecondary }]}>
+                {isOnline ? 'В сети' : `был(а) ${formatLastSeen(userData?.last_seen || '')}`}
+              </Text>
+            </View>
+
+            {/* Action Buttons */}
+            <View style={styles.actionRow}>
+              <Pressable style={styles.actionBtn} onPress={() => onClose()}>
+                <View style={[styles.actionIcon, { backgroundColor: colors.surfaceSecondary }]}>
+                  <Ionicons name="chatbubble" size={22} color={colors.primary} />
+                </View>
+                <Text style={[styles.actionLabel, { color: colors.text }]}>Чат</Text>
+              </Pressable>
+              <Pressable style={styles.actionBtn}>
+                <View style={[styles.actionIcon, { backgroundColor: colors.surfaceSecondary }]}>
+                  <Ionicons name="notifications" size={22} color={colors.primary} />
+                </View>
+                <Text style={[styles.actionLabel, { color: colors.text }]}>Звук</Text>
+              </Pressable>
+              <Pressable style={styles.actionBtn} onPress={() => { onClose(); router.push({ pathname: `/call/[id]`, params: { id: userId, isVideo: 'true' } }); }}>
+                <View style={[styles.actionIcon, { backgroundColor: colors.surfaceSecondary }]}>
+                  <Ionicons name="call" size={22} color={colors.primary} />
+                </View>
+                <Text style={[styles.actionLabel, { color: colors.text }]}>Звонок</Text>
+              </Pressable>
+              <Pressable style={styles.actionBtn} onPress={() => setShowMoreActions(true)}>
+                <View style={[styles.actionIcon, { backgroundColor: colors.surfaceSecondary }]}>
+                  <Ionicons name="ellipsis-horizontal" size={22} color={colors.primary} />
+                </View>
+                <Text style={[styles.actionLabel, { color: colors.text }]}>Ещё</Text>
+              </Pressable>
+            </View>
+
+            {/* Info Section */}
+            <View style={[styles.infoSection, { backgroundColor: colors.surfaceSecondary }]}>
+              {userData?.phone ? (
+                <View style={styles.infoRow}>
+                  <Ionicons name="call-outline" size={20} color={colors.primary} style={styles.infoIcon} />
+                  <View style={styles.infoContent}>
+                    <Text style={[styles.infoValue, { color: colors.text }]}>{userData.phone}</Text>
+                    <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>Телефон</Text>
+                  </View>
+                </View>
+              ) : null}
+              {userData?.username ? (
+                <View style={styles.infoRow}>
+                  <Ionicons name="at-outline" size={20} color={colors.primary} style={styles.infoIcon} />
+                  <View style={styles.infoContent}>
+                    <Text style={[styles.infoValue, { color: colors.primary }]}>@{userData.username}</Text>
+                    <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>Имя пользователя</Text>
+                  </View>
+                </View>
+              ) : null}
+              {userData?.birthday ? (
+                <View style={styles.infoRow}>
+                  <Ionicons name="gift-outline" size={20} color={colors.primary} style={styles.infoIcon} />
+                  <View style={styles.infoContent}>
+                    <Text style={[styles.infoValue, { color: colors.text }]}>{userData.birthday}</Text>
+                    <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>День рождения</Text>
+                  </View>
+                </View>
+              ) : null}
+            </View>
+
+            {/* Media Counts */}
+            <View style={[styles.infoSection, { backgroundColor: colors.surfaceSecondary }]}>
+              {[
+                { icon: 'image-outline', count: 0, label: 'фотографий' },
+                { icon: 'videocam-outline', count: 0, label: 'видео' },
+                { icon: 'document-outline', count: 0, label: 'файлов' },
+                { icon: 'link-outline', count: 0, label: 'ссылок' },
+                { icon: 'mic-outline', count: 0, label: 'голосовых сообщений' },
+              ].map((item, idx) => (
+                <View key={idx} style={styles.mediaRow}>
+                  <Ionicons name={item.icon as any} size={20} color={colors.primary} style={styles.infoIcon} />
+                  <Text style={[styles.mediaCount, { color: colors.text }]}>{item.count}</Text>
+                  <Text style={[styles.mediaLabel, { color: colors.textSecondary }]}>{item.label}</Text>
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+
+          {/* More Actions Menu */}
+          <Modal visible={showMoreActions} transparent animationType="fade">
+            <Pressable style={styles.moreOverlay} onPress={() => setShowMoreActions(false)}>
+              <View style={[styles.moreMenu, { backgroundColor: colors.surface }]}>
+                {!contact ? (
+                  <MoreAction icon="person-add-outline" label="Добавить в контакты" onPress={() => { setShowMoreActions(false); setShowEditContact(true); }} colors={colors} />
+                ) : (
+                  <>
+                    <MoreAction icon="create-outline" label="Изменить контакт" onPress={() => { setShowMoreActions(false); setShowEditContact(true); }} colors={colors} />
+                    <MoreAction icon="trash-outline" label="Удалить контакт" onPress={handleDeleteContact} colors={colors} danger />
+                  </>
+                )}
+                <MoreAction icon="share-outline" label="Поделиться контактом" onPress={handleShareContact} colors={colors} />
+                {!isBlocked ? (
+                  <MoreAction icon="hand-left-outline" label="Заблокировать" onPress={handleBlock} colors={colors} danger />
+                ) : (
+                  <MoreAction icon="checkmark-circle-outline" label="Разблокировать" onPress={handleUnblock} colors={colors} />
+                )}
+              </View>
+            </Pressable>
+          </Modal>
+
+          {/* Edit Contact Modal */}
+          <Modal visible={showEditContact} transparent animationType="fade">
+            <Pressable style={styles.moreOverlay} onPress={() => setShowEditContact(false)}>
+              <Pressable style={[styles.editModal, { backgroundColor: colors.surface }]}>
+                <Text style={[styles.editTitle, { color: colors.text }]}>
+                  {contact ? 'Изменить контакт' : 'Добавить в контакты'}
+                </Text>
+                <TextInput
+                  style={[styles.editInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surfaceSecondary }]}
+                  placeholder="Например: Мама, Папа, Алёна..."
+                  placeholderTextColor={colors.textSecondary}
+                  value={customName}
+                  onChangeText={setCustomName}
+                  autoFocus
+                />
+                <View style={styles.editActions}>
+                  <Pressable style={[styles.editBtn, { backgroundColor: colors.surfaceSecondary }]} onPress={() => setShowEditContact(false)}>
+                    <Text style={[styles.editBtnText, { color: colors.text }]}>Отмена</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.editBtn, { backgroundColor: colors.primary }]}
+                    onPress={contact ? handleUpdateContact : handleAddContact}
+                  >
+                    <Text style={[styles.editBtnText, { color: '#FFF' }]}>Сохранить</Text>
+                  </Pressable>
+                </View>
+              </Pressable>
+            </Pressable>
+          </Modal>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function MoreAction({ icon, label, onPress, colors, danger }: { icon: string; label: string; onPress: () => void; colors: any; danger?: boolean }) {
+  return (
+    <Pressable style={[styles.moreAction, { borderBottomColor: colors.border }]} onPress={onPress}>
+      <Ionicons name={icon as any} size={22} color={danger ? '#FF3B30' : colors.text} />
+      <Text style={[styles.moreActionText, { color: danger ? '#FF3B30' : colors.text }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  container: { height: '92%', borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: StyleSheet.hairlineWidth },
+  headerTitle: { fontSize: 17, fontWeight: '600' },
+  content: { paddingBottom: 40 },
+  avatarSection: { alignItems: 'center', paddingVertical: 24 },
+  userName: { fontSize: 22, fontWeight: 'bold', marginTop: 12 },
+  customName: { fontSize: 14, marginTop: 2 },
+  userStatus: { fontSize: 14, marginTop: 4 },
+  actionRow: { flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: 24, marginBottom: 24 },
+  actionBtn: { alignItems: 'center', gap: 8 },
+  actionIcon: { width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  actionLabel: { fontSize: 12, fontWeight: '500' },
+  infoSection: { marginHorizontal: 16, borderRadius: 12, overflow: 'hidden', marginBottom: 16 },
+  infoRow: { flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.1)' },
+  infoIcon: { marginRight: 14 },
+  infoContent: { flex: 1 },
+  infoValue: { fontSize: 16, fontWeight: '500' },
+  infoLabel: { fontSize: 13, marginTop: 2 },
+  mediaRow: { flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.1)' },
+  mediaCount: { fontSize: 16, fontWeight: '500', marginRight: 6 },
+  mediaLabel: { fontSize: 14 },
+  moreOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center' },
+  moreMenu: { width: 280, borderRadius: 12, overflow: 'hidden' },
+  moreAction: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 14, borderBottomWidth: StyleSheet.hairlineWidth },
+  moreActionText: { fontSize: 16 },
+  editModal: { width: 320, borderRadius: 16, padding: 24 },
+  editTitle: { fontSize: 18, fontWeight: '600', marginBottom: 16, textAlign: 'center' },
+  editInput: { borderWidth: 1, borderRadius: 12, padding: 14, fontSize: 16, marginBottom: 16 },
+  editActions: { flexDirection: 'row', gap: 12 },
+  editBtn: { flex: 1, padding: 12, borderRadius: 10, alignItems: 'center' },
+  editBtnText: { fontSize: 15, fontWeight: '600' },
+});

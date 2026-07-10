@@ -1,0 +1,65 @@
+{
+  "tabs": {
+    "chats": "Chats",
+    "calls": "Anrufe",
+    "profile": "Profil"
+  },
+  "chats": {
+    "title": "Chats",
+    "search": "Chats suchen...",
+    "filter_all": "Alle",
+    "filter_personal": "Privat",
+    "filter_groups": "Gruppen",
+    "filter_unread": "Ungelesen"
+  },
+  "profile": {
+    "title": "Profil",
+    "online": "Online",
+    "get_premium": "Premium erhalten",
+    "settings": "Einstellungen",
+    "language": "Sprache",
+    "notifications": "Benachrichtigungen & Töne",
+    "privacy": "Datenschutz",
+    "data_storage": "Daten & Speicher",
+    "appearance": "Erscheinungsbild",
+    "logout": "Abmelden"
+  },
+  "sidebar": {
+    "chats": "Chats",
+    "projects": "Projekte",
+    "voice_rooms": "Sprachräume",
+    "integrations": "Integrationen",
+    "workflow": "Arbeitsablauf",
+    "assistant": "Persönlicher Assistent",
+    "settings": "Einstellungen",
+    "new": "neu"
+  },
+  "widgets": {
+    "team_hub": "Team Hub",
+    "files": "Dateien",
+    "plan": "Plan",
+    "members": "Mitglieder",
+    "connect": "Verbinden",
+    "video": "Video",
+    "audio": "Audio",
+    "screen": "Bildschirm",
+    "screen_share": "Bildschirm teilen",
+    "ai_toolkit": "KI-Tools",
+    "translate_thread": "Thread übersetzen",
+    "refine_code": "Code verfeinern",
+    "find_kb": "Wissensdatenbank durchsuchen",
+    "generate_asset": "Ressource generieren",
+    "kanban": "Kanban",
+    "project": "Projekt"
+  },
+  "languages": {
+    "en": "English",
+    "ru": "Русский",
+    "es": "Español",
+    "fr": "Français",
+    "de": "Deutsch",
+    "zh": "中文",
+    "ar": "العربية",
+    "hi": "हिन्दी"
+  }
+}

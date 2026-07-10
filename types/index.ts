@@ -1,0 +1,200 @@
+// ============================================================
+// Messenger App — Core Types
+// ============================================================
+
+export type ThemeMode = 'light' | 'dark';
+
+// --- User ---
+export type UserRole = 'member' | 'admin' | 'owner';
+
+export interface User {
+  id: string;
+  name: string;
+  username: string;
+  email?: string;
+  avatar?: string;
+  phone?: string;
+  birthday?: string;
+  isOnline: boolean;
+  lastSeen?: string;
+  isPremium?: boolean;
+  isBot?: boolean;
+  coverUrl?: string;
+  bio?: string;
+  publicKey?: string; // E2E encryption public key
+  role?: UserRole; // Group chat role
+  richStatus?: {
+    text: string;
+    icon: string;
+    expiresAt?: string;
+  };
+  privacySettings?: {
+    lastSeen: 'all' | 'contacts' | 'none';
+    groupInvites: 'all' | 'contacts' | 'none';
+    readReceipts: boolean;
+  };
+}
+
+// --- Message ---
+export type MessageStatus = 'sent' | 'delivered' | 'read';
+export type MessageType = 'text' | 'image' | 'gif' | 'voice' | 'file' | 'poll' | 'link' | 'task' | 'meeting' | 'code';
+
+export interface Message {
+  id: string;
+  chatId: string;
+  senderId: string;
+  text: string;
+  type: MessageType;
+  status: MessageStatus;
+  createdAt: string;
+  replyTo?: string;
+  expiresIn?: number;
+  metadata?: any; // For poll options or link preview data
+  // SuperApp features
+  parentId?: string; // Thread parent
+  isViewOnce?: boolean;
+  threadCount?: number;
+  inlineKeyboard?: InlineKeyboardButton[][]; // Array of rows
+  
+  // Chrono-messages
+  unlockAt?: string;
+  isLocked?: boolean;
+  
+  // Advanced Features
+  reactions?: Record<string, string[]>; // { '👍': ['user_id_1', 'user_id_2'] }
+  translatedText?: string;
+}
+
+// --- Bots & AI ---
+export interface InlineKeyboardButton {
+  text: string;
+  callbackData?: string;
+  url?: string;
+}
+
+export interface BotCommand {
+  id: string;
+  botId: string;
+  command: string;
+  description: string;
+  response: string;
+  createdAt: string;
+}
+
+export interface Bot {
+  id: string;
+  name: string;
+  username: string;
+  description?: string;
+  token?: string;
+  webhookUrl?: string;
+  avatarUrl?: string;
+  creatorId: string;
+  createdAt: string;
+  commands?: BotCommand[];
+}
+
+// --- Chat ---
+export interface Chat {
+  id: string;
+  participants: User[];
+  lastMessage: Message | null;
+  unreadCount: number;
+  isGroup: boolean;
+  groupName?: string;
+  groupAvatar?: string;
+  username?: string;
+  displayName?: string;
+  isPinned: boolean;
+  isMuted: boolean;
+  isSecret?: boolean;
+  isEncrypted?: boolean;
+  wallpaper?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// --- Call ---
+export type CallType = 'voice' | 'video';
+export type CallStatus = 'incoming' | 'outgoing' | 'missed';
+
+export interface Call {
+  id: string;
+  caller: User;
+  receiver: User;
+  type: CallType;
+  status: CallStatus;
+  duration?: number; // seconds
+  createdAt: string;
+}
+
+// --- Navigation ---
+export type TabName = 'chats' | 'calls' | 'profile';
+
+// --- SuperApp Features ---
+
+// Discord-style Servers
+export interface ServerChannel {
+  id: string;
+  serverId: string;
+  name: string;
+  type: 'text' | 'voice';
+  createdAt: string;
+}
+
+export interface Server {
+  id: string;
+  name: string;
+  avatarUrl?: string;
+  ownerId: string;
+  channels: ServerChannel[];
+  createdAt: string;
+}
+
+// Telegram-style Folders
+export interface ChatFolder {
+  id: string;
+  name: string;
+  icon: string;
+  includedChats: string[]; // Chat IDs
+}
+
+// WhatsApp/Snapchat-style Stories
+export interface Story {
+  id: string;
+  userId: string;
+  user?: User;
+  mediaUrl: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
+// WeChat-style Mini Apps
+export interface MiniApp {
+  id: string;
+  name: string;
+  icon: string;
+  url: string;
+}
+
+// --- Encryption ---
+export interface EncryptedMessage {
+  ciphertext: string;
+  iv: string;
+  salt: string;
+}
+
+export interface ChatEncryption {
+  isEncrypted: boolean;
+  publicKey?: string;
+  sessionKey?: string;
+}
+
+// --- Group Chat Settings ---
+export interface GroupSettings {
+  description?: string;
+  onlyAdminsCanSend: boolean;
+  onlyAdminsCanEdit: boolean;
+  inviteLink?: string;
+  maxMembers?: number;
+}

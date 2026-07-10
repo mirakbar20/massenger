@@ -1,0 +1,65 @@
+{
+  "tabs": {
+    "chats": "Чаты",
+    "calls": "Звонки",
+    "profile": "Профиль"
+  },
+  "chats": {
+    "title": "Чаты",
+    "search": "Поиск чатов...",
+    "filter_all": "Все",
+    "filter_personal": "Личные",
+    "filter_groups": "Группы",
+    "filter_unread": "Непрочитанные"
+  },
+  "profile": {
+    "title": "Профиль",
+    "online": "В сети",
+    "get_premium": "Получить Premium",
+    "settings": "Настройки",
+    "language": "Язык",
+    "notifications": "Уведомления и звуки",
+    "privacy": "Конфиденциальность",
+    "data_storage": "Данные и память",
+    "appearance": "Оформление",
+    "logout": "Выйти"
+  },
+  "sidebar": {
+    "chats": "Чаты",
+    "projects": "Проекты",
+    "voice_rooms": "Голосовые комнаты",
+    "integrations": "Интеграции",
+    "workflow": "Рабочий процесс",
+    "assistant": "Личный помощник",
+    "settings": "Настройки",
+    "new": "новый"
+  },
+  "widgets": {
+    "team_hub": "Командный центр",
+    "files": "Файлы",
+    "plan": "План",
+    "members": "Участники",
+    "connect": "Связь",
+    "video": "Видео",
+    "audio": "Аудио",
+    "screen": "Экран",
+    "screen_share": "Показ экрана",
+    "ai_toolkit": "ИИ Инструменты",
+    "translate_thread": "Перевести тред",
+    "refine_code": "Улучшить код",
+    "find_kb": "Поиск по базе",
+    "generate_asset": "Создать ассет",
+    "kanban": "Канбан",
+    "project": "Проект"
+  },
+  "languages": {
+    "en": "English",
+    "ru": "Русский",
+    "es": "Español",
+    "fr": "Français",
+    "de": "Deutsch",
+    "zh": "中文",
+    "ar": "العربية",
+    "hi": "हिन्दी"
+  }
+}

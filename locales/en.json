@@ -1,0 +1,65 @@
+{
+  "tabs": {
+    "chats": "Chats",
+    "calls": "Calls",
+    "profile": "Profile"
+  },
+  "chats": {
+    "title": "Chats",
+    "search": "Search chats...",
+    "filter_all": "All",
+    "filter_personal": "Personal",
+    "filter_groups": "Groups",
+    "filter_unread": "Unread"
+  },
+  "profile": {
+    "title": "Profile",
+    "online": "Online",
+    "get_premium": "Get Premium",
+    "settings": "Settings",
+    "language": "Language",
+    "notifications": "Notifications & Sounds",
+    "privacy": "Privacy",
+    "data_storage": "Data & Storage",
+    "appearance": "Appearance",
+    "logout": "Log Out"
+  },
+  "sidebar": {
+    "chats": "Chats",
+    "projects": "Projects",
+    "voice_rooms": "Voice Rooms",
+    "integrations": "Integrations",
+    "workflow": "Workflow",
+    "assistant": "Personal Assistant",
+    "settings": "Settings",
+    "new": "new"
+  },
+  "widgets": {
+    "team_hub": "Team Hub",
+    "files": "Files",
+    "plan": "Plan",
+    "members": "Members",
+    "connect": "Connect",
+    "video": "Video",
+    "audio": "Audio",
+    "screen": "Screen",
+    "screen_share": "Screen Share",
+    "ai_toolkit": "AI Toolkit",
+    "translate_thread": "Translate Thread",
+    "refine_code": "Refine Code",
+    "find_kb": "Find Knowledge Base",
+    "generate_asset": "Generate Asset",
+    "kanban": "Kanban",
+    "project": "Project"
+  },
+  "languages": {
+    "en": "English",
+    "ru": "Русский",
+    "es": "Español",
+    "fr": "Français",
+    "de": "Deutsch",
+    "zh": "中文",
+    "ar": "العربية",
+    "hi": "हिन्दी"
+  }
+}

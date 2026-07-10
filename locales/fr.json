@@ -1,0 +1,65 @@
+{
+  "tabs": {
+    "chats": "Discussions",
+    "calls": "Appels",
+    "profile": "Profil"
+  },
+  "chats": {
+    "title": "Discussions",
+    "search": "Rechercher...",
+    "filter_all": "Tous",
+    "filter_personal": "Personnel",
+    "filter_groups": "Groupes",
+    "filter_unread": "Non lus"
+  },
+  "profile": {
+    "title": "Profil",
+    "online": "En ligne",
+    "get_premium": "Obtenir Premium",
+    "settings": "Paramètres",
+    "language": "Langue",
+    "notifications": "Notifications & Sons",
+    "privacy": "Confidentialité",
+    "data_storage": "Données & Stockage",
+    "appearance": "Apparence",
+    "logout": "Déconnexion"
+  },
+  "sidebar": {
+    "chats": "Discussions",
+    "projects": "Projets",
+    "voice_rooms": "Salons Vocaux",
+    "integrations": "Intégrations",
+    "workflow": "Flux de travail",
+    "assistant": "Assistant Personnel",
+    "settings": "Paramètres",
+    "new": "nouveau"
+  },
+  "widgets": {
+    "team_hub": "Centre d'Équipe",
+    "files": "Fichiers",
+    "plan": "Plan",
+    "members": "Membres",
+    "connect": "Connecter",
+    "video": "Vidéo",
+    "audio": "Audio",
+    "screen": "Écran",
+    "screen_share": "Partage d'Écran",
+    "ai_toolkit": "Outils IA",
+    "translate_thread": "Traduire le Fil",
+    "refine_code": "Affiner le Code",
+    "find_kb": "Recherche Connaissances",
+    "generate_asset": "Générer Ressource",
+    "kanban": "Kanban",
+    "project": "Projet"
+  },
+  "languages": {
+    "en": "English",
+    "ru": "Русский",
+    "es": "Español",
+    "fr": "Français",
+    "de": "Deutsch",
+    "zh": "中文",
+    "ar": "العربية",
+    "hi": "हिन्दी"
+  }
+}
