@@ -99,6 +99,15 @@ export default function RootLayout() {
     if (loaded && isInitialized) {
       SplashScreen.hideAsync();
     }
+    
+    // Failsafe timeout to prevent ANR if state hangs
+    const failsafe = setTimeout(() => {
+      console.warn('[SplashScreen] Failsafe timeout triggered, forcing hide.');
+      if (!isInitialized) useAuthStore.setState({ isInitialized: true });
+      SplashScreen.hideAsync();
+    }, 3000);
+    
+    return () => clearTimeout(failsafe);
   }, [loaded, isInitialized]);
 
   useEffect(() => {

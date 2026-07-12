@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import {
   View,
   Text,
@@ -11,48 +11,10 @@ import {
 import { Stack } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
+import QRCode from 'react-native-qrcode-svg';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Avatar } from '@/components/ui';
-
-// Deterministic hash function for QR generation
-function getQrGrid(username: string): boolean[][] {
-  const size = 15;
-  const hashString = (str: string) => {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      hash = (hash << 5) - hash + str.charCodeAt(i);
-      hash |= 0;
-    }
-    return Math.abs(hash);
-  };
-
-  const grid: boolean[][] = [];
-  const seed = username || 'user-unknown';
-
-  for (let r = 0; r < size; r++) {
-    const row: boolean[] = [];
-    for (let c = 0; c < size; c++) {
-      // Draw standard QR corner squares (top-left, top-right, bottom-left)
-      const isTopLeftCorner = r < 4 && c < 4;
-      const isTopRightCorner = r < 4 && c >= size - 4;
-      const isBottomLeftCorner = r >= size - 4 && c < 4;
-
-      if (isTopLeftCorner || isTopRightCorner || isBottomLeftCorner) {
-        // Draw square boundaries
-        const isBorder = r === 0 || r === 3 || c === 0 || c === 3 ||
-                         r === size - 1 || r === size - 4 || c === size - 1 || c === size - 4;
-        row.push(isBorder || (r === 1 && c === 1) || (r === 1 && c === size - 2) || (r === size - 2 && c === 1));
-      } else {
-        // Deterministic pseudo-random noise based on seed
-        const val = hashString(seed + '-' + r + '-' + c);
-        row.push(val % 2 === 0);
-      }
-    }
-    grid.push(row);
-  }
-  return grid;
-}
 
 export default function QrCodeScreen() {
   const { colors, isDark } = useAppTheme();
@@ -63,8 +25,6 @@ export default function QrCodeScreen() {
   const name = profile?.name || 'User';
   const avatar = profile?.avatar || `https://ui-avatars.com/api/?name=${name}`;
   const deepLink = `nexus://user/${username}`;
-
-  const qrGrid = useMemo(() => getQrGrid(username), [username]);
 
   const handleCopyLink = async () => {
     await Clipboard.setStringAsync(deepLink);
@@ -101,23 +61,18 @@ export default function QrCodeScreen() {
           <Text style={[styles.name, { color: colors.text }]}>{name}</Text>
           <Text style={[styles.username, { color: colors.primary }]}>@{username}</Text>
 
-          {/* Dynamic Grid QR code */}
+          {/* Real QR code */}
           <View style={[styles.qrBorderBox, { borderColor }]}>
             <View style={[styles.qrContainer, { width: qrBoxSize, height: qrBoxSize }]}>
-              {qrGrid.map((row, rIdx) => (
-                <View key={rIdx} style={{ flexDirection: 'row' }}>
-                  {row.map((cell, cIdx) => (
-                    <View
-                      key={cIdx}
-                      style={{
-                        width: cellSize,
-                        height: cellSize,
-                        backgroundColor: cell ? qrColor : 'transparent',
-                      }}
-                    />
-                  ))}
-                </View>
-              ))}
+              <QRCode
+                value={deepLink}
+                size={qrBoxSize}
+                color={qrColor}
+                backgroundColor="transparent"
+                logoSize={qrBoxSize * 0.2}
+                logoBackgroundColor="white"
+                logoBorderRadius={8}
+              />
             </View>
           </View>
 

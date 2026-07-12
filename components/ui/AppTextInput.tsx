@@ -57,6 +57,10 @@ export function AppTextInput({
             backgroundColor: colors.inputBackground,
             borderColor,
             borderWidth: isFocused ? 1.5 : 1,
+            height: inputProps.multiline ? 'auto' : 52,
+            minHeight: inputProps.multiline ? 52 : undefined,
+            paddingVertical: inputProps.multiline ? 12 : 0,
+            alignItems: inputProps.multiline ? 'flex-start' : 'center',
           },
         ]}
       >
@@ -125,7 +129,7 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     fontSize: Layout.fontSize.md,
-    height: '100%',
+    minHeight: 52,
   },
   eyeButton: {
     padding: Layout.spacing.xs,

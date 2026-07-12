@@ -19,7 +19,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     return {
       filePath: path.resolve(
         __dirname,
-        'node_modules/livekit-client/dist/livekit-client.umd.js'
+        '__mocks__/livekit-client.js'
       ),
       type: 'sourceFile',
     };

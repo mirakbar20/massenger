@@ -4,7 +4,6 @@
     "slug": "messenger-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "owner": "islombekmansurov",
     "icon": "./assets/images/icon.png",
     "scheme": "messengerapp",
     "userInterfaceStyle": "automatic",
@@ -56,7 +55,7 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "abce48c4-87e0-4d25-90b2-760c6e9da45b"
+        "projectId": "e08de257-0e11-47c6-aaa9-a1dcebedfef3"
       }
     }
   }
