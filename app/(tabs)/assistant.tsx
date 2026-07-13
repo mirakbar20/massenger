@@ -518,6 +518,32 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     gap: 6,
   },
+  msgRow: {
+    flexDirection: 'row',
+    marginBottom: 16,
+    width: '100%',
+  },
+  msgRowUser: {
+    justifyContent: 'flex-end',
+  },
+  msgRowBot: {
+    justifyContent: 'flex-start',
+  },
+  botAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(108,92,231,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+    marginTop: 4,
+  },
+  msgBubble: {
+    maxWidth: '80%',
+    padding: 12,
+    borderRadius: 12,
+  },
   cmdChipText: { fontSize: 12, fontWeight: '600' },
   inputRow: {
     flexDirection: 'row',
