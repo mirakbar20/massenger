@@ -336,17 +336,15 @@ export default function GitHubScreen() {
       )}
 
       {/* Setup Modal */}
-      <Modal visible={showSetup} transparent animationType="fade" onRequestClose={() => isConnected && setShowSetup(false)}>
+      <Modal visible={showSetup} transparent animationType="fade" onRequestClose={() => setShowSetup(false)}>
         <View style={styles.modalOverlay}>
           <View style={[styles.modalBox, { backgroundColor: cardBg, borderColor }]}>
             <View style={styles.modalHeader}>
               <Ionicons name="logo-github" size={24} color={colors.text} />
               <Text style={[styles.modalTitle, { color: colors.text }]}>Настройка GitHub</Text>
-              {isConnected && (
-                <Pressable onPress={() => setShowSetup(false)}>
-                  <Ionicons name="close" size={22} color={muted} />
-                </Pressable>
-              )}
+              <Pressable onPress={() => setShowSetup(false)}>
+                <Ionicons name="close" size={22} color={muted} />
+              </Pressable>
             </View>
 
             <Text style={[styles.inputLabel, { color: muted }]}>Personal Access Token</Text>
