@@ -13,6 +13,7 @@ import { GlobalSidebar } from '@/components/ui';
 import { GestureHandlerRootView, GestureDetector, Gesture, Directions } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
 import * as LocalAuthentication from 'expo-local-authentication';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTranslation } from 'react-i18next';
 
@@ -23,6 +24,7 @@ export default function TabLayout() {
   const { t } = useTranslation();
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 1024;
+  const insets = useSafeAreaInsets();
   
   const [isFakeMode, setIsFakeMode] = React.useState(false);
 
@@ -89,8 +91,8 @@ export default function TabLayout() {
           backgroundColor: colors.tabBar,
           borderTopColor: colors.tabBarBorder,
           borderTopWidth: StyleSheet.hairlineWidth,
-          height: Platform.OS === 'ios' ? 88 : 64,
-          paddingBottom: Platform.OS === 'ios' ? 28 : 8,
+          height: Platform.OS === 'ios' ? 50 + insets.bottom : 60,
+          paddingBottom: Platform.OS === 'ios' ? insets.bottom : 8,
           paddingTop: 8,
           ...Platform.select({
             web: {
@@ -107,17 +109,15 @@ export default function TabLayout() {
         },
       }}
     >
-      <Tabs.Screen
-        name="index"
-        options={{
-          href: null, // Hide from tab bar
-        }}
-      />
-      <Tabs.Screen name="projects" options={{ href: null }} />
-      <Tabs.Screen name="integrations" options={{ href: null }} />
-      <Tabs.Screen name="workflow" options={{ href: null }} />
-      <Tabs.Screen name="assistant" options={{ href: null }} />
-      <Tabs.Screen name="github" options={{ href: null }} />
+      <Tabs.Screen name="index" options={{ href: null, tabBarButton: () => null }} />
+      <Tabs.Screen name="projects" options={{ href: null, tabBarButton: () => null }} />
+      <Tabs.Screen name="integrations" options={{ href: null, tabBarButton: () => null }} />
+      <Tabs.Screen name="workflow" options={{ href: null, tabBarButton: () => null }} />
+      <Tabs.Screen name="assistant" options={{ href: null, tabBarButton: () => null }} />
+      <Tabs.Screen name="files" options={{ href: null, tabBarButton: () => null }} />
+      <Tabs.Screen name="github" options={{ href: null, tabBarButton: () => null }} />
+      <Tabs.Screen name="tasks" options={{ href: null, tabBarButton: () => null }} />
+      <Tabs.Screen name="components" options={{ href: null, tabBarButton: () => null }} />
       <Tabs.Screen
         name="chats"
         options={{

@@ -4,7 +4,6 @@
 
 import React, { useState } from 'react';
 import { View, Image, Text, StyleSheet } from 'react-native';
-import { Video, ResizeMode } from 'expo-av';
 import { Colors } from '@/constants/Colors';
 import { Layout } from '@/constants/Layout';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -45,16 +44,6 @@ export function Avatar({
   return (
     <View style={[styles.container, { width: dimension, height: dimension }]}>
       {showImage ? (
-        isVideo || uri.endsWith('.mp4') ? (
-          <Video
-            source={{ uri }}
-            style={[styles.image, { width: dimension, height: dimension, borderRadius: dimension / 2 }]}
-            resizeMode={ResizeMode.COVER}
-            shouldPlay
-            isLooping
-            isMuted
-          />
-        ) : (
           <Image
             source={{ uri }}
             style={[
@@ -66,8 +55,7 @@ export function Avatar({
               },
             ]}
             onError={() => setHasError(true)}
-          />
-        )
+           />
       ) : (
         <View
           style={[

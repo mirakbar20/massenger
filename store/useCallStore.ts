@@ -235,9 +235,20 @@ export const useCallStore = create<CallState>()((set, get) => ({
         (payload) => {
           const updatedCall = payload.new as any;
 
+          // If call is no longer ringing, remove it from incoming calls
+          if (updatedCall.status !== 'ringing') {
+            set((state) => ({
+              incomingCalls: state.incomingCalls.filter((c) => c.id !== updatedCall.id),
+            }));
+          }
+
           // Update active call if it's the same one
           set((state) => {
             if (state.activeCall && state.activeCall.id === updatedCall.id) {
+              // If call status changed to ended/rejected, we might also want to set it to null
+              if (updatedCall.status === 'ended' || updatedCall.status === 'rejected' || updatedCall.status === 'missed') {
+                return { activeCall: null };
+              }
               return {
                 activeCall: {
                   ...state.activeCall,

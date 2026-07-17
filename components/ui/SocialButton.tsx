@@ -1,15 +1,9 @@
-// ============================================================
-// SocialButton — Google / Apple sign-in buttons
-// ============================================================
-
 import React from 'react';
 import {
   Pressable,
   Text,
   StyleSheet,
-  View,
-  Image,
-  Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -20,9 +14,10 @@ type SocialProvider = 'google' | 'apple';
 interface SocialButtonProps {
   provider: SocialProvider;
   onPress?: () => void;
+  loading?: boolean;
 }
 
-export function SocialButton({ provider, onPress }: SocialButtonProps) {
+export function SocialButton({ provider, onPress, loading = false }: SocialButtonProps) {
   const { colors, isDark } = useAppTheme();
 
   const config = {
@@ -42,18 +37,23 @@ export function SocialButton({ provider, onPress }: SocialButtonProps) {
 
   return (
     <Pressable
-      onPress={onPress}
+      onPress={loading ? undefined : onPress}
       style={({ pressed }) => [
         styles.button,
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
         },
-        pressed && styles.pressed,
+        pressed && !loading && styles.pressed,
+        loading && { opacity: 0.7 },
       ]}
     >
-      <Ionicons name={icon} size={22} color={iconColor} style={styles.icon} />
-      <Text style={[styles.text, { color: colors.text }]}>{title}</Text>
+      {loading ? (
+        <ActivityIndicator size="small" color={iconColor} style={styles.icon} />
+      ) : (
+        <Ionicons name={icon} size={22} color={iconColor} style={styles.icon} />
+      )}
+      <Text style={[styles.text, { color: colors.text }]}>{loading ? 'Загрузка...' : title}</Text>
     </Pressable>
   );
 }

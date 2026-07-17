@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -13,11 +13,51 @@ import Animated, {
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { Avatar } from '@/components/ui';
+import { useCallStore } from '@/store/useCallStore';
+import { supabase } from '@/lib/supabase';
 
 export default function IncomingCallScreen() {
   const { colors } = useAppTheme();
-  const { callerName = 'Неизвестный', callerAvatar = '', isVideo = 'false' } = useLocalSearchParams();
+  const { callId, callerId, isVideo = 'false' } = useLocalSearchParams();
   const isVideoCall = isVideo === 'true';
+
+  const [callerName, setCallerName] = useState('Неизвестный');
+  const [callerAvatar, setCallerAvatar] = useState('');
+
+  const incomingCalls = useCallStore((state) => state.incomingCalls);
+  const acceptCall = useCallStore((state) => state.acceptCall);
+  const rejectCall = useCallStore((state) => state.rejectCall);
+
+  // Fetch caller profile details
+  useEffect(() => {
+    const fetchProfile = async () => {
+      if (!callerId) return;
+      try {
+        const { data, error } = await supabase.from('profiles')
+          .select('full_name, avatar_url')
+          .eq('id', callerId)
+          .single();
+        if (error) throw error;
+        if (data) {
+          setCallerName(data.full_name || 'Неизвестный');
+          setCallerAvatar(data.avatar_url || '');
+        }
+      } catch (err) {
+        console.warn('[CallIncoming] Profile fetch failed:', err);
+      }
+    };
+    fetchProfile();
+  }, [callerId]);
+
+  // Go back if the call is no longer ringing (e.g. caller cancelled)
+  useEffect(() => {
+    if (callId) {
+      const activeIncoming = incomingCalls.find(c => c.id === callId);
+      if (!activeIncoming) {
+        router.back();
+      }
+    }
+  }, [incomingCalls, callId]);
 
   // Pulsing animation for the background rings
   const pulse1 = useSharedValue(1);
@@ -72,14 +112,35 @@ export default function IncomingCallScreen() {
     opacity: 1 - (pulse3.value - 1) * 2,
   }));
 
-  const handleAccept = () => {
-    router.replace({
-      pathname: '/call/[id]',
-      params: { id: 'current-call', callerName, isVideo },
-    });
+  const handleAccept = async () => {
+    if (callId) {
+      try {
+        await acceptCall(callId as string);
+        const targetRoomName = incomingCalls.find(c => c.id === callId)?.roomName || `call-${callId}`;
+        router.replace({
+          pathname: '/call/[id]',
+          params: {
+            id: callerId as string,
+            callerName,
+            isVideo,
+            callId: callId as string,
+            roomName: targetRoomName,
+          },
+        });
+      } catch (err) {
+        console.error('[CallIncoming] Accept call error:', err);
+      }
+    }
   };
 
-  const handleReject = () => {
+  const handleReject = async () => {
+    if (callId) {
+      try {
+        await rejectCall(callId as string);
+      } catch (err) {
+        console.error('[CallIncoming] Reject call error:', err);
+      }
+    }
     router.back();
   };
 

@@ -93,7 +93,7 @@ export default function ProjectsScreen() {
   const [editTitle, setEditTitle] = useState('');
   const [editSubtitle, setEditSubtitle] = useState('');
 
-  const integrationsSheetRef = useRef<any>(null);
+  const [showIntegrationsModal, setShowIntegrationsModal] = useState(false);
   
   const [showAddTaskModal, setShowAddTaskModal] = useState(false);
   const [taskText, setTaskText] = useState('');
@@ -137,6 +137,10 @@ export default function ProjectsScreen() {
 
   const [driveFiles, setDriveFiles] = useState<{ id: string; name: string }[]>([]);
   const [driveLoading, setDriveLoading] = useState(false);
+
+  // Calendar State
+  const [calendarDate, setCalendarDate] = useState(() => new Date());
+  const [selectedDate, setSelectedDate] = useState(() => new Date());
 
   React.useEffect(() => {
     if (enabledWidgets.includes('drive')) {
@@ -457,41 +461,93 @@ export default function ProjectsScreen() {
     </View>
   );
 
-  const renderCalendarWidget = () => (
-    <View style={[styles.widgetWrapper, { backgroundColor: panelBg, borderColor }]}>
-      <View style={styles.widgetHeader}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Ionicons name="calendar-outline" size={16} color="#FBBF24" />
-          <Text style={[styles.widgetTitle, { color: colors.text }]}>Календарь встреч</Text>
+  const renderCalendarWidget = () => {
+    const year = calendarDate.getFullYear();
+    const month = calendarDate.getMonth();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const startDay = new Date(year, month, 1).getDay(); // 0 (Sun) to 6 (Sat)
+    const today = new Date();
+    const isCurrentMonth = today.getFullYear() === year && today.getMonth() === month;
+    const currentDay = today.getDate();
+    const isSelectedMonth = selectedDate.getFullYear() === year && selectedDate.getMonth() === month;
+    const selectedDayNum = selectedDate.getDate();
+
+    const monthNames = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+
+    const changeMonth = (diff: number) => {
+      setCalendarDate(new Date(year, month + diff, 1));
+    };
+
+    const days = ['В', 'П', 'В', 'С', 'Ч', 'П', 'С'];
+    const grid = [];
+    
+    // Header days
+    days.forEach(d => grid.push({ label: d, isHeader: true, isEmpty: false, isCurrent: false, isSelected: false }));
+
+    // Empty cells
+    for (let i = 0; i < startDay; i++) {
+      grid.push({ label: '', isHeader: false, isEmpty: true, isCurrent: false, isSelected: false });
+    }
+
+    // Days
+    for (let i = 1; i <= daysInMonth; i++) {
+      grid.push({ 
+        label: i.toString(), 
+        isHeader: false, 
+        isEmpty: false, 
+        isCurrent: isCurrentMonth && i === currentDay,
+        isSelected: isSelectedMonth && i === selectedDayNum
+      });
+    }
+
+    return (
+      <View style={[styles.widgetWrapper, { backgroundColor: panelBg, borderColor }]}>
+        <View style={styles.widgetHeader}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Ionicons name="calendar-outline" size={16} color="#FBBF24" />
+            <Text style={[styles.widgetTitle, { color: colors.text }]}>{monthNames[month]} {year}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Pressable onPress={() => changeMonth(-1)} hitSlop={8}>
+              <Ionicons name="chevron-back" size={16} color={mutedText} />
+            </Pressable>
+            <Pressable onPress={() => changeMonth(1)} hitSlop={8}>
+              <Ionicons name="chevron-forward" size={16} color={mutedText} />
+            </Pressable>
+            <Pressable onPress={() => toggleRoomWidget(currentRoomId, 'calendar')}>
+              <Ionicons name="close-circle-outline" size={16} color={mutedText} />
+            </Pressable>
+          </View>
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Pressable onPress={() => reorderWidget('calendar', -1)} hitSlop={8}>
-            <Ionicons name="chevron-up" size={16} color={mutedText} />
-          </Pressable>
-          <Pressable onPress={() => reorderWidget('calendar', 1)} hitSlop={8}>
-            <Ionicons name="chevron-down" size={16} color={mutedText} />
-          </Pressable>
-          <Pressable onPress={() => toggleRoomWidget(currentRoomId, 'calendar')}>
-            <Ionicons name="close-circle-outline" size={16} color={mutedText} />
-          </Pressable>
+        <View style={styles.calendarGrid}>
+          {grid.map((cell, index) => (
+            <Pressable
+              key={index}
+              style={[
+                styles.calendarCell,
+                cell.isCurrent && !cell.isSelected && { borderWidth: 1, borderColor: '#FBBF24', borderRadius: 4 },
+                cell.isSelected && { backgroundColor: '#FBBF24', borderRadius: 4 },
+              ]}
+              onPress={() => {
+                if (!cell.isHeader && !cell.isEmpty) {
+                  setSelectedDate(new Date(year, month, parseInt(cell.label)));
+                  platformAlert('Календарь', `Событие на ${cell.label} ${monthNames[month].toLowerCase()}`);
+                }
+              }}
+            >
+              <Text style={{ 
+                fontSize: 10, 
+                color: cell.isCurrent ? '#000' : cell.isHeader ? mutedText : colors.text, 
+                fontWeight: cell.isCurrent || cell.isHeader ? '800' : '500' 
+              }}>
+                {cell.label}
+              </Text>
+            </Pressable>
+          ))}
         </View>
       </View>
-      <View style={styles.calendarGrid}>
-        {['S', 'M', 'T', 'W', 'T', 'F', 'S', '29', '30', '31', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'].map((day, index) => (
-          <Pressable
-            key={`${day}-${index}`}
-            style={[
-              styles.calendarCell,
-              day === '8' && { backgroundColor: '#22D3EE', borderRadius: 4 },
-            ]}
-            onPress={() => setNotice(`Встреча запланирована на ${day} число`)}
-          >
-            <Text style={{ fontSize: 9, color: day === '8' ? '#041014' : mutedText, fontWeight: '700' }}>{day}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </View>
-  );
+    );
+  };
 
   const renderKycWidget = () => (
     <View style={[styles.widgetWrapper, { backgroundColor: panelBg, borderColor }]}>
@@ -629,7 +685,7 @@ export default function ProjectsScreen() {
         </View>
 
         <View style={styles.headerActions}>
-          <Pressable style={[styles.iconButton, { backgroundColor: raisedSurface }]} onPress={() => integrationsSheetRef.current?.expand()}>
+          <Pressable style={[styles.iconButton, { backgroundColor: raisedSurface }]} onPress={() => setShowIntegrationsModal(true)}>
             <Ionicons name="apps-outline" size={18} color={colors.primary} />
           </Pressable>
           <Pressable style={[styles.iconButton, { backgroundColor: raisedSurface }]} onPress={() => { setEditTitle(activeRoomData?.title || ''); setEditSubtitle(activeRoomData?.subtitle || ''); setShowEditModal(true); }}>
@@ -694,12 +750,12 @@ export default function ProjectsScreen() {
       {widgets.map((widgetKey) => {
         if (!enabledWidgets.includes(widgetKey)) return null;
         switch (widgetKey) {
-          case 'figma': return renderFigmaWidget();
-          case 'github': return renderGitHubWidget();
-          case 'jira': return renderJiraWidget();
-          case 'drive': return renderDriveWidget();
-          case 'calendar': return renderCalendarWidget();
-          case 'kyc': return renderKycWidget();
+          case 'figma': return <React.Fragment key={widgetKey}>{renderFigmaWidget()}</React.Fragment>;
+          case 'github': return <React.Fragment key={widgetKey}>{renderGitHubWidget()}</React.Fragment>;
+          case 'jira': return <React.Fragment key={widgetKey}>{renderJiraWidget()}</React.Fragment>;
+          case 'drive': return <React.Fragment key={widgetKey}>{renderDriveWidget()}</React.Fragment>;
+          case 'calendar': return <React.Fragment key={widgetKey}>{renderCalendarWidget()}</React.Fragment>;
+          case 'kyc': return <React.Fragment key={widgetKey}>{renderKycWidget()}</React.Fragment>;
           default: return null;
         }
       })}
@@ -866,11 +922,12 @@ export default function ProjectsScreen() {
       )}
 
       {/* Customize widgets modal */}
-      <IntegrationsModal
-        chatId={currentRoomId}
-        bottomSheetRef={integrationsSheetRef}
-        onClose={() => {}}
-      />
+      {showIntegrationsModal && (
+        <IntegrationsModal
+          chatId={currentRoomId}
+          onClose={() => setShowIntegrationsModal(false)}
+        />
+      )}
 
       {/* Task & File creation modals */}
       {showAddTaskModal && (

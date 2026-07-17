@@ -341,6 +341,7 @@ export default function IntegrationsScreen() {
                   onChangeText={(val) => setTempConfig((prev) => ({ ...prev, [key]: val }))}
                   placeholder={`Введите ${key}...`}
                   placeholderTextColor={subtitleColor}
+                  secureTextEntry={key.toLowerCase().includes('token') || key.toLowerCase().includes('secret') || key.toLowerCase().includes('key')}
                 />
               </View>
             ))}

@@ -32,6 +32,8 @@ interface VoiceRoom {
   created_by: string;
   created_at: string;
   is_active: boolean;
+  is_private: boolean;
+  access_code: string | null;
 }
 
 export default function VoiceRoomsScreen() {
@@ -56,6 +58,10 @@ export default function VoiceRoomsScreen() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newRoomName, setNewRoomName] = useState('');
   const [newRoomTopic, setNewRoomTopic] = useState('');
+  const [newRoomCode, setNewRoomCode] = useState('');
+  const [showCodeModal, setShowCodeModal] = useState(false);
+  const [pendingRoom, setPendingRoom] = useState<VoiceRoom | null>(null);
+  const [enteredCode, setEnteredCode] = useState('');
 
   const cardBg = isDark ? '#161B22' : '#FFFFFF';
   const borderColor = isDark ? '#30363D' : '#E1E4E8';
@@ -101,6 +107,7 @@ export default function VoiceRoomsScreen() {
     if (!newRoomName.trim()) return;
     const roomId = `room-${Date.now()}`;
     const roomName = newRoomName.trim();
+    const isPrivate = newRoomCode.trim().length > 0;
 
     try {
       await supabase.from('voice_rooms').insert({
@@ -110,6 +117,8 @@ export default function VoiceRoomsScreen() {
         created_by: profile?.name || 'User',
         is_active: true,
         participants_count: 0,
+        is_private: isPrivate,
+        access_code: isPrivate ? newRoomCode.trim() : null,
       });
     } catch (e) {
       // Таблицы нет — просто подключаемся локально
@@ -118,10 +127,34 @@ export default function VoiceRoomsScreen() {
     setShowCreateModal(false);
     setNewRoomName('');
     setNewRoomTopic('');
+    setNewRoomCode('');
     await joinRoom(roomId, roomName);
   };
 
   // ── Войти в комнату ────────────────────────────────────
+  const handleJoinRoom = (room: VoiceRoom) => {
+    if (room.is_private && room.access_code) {
+      setPendingRoom(room);
+      setEnteredCode('');
+      setShowCodeModal(true);
+    } else {
+      joinRoom(room.id, room.name);
+    }
+  };
+
+  const handleCodeSubmit = () => {
+    if (!pendingRoom) return;
+    if (enteredCode.trim() === pendingRoom.access_code) {
+      setShowCodeModal(false);
+      joinRoom(pendingRoom.id, pendingRoom.name);
+      setPendingRoom(null);
+      setEnteredCode('');
+    } else {
+      Alert.alert('Неверный код', 'Код доступа неверный. Попробуйте снова.');
+      setEnteredCode('');
+    }
+  };
+
   const joinRoom = async (roomId: string, roomName: string) => {
     setActiveRoomName(roomName);
     await connect(roomId);
@@ -292,7 +325,12 @@ export default function VoiceRoomsScreen() {
                   <Ionicons name="volume-high" size={22} color={colors.primary} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.roomName, { color: colors.text }]}>{room.name}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={[styles.roomName, { color: colors.text }]}>{room.name}</Text>
+                    {room.is_private && (
+                      <Ionicons name="lock-closed" size={13} color="#FBBF24" />
+                    )}
+                  </View>
                   <Text style={[styles.roomTopic, { color: muted }]}>{room.topic}</Text>
                   <View style={styles.roomMeta}>
                     <Ionicons name="people-outline" size={12} color={muted} />
@@ -318,7 +356,7 @@ export default function VoiceRoomsScreen() {
                   if (isConnected && activeRoomName === room.name) {
                     leaveRoom();
                   } else {
-                    joinRoom(room.id, room.name);
+                    handleJoinRoom(room);
                   }
                 }}
                 disabled={isConnecting}
@@ -361,6 +399,20 @@ export default function VoiceRoomsScreen() {
               placeholderTextColor={muted}
             />
 
+            <Text style={[styles.inputLabel, { color: muted }]}>🔒 Код доступа (необязательно)</Text>
+            <TextInput
+              style={[styles.input, { color: colors.text, borderColor, backgroundColor: subBg }]}
+              value={newRoomCode}
+              onChangeText={setNewRoomCode}
+              placeholder="Оставьте пустым для открытой комнаты"
+              placeholderTextColor={muted}
+              secureTextEntry
+              maxLength={20}
+            />
+            <Text style={{ color: muted, fontSize: 11, marginTop: -4, marginBottom: 8 }}>
+              Если указать код — войти смогут только знающие его
+            </Text>
+
             <View style={styles.modalBtns}>
               <Pressable style={[styles.modalCancelBtn, { borderColor }]} onPress={() => setShowCreateModal(false)}>
                 <Text style={{ color: muted, fontWeight: '600' }}>Отмена</Text>
@@ -375,13 +427,50 @@ export default function VoiceRoomsScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Access Code Modal */}
+      <Modal visible={showCodeModal} transparent animationType="fade" onRequestClose={() => setShowCodeModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalBox, { backgroundColor: cardBg, borderColor }]}>
+            <View style={{ alignItems: 'center', marginBottom: 16 }}>
+              <Ionicons name="lock-closed" size={32} color="#FBBF24" />
+              <Text style={[styles.modalTitle, { color: colors.text, marginTop: 8 }]}>Закрытая комната</Text>
+              <Text style={{ color: muted, textAlign: 'center', marginTop: 4 }}>
+                Введите код доступа для входа в «{pendingRoom?.name}»
+              </Text>
+            </View>
+            <TextInput
+              style={[styles.input, { color: colors.text, borderColor, backgroundColor: subBg, textAlign: 'center', fontSize: 20, letterSpacing: 4 }]}
+              value={enteredCode}
+              onChangeText={setEnteredCode}
+              placeholder="••••"
+              placeholderTextColor={muted}
+              secureTextEntry
+              maxLength={20}
+              autoFocus
+              onSubmitEditing={handleCodeSubmit}
+            />
+            <View style={styles.modalBtns}>
+              <Pressable style={[styles.modalCancelBtn, { borderColor }]} onPress={() => { setShowCodeModal(false); setPendingRoom(null); }}>
+                <Text style={{ color: muted, fontWeight: '600' }}>Отмена</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.modalConfirmBtn, { backgroundColor: '#FBBF24' }]}
+                onPress={handleCodeSubmit}
+              >
+                <Text style={{ color: '#000', fontWeight: '700' }}>Войти</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scroll: { padding: 16, paddingBottom: 60 },
+  scroll: { padding: 20, paddingBottom: 80 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
   title: { fontSize: 24, fontWeight: '800' },
   subtitle: { fontSize: 13, marginTop: 2 },
@@ -423,9 +512,9 @@ const styles = StyleSheet.create({
   emptyDesc: { fontSize: 14, textAlign: 'center', lineHeight: 20, paddingHorizontal: 24 },
   emptyBtn: { marginTop: 12, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8 },
   emptyBtnText: { color: '#000', fontWeight: '700', fontSize: 15 },
-  roomCard: { flexDirection: 'row', alignItems: 'center', borderRadius: 12, borderWidth: 1, padding: 14, marginBottom: 10, gap: 12 },
+  roomCard: { flexDirection: 'row', alignItems: 'center', borderRadius: 14, borderWidth: 1, padding: 16, marginBottom: 12, gap: 12 },
   roomCardLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  roomIcon: { width: 44, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  roomIcon: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   roomName: { fontSize: 15, fontWeight: '700' },
   roomTopic: { fontSize: 12, marginTop: 2 },
   roomMeta: { flexDirection: 'row', alignItems: 'center', marginTop: 4, gap: 4 },

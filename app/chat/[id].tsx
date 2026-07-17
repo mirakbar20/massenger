@@ -29,6 +29,7 @@ import type { Message } from '@/types';
 import { BottomSheetModal, BottomSheetView, BottomSheetBackdrop } from '@gorhom/bottom-sheet';
 import { useChatStore } from '@/store/useChatStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useCallStore } from '@/store/useCallStore';
 import { useEncryption } from '@/hooks/useEncryption';
 import { AnimatedBackground } from '@/components/ui/AnimatedBackground';
 import { analyzeSentiment, type ChatSentiment } from '@/utils/sentiment';
@@ -88,6 +89,7 @@ export default function ChatRoomScreen() {
   const [messageToForward, setMessageToForward] = useState<Message | null>(null);
   const contextMenuModalRef = useRef<BottomSheetModal>(null);
   const updateMessage = useChatStore((state) => state.updateMessage);
+  const startCall = useCallStore((state) => state.startCall);
 
   const messages = messagesByChat[id as string] || [];
   const filteredMessages = searchText.trim()
@@ -306,6 +308,27 @@ export default function ChatRoomScreen() {
     }, 100);
   };
 
+  const handleStartCall = async (type: 'voice' | 'video') => {
+    try {
+      const callId = await startCall(id as string, type);
+      const activeCall = useCallStore.getState().activeCall;
+      if (activeCall) {
+        router.push({
+          pathname: '/call/[id]',
+          params: {
+            id: id as string,
+            callerName: name || '',
+            isVideo: type === 'video' ? 'true' : 'false',
+            callId: activeCall.id,
+            roomName: activeCall.roomName || `call-${activeCall.id}`,
+          },
+        });
+      }
+    } catch (err: any) {
+      platformAlert('Ошибка', err.message || 'Не удалось начать звонок');
+    }
+  };
+
   const handleWallpaperSelect = async (url: string | null) => {
     setChatWallpaper(url);
     // Save to database
@@ -398,10 +421,10 @@ export default function ChatRoomScreen() {
             <Pressable style={styles.headerActionButton} hitSlop={8} onPress={handlePresentModalPress}>
               <Ionicons name="sparkles" size={24} color="#A855F7" />
             </Pressable>
-            <Pressable style={styles.headerActionButton} hitSlop={8} onPress={() => router.push({ pathname: '/call/[id]', params: { id: id as string, callerName: name || '', isVideo: 'false' } })}>
+            <Pressable style={styles.headerActionButton} hitSlop={8} onPress={() => handleStartCall('voice')}>
               <Ionicons name="call-outline" size={22} color={colors.primary} />
             </Pressable>
-            <Pressable style={styles.headerActionButton} hitSlop={8} onPress={() => router.push({ pathname: '/call/[id]', params: { id: id as string, callerName: name || '', isVideo: 'true' } })}>
+            <Pressable style={styles.headerActionButton} hitSlop={8} onPress={() => handleStartCall('video')}>
               <Ionicons name="videocam-outline" size={22} color={colors.primary} />
             </Pressable>
           </View>
@@ -770,8 +793,8 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: Layout.spacing.sm,
-    paddingVertical: Layout.spacing.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   backButton: {

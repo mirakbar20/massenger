@@ -8,10 +8,10 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  Dimensions,
   Platform,
   Alert,
   ToastAndroid,
+  useWindowDimensions,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import Animated, {
@@ -40,7 +40,7 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const { user, profile, signOut, updateProfile } = useAuthStore();
   
-  const screenWidth = Dimensions.get('window').width;
+  const { width: screenWidth } = useWindowDimensions();
   // Restrict width on web to look good on desktop
   const containerWidth = Platform.OS === 'web' ? Math.min(screenWidth, 800) : screenWidth;
   
@@ -228,7 +228,7 @@ export default function ProfileScreen() {
             </View>
 
             {/* Telegram-style Info Section */}
-            <View style={[styles.infoSection, { backgroundColor: colors.surface, marginHorizontal: 16, marginTop: 24, borderRadius: 16, padding: 16, gap: 16 }]}>
+            <View style={[styles.infoSection, { backgroundColor: colors.surface, marginHorizontal: 20, marginTop: 24, borderRadius: 16, padding: 16, gap: 16 }]}>
               {profile?.phone ? (
                 <Pressable style={styles.infoRow} onPress={async () => {
                   await Clipboard.setStringAsync(profile.phone || '');
@@ -279,7 +279,7 @@ export default function ProfileScreen() {
             </View>
 
             {/* Profile Completion */}
-            <View style={[styles.completionCard, { backgroundColor: colors.surface, marginHorizontal: 16, marginTop: 16, borderRadius: 16, padding: 16 }]}>
+            <View style={[styles.completionCard, { backgroundColor: colors.surface, marginHorizontal: 20, marginTop: 16, borderRadius: 16, padding: 16 }]}>
               <View style={styles.completionHeader}>
                 <Text style={[styles.completionTitle, { color: colors.text }]}>Заполненность профиля</Text>
                 <Text style={[styles.completionPercent, { color: colors.primary }]}>
@@ -327,17 +327,17 @@ export default function ProfileScreen() {
             </View>
 
             {/* Quick Actions */}
-            <View style={[{ marginHorizontal: 16, marginTop: 16, flexDirection: 'row', gap: 12 }]}>
+            <View style={[{ marginHorizontal: 20, marginTop: 16, flexDirection: 'row', gap: 12 }]}>
               <Pressable style={[styles.quickActionBtn, { backgroundColor: colors.surface, flex: 1 }]} onPress={() => router.push('/settings/edit-profile')}>
-                <Ionicons name="create-outline" size={24} color={colors.primary} />
-                <Text style={[styles.quickActionText, { color: colors.text }]}>Редактировать</Text>
+                <Ionicons name="create-outline" size={22} color={colors.primary} />
+                <Text style={[styles.quickActionText, { color: colors.text }]}>Ред.</Text>
               </Pressable>
               <Pressable style={[styles.quickActionBtn, { backgroundColor: colors.surface, flex: 1 }]} onPress={() => router.push('/settings/privacy')}>
-                <Ionicons name="shield-checkmark-outline" size={24} color={colors.primary} />
+                <Ionicons name="shield-checkmark-outline" size={22} color={colors.primary} />
                 <Text style={[styles.quickActionText, { color: colors.text }]}>Приватность</Text>
               </Pressable>
               <Pressable style={[styles.quickActionBtn, { backgroundColor: colors.surface, flex: 1 }]} onPress={() => router.push('/settings')}>
-                <Ionicons name="settings-outline" size={24} color={colors.primary} />
+                <Ionicons name="settings-outline" size={22} color={colors.primary} />
                 <Text style={[styles.quickActionText, { color: colors.text }]}>Ещё</Text>
               </Pressable>
             </View>
@@ -404,7 +404,7 @@ export default function ProfileScreen() {
             </Animated.ScrollView>
 
             {/* Action Buttons */}
-            <View style={{ marginHorizontal: 16, marginTop: 24, gap: 12 }}>
+            <View style={{ marginHorizontal: 20, marginTop: 24, gap: 12 }}>
               <Pressable 
                 style={[styles.quickActionBtn, { backgroundColor: '#FFD70015', borderWidth: 1, borderColor: '#FFD70040' }]} 
                 onPress={() => router.push('/premium' as any)}
@@ -518,7 +518,7 @@ const styles = StyleSheet.create({
     marginTop: HEADER_HEIGHT - 30,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    minHeight: Dimensions.get('window').height - HEADER_HEIGHT + 30,
+    minHeight: 600,
     paddingTop: 16,
   },
   profileMeta: {

@@ -92,26 +92,32 @@ const styles = StyleSheet.create({
     backgroundColor: '#000',
   },
   gridSingle: {
-    justifyContent: 'center',
-    alignItems: 'center',
+    flex: 1,
+    padding: 16,
   },
   gridDouble: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flex: 1,
+    padding: 8,
   },
   gridQuad: {
+    flex: 1,
     flexDirection: 'row',
     flexWrap: 'wrap',
+    padding: 4,
   },
   gridMulti: {
+    flex: 1,
     flexDirection: 'row',
     flexWrap: 'wrap',
+    padding: 4,
   },
   participantContainer: {
     position: 'relative',
     backgroundColor: '#1a1a1a',
-    borderRadius: 12,
+    borderRadius: 16,
     overflow: 'hidden',
+    flex: 1,
+    minWidth: '45%',
     margin: 4,
   },
   videoPlaceholder: {

@@ -262,7 +262,7 @@ export default function ChatsScreen() {
           </Pressable>
         </View>
       </View>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingHorizontal: 20 }]}>
         <SearchBar 
           value={searchQuery}
           onChangeText={handleSearchChange}
@@ -357,7 +357,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    paddingTop: Platform.OS === 'android' ? Layout.spacing['3xl'] : Layout.spacing.sm,
+    paddingTop: Platform.OS === 'android' ? 16 : Layout.spacing.sm,
     paddingBottom: Layout.spacing.sm,
     ...Platform.select({
       web: {
@@ -371,8 +371,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: Layout.spacing.xl,
-    marginBottom: Layout.spacing.lg,
+    paddingHorizontal: 20,
+    marginBottom: 12,
   },
   title: {
     fontSize: Layout.fontSize['3xl'],
@@ -406,8 +406,8 @@ const styles = StyleSheet.create({
     fontSize: Layout.fontSize.md,
   },
   filtersContainer: {
-    paddingHorizontal: Layout.spacing.md,
-    paddingBottom: Layout.spacing.sm,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
     gap: 8,
   },
   filterChip: {

@@ -312,8 +312,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: Layout.spacing.xl,
-    paddingTop: Platform.OS === 'android' ? Layout.spacing['4xl'] : Layout.spacing.lg,
+    paddingHorizontal: 20,
+    paddingTop: Platform.OS === 'android' ? 16 : Layout.spacing.lg,
     paddingBottom: Layout.spacing.md,
     ...Platform.select({
       web: {
@@ -330,14 +330,14 @@ const styles = StyleSheet.create({
   filtersContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: Layout.spacing.lg,
-    paddingBottom: Layout.spacing.sm,
+    paddingHorizontal: 20,
+    paddingBottom: 12,
     gap: 8,
   },
   filterChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
     borderWidth: 1,
   },
   listContent: {
@@ -353,8 +353,8 @@ const styles = StyleSheet.create({
   callItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: Layout.spacing.lg,
-    paddingVertical: Layout.spacing.md,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
   },
   callContent: {
     flex: 1,

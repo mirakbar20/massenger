@@ -38,7 +38,7 @@ const INITIAL_INTEGRATIONS: Integration[] = [
     description: 'Connect Jira issues, import sprint tasks into rooms, and sync workflow progress on cards.',
     status: 'Not connected',
     capabilities: ['Two-way issue sync', 'Sprint milestones tracking', 'Ticket cards embedding'],
-    config: { projectUrl: '', boardId: '' }
+    config: { email: '', token: '', domain: '' }
   },
   {
     id: 'linear',
@@ -47,7 +47,7 @@ const INITIAL_INTEGRATIONS: Integration[] = [
     description: 'Fast project tracking integration for high-performance software engineering workspaces.',
     status: 'Not connected',
     capabilities: ['Instant cycle updates', 'Issue auto-creation', 'Team assignment notifications'],
-    config: { workspace: '', teamKey: '' }
+    config: { token: '' }
   },
   {
     id: 'figma',
@@ -65,7 +65,7 @@ const INITIAL_INTEGRATIONS: Integration[] = [
     description: 'Attach files from your Drive, collaborate on documents, and search storage in the group hub.',
     status: 'Not connected',
     capabilities: ['File search', 'Doc permissions grant', 'Shared drive sync'],
-    config: { folderId: '' }
+    config: { token: '', folderId: '' }
   },
   {
     id: 'notion',

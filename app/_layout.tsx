@@ -21,6 +21,7 @@ export {
 import { router, useSegments } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useCallStore } from '@/store/useCallStore';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AppLock } from '@/components/ui';
@@ -148,6 +149,38 @@ export default function RootLayout() {
     }
   }, [session, isInitialized, loaded, segments]);
 
+  const subscribeToCalls = useCallStore((state) => state.subscribeToCalls);
+  const unsubscribeFromCalls = useCallStore((state) => state.unsubscribeFromCalls);
+  const incomingCalls = useCallStore((state) => state.incomingCalls);
+
+  useEffect(() => {
+    if (session) {
+      subscribeToCalls();
+      return () => {
+        unsubscribeFromCalls();
+      };
+    }
+  }, [session]);
+
+  useEffect(() => {
+    if (!loaded || !isInitialized || !session) return;
+    if (incomingCalls.length > 0) {
+      const latestCall = incomingCalls[incomingCalls.length - 1];
+      const pathStr = segments.join('/');
+      const isCallScreen = pathStr.includes('call/incoming') || pathStr.includes('call/');
+      if (!isCallScreen) {
+        router.push({
+          pathname: '/call/incoming' as any,
+          params: {
+            callId: latestCall.id,
+            callerId: latestCall.callerId,
+            isVideo: latestCall.type === 'video' ? 'true' : 'false',
+          },
+        });
+      }
+    }
+  }, [incomingCalls, session, loaded, isInitialized, segments]);
+
   if (!loaded || !isInitialized) {
     return null;
   }
@@ -171,9 +204,11 @@ export default function RootLayout() {
               />
               <Stack.Screen
                 name="settings/language"
-                options={{
-                  animation: 'slide_from_right',
-                }}
+                options={{ animation: 'slide_from_right' }}
+              />
+              <Stack.Screen
+                name="settings/set-pin"
+                options={{ animation: 'slide_from_bottom' }}
               />
             </Stack>
             <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />

@@ -21,6 +21,8 @@ interface SettingsState {
   readReceipts: boolean;
   whoCanCallMe: 'everyone' | 'contacts' | 'nobody';
   appLock: boolean;
+  biometricLock: boolean;
+  pinCode: string | null;
 
   // Storage & Data
   autoDownloadWiFi: boolean;
@@ -75,6 +77,8 @@ export const useSettingsStore = create<SettingsState>()(
       readReceipts: true,
       whoCanCallMe: 'everyone',
       appLock: false,
+      biometricLock: false,
+      pinCode: null,
 
       // Storage
       autoDownloadWiFi: true,

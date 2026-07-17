@@ -455,6 +455,24 @@ export default function AssistantScreen() {
                 <Ionicons name="chevron-forward" size={16} color={textMuted} />
               </Pressable>
 
+              <Pressable style={[styles.actionCard, { backgroundColor: cardBackground, borderColor }]} onPress={() => router.push('/(tabs)/tasks')}>
+                <Ionicons name="albums-outline" size={18} color="#F59E0B" />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.actionCardTitle, { color: colors.text }]}>Мои задачи</Text>
+                  <Text style={{ color: textMuted, fontSize: 11 }}>Синхронизация Jira и Linear</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={textMuted} />
+              </Pressable>
+
+              <Pressable style={[styles.actionCard, { backgroundColor: cardBackground, borderColor }]} onPress={() => router.push('/(tabs)/files')}>
+                <Ionicons name="document-text-outline" size={18} color="#10B981" />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.actionCardTitle, { color: colors.text }]}>Файлы и Дизайн</Text>
+                  <Text style={{ color: textMuted, fontSize: 11 }}>Figma макеты и Google Drive</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={textMuted} />
+              </Pressable>
+
               <Pressable
                 style={[styles.actionCard, { backgroundColor: cardBackground, borderColor }]}
                 onPress={() => {

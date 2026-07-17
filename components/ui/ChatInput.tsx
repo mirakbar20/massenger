@@ -14,7 +14,6 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
-import { Audio } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
 import { platformAlert } from '@/lib/platformAlert';
 

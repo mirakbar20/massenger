@@ -55,7 +55,7 @@ CREATE POLICY "Blocked users cannot send messages" ON public.messages
   FOR INSERT WITH CHECK (
     NOT EXISTS (
       SELECT 1 FROM public.blocked_users
-      WHERE blocked_users.user_id = messages.user_id
+      WHERE blocked_users.user_id = messages.sender_id
       AND blocked_users.blocked_id = auth.uid()
     )
   );

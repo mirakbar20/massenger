@@ -1,7 +1,3 @@
-// ============================================================
-// Login — Sign-in screen with email/password + social
-// ============================================================
-
 import React, { useState } from 'react';
 import {
   View,
@@ -26,13 +22,15 @@ import {
   OrDivider,
 } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
-import { useAuthStore } from '@/store/useAuthStore';
+import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
 
 export default function LoginScreen() {
   const { colors } = useAppTheme();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const handleLogin = async () => {
     if (!email || !password) {
@@ -66,9 +64,45 @@ export default function LoginScreen() {
     }
   };
 
-  const handleSocialLogin = (provider: string) => {
-    useAuthStore.getState().setDemoSession();
-    Alert.alert('Успешно', `Вход через ${provider} выполнен (Демо-режим).`);
+  const handleGoogleLogin = async () => {
+    setGoogleLoading(true);
+    try {
+      const redirectUrl = Linking.createURL('/');
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: redirectUrl,
+          skipBrowserRedirect: true,
+        },
+      });
+
+      if (error) throw error;
+      if (!data?.url) throw new Error('No OAuth URL returned');
+
+      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectUrl);
+
+      if (result.type === 'success') {
+        const url = result.url;
+        const params = new URL(url);
+        const accessToken = params.hash
+          ? Object.fromEntries(new URLSearchParams(params.hash.substring(1)))
+          : null;
+
+        if (accessToken?.access_token) {
+          await supabase.auth.setSession({
+            access_token: accessToken.access_token,
+            refresh_token: accessToken.refresh_token || '',
+          });
+        }
+      } else if (result.type === 'cancel') {
+        // User cancelled — do nothing
+      }
+    } catch (err: any) {
+      if (__DEV__) console.error('[Google Login] Error:', err);
+      Alert.alert('Ошибка', err?.message || 'Не удалось войти через Google');
+    } finally {
+      setGoogleLoading(false);
+    }
   };
 
   return (
@@ -167,13 +201,7 @@ export default function LoginScreen() {
               icon="log-in-outline"
             />
 
-            <AppButton
-              title="Войти без авторизации (Демо)"
-              onPress={() => useAuthStore.getState().setDemoSession()}
-              variant="outline"
-              icon="phone-portrait-outline"
-              style={{ marginTop: 12 }}
-            />
+
           </View>
 
           {/* Divider */}
@@ -183,11 +211,8 @@ export default function LoginScreen() {
           <View style={styles.socialSection}>
             <SocialButton
               provider="google"
-              onPress={() => handleSocialLogin('google')}
-            />
-            <SocialButton
-              provider="apple"
-              onPress={() => handleSocialLogin('apple')}
+              onPress={handleGoogleLogin}
+              loading={googleLoading}
             />
           </View>
 
@@ -217,8 +242,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: Layout.spacing['2xl'],
-    paddingTop: Platform.OS === 'android' ? Layout.spacing['4xl'] : Layout.spacing.lg,
+    paddingHorizontal: 24,
+    paddingTop: Platform.OS === 'android' ? 24 : Layout.spacing.lg,
     paddingBottom: Layout.spacing['3xl'],
     ...Platform.select({
       web: {

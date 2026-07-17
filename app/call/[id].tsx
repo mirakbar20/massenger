@@ -17,7 +17,7 @@ const { width } = Dimensions.get('window');
 
 export default function ActiveCallScreen() {
   const { colors } = useAppTheme();
-  const { id, callerName = 'Неизвестный', isVideo = 'false', callId } = useLocalSearchParams();
+  const { id, callerName = 'Неизвестный', isVideo = 'false', callId, roomName } = useLocalSearchParams();
 
   // LiveKit room hook
   const {
@@ -38,20 +38,33 @@ export default function ActiveCallScreen() {
 
   // Call store
   const { endCall: endCallStore } = useCallStore();
+  const activeCall = useCallStore((state) => state.activeCall);
 
   const [callDuration, setCallDuration] = useState(0);
 
+  // Monitor activeCall status to automatically end screen when cancelled/rejected/hung up
+  useEffect(() => {
+    if (!isConnecting && !activeCall) {
+      disconnect();
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/(tabs)/chats');
+      }
+    }
+  }, [activeCall, isConnecting]);
+
   // Connect to LiveKit room on mount
   useEffect(() => {
-    const roomName = (callId as string) || `call-${id}`;
+    const targetRoomName = (roomName as string) || (callId as string) || `call-${id}`;
     const enableVideo = isVideo === 'true';
 
-    connect(roomName, enableVideo);
+    connect(targetRoomName, enableVideo);
 
     return () => {
       disconnect();
     };
-  }, [id, callId, isVideo]);
+  }, [id, callId, isVideo, roomName]);
 
   // Call timer
   useEffect(() => {
@@ -75,7 +88,11 @@ export default function ActiveCallScreen() {
       await endCallStore(callId as string);
     }
     disconnect();
-    router.back();
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(tabs)/chats');
+    }
   };
 
   // Error state

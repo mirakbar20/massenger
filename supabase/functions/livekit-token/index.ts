@@ -1,18 +1,11 @@
-// Supabase Edge Function — генерация LiveKit токена
-// Deploy: supabase functions deploy livekit-token
-// Env vars needed: LIVEKIT_API_KEY, LIVEKIT_API_SECRET
+import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { AccessToken } from 'https://esm.sh/livekit-server-sdk@1.2.4';
+import { corsHeaders } from '../_shared/cors.ts';
 
-import { AccessToken } from "npm:livekit-server-sdk@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
-
-Deno.serve(async (req) => {
-  // Handle CORS preflight
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+serve(async (req) => {
+  // Обработка CORS (preflight request)
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
   }
 
   try {
@@ -20,47 +13,46 @@ Deno.serve(async (req) => {
 
     if (!roomName || !participantName) {
       return new Response(
-        JSON.stringify({ error: "roomName and participantName required" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        JSON.stringify({ error: 'roomName and participantName are required' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
       );
     }
 
-    const apiKey = Deno.env.get("LIVEKIT_API_KEY");
-    const apiSecret = Deno.env.get("LIVEKIT_API_SECRET");
+    const apiKey = Deno.env.get('LIVEKIT_API_KEY');
+    const apiSecret = Deno.env.get('LIVEKIT_API_SECRET');
 
     if (!apiKey || !apiSecret) {
       return new Response(
-        JSON.stringify({ error: "LiveKit credentials not configured" }),
-        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        JSON.stringify({ error: 'LiveKit API keys are not configured on the server' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 500 }
       );
     }
 
-    // Create access token
+    // Создаем JWT токен доступа для пользователя
     const at = new AccessToken(apiKey, apiSecret, {
       identity: participantName,
       name: participantName,
-      ttl: "4h", // Token valid for 4 hours
     });
 
+    // Выдаем права на подключение к конкретной комнате
     at.addGrant({
       roomJoin: true,
       room: roomName,
       canPublish: true,
       canSubscribe: true,
-      canPublishData: true,
     });
 
     const token = await at.toJwt();
 
-    return new Response(
-      JSON.stringify({ token }),
-      { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
-
+    return new Response(JSON.stringify({ token }), {
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      status: 200,
+    });
   } catch (error: any) {
+    console.error('Error generating LiveKit token:', error.message);
     return new Response(
-      JSON.stringify({ error: error.message }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      JSON.stringify({ error: 'Internal server error', details: error.message }),
+      { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 500 }
     );
   }
 });

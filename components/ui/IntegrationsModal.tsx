@@ -1,6 +1,5 @@
-import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
-import BottomSheet, { BottomSheetBackdrop } from '@gorhom/bottom-sheet';
+import React, { useMemo, useState, useEffect } from 'react';
+import { View, Text, StyleSheet, Pressable, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
@@ -18,7 +17,6 @@ export interface IntegrationItem {
 
 interface IntegrationsModalProps {
   chatId: string;
-  bottomSheetRef: React.RefObject<BottomSheet>;
   onClose: () => void;
 }
 
@@ -31,16 +29,12 @@ const ALL_INTEGRATIONS: IntegrationItem[] = [
   { id: 'kyc', title: 'KYC Аудит', icon: 'shield-checkmark', isDefaultChecked: false },
 ];
 
-export const IntegrationsModal: React.FC<IntegrationsModalProps> = ({ chatId, bottomSheetRef, onClose }) => {
-  const snapPoints = useMemo(() => ['70%', '90%'], []);
-  
-  // Достаем текущие активные виджеты из стора для инициализации
+export const IntegrationsModal: React.FC<IntegrationsModalProps> = ({ chatId, onClose }) => {
   const roomWidgets = useWorkspaceStore((state) => state.roomWidgets[chatId]) || EMPTY_ARRAY;
   const saveIntegrations = useWorkspaceStore((state) => state.saveIntegrations);
 
   const [localIntegrations, setLocalIntegrations] = useState<IntegrationId[]>([]);
 
-  // Инициализируем стейт при открытии окна
   useEffect(() => {
     if (roomWidgets.length > 0) {
       setLocalIntegrations(roomWidgets as IntegrationId[]);
@@ -51,7 +45,6 @@ export const IntegrationsModal: React.FC<IntegrationsModalProps> = ({ chatId, bo
   }, [roomWidgets]);
 
   const handleToggle = (id: IntegrationId) => {
-    // Микро-вибрация
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setLocalIntegrations(prev => 
       prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
@@ -59,95 +52,89 @@ export const IntegrationsModal: React.FC<IntegrationsModalProps> = ({ chatId, bo
   };
 
   const handleSave = async () => {
-    // Обратная связь при успехе
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    
     if (saveIntegrations) {
       await saveIntegrations(chatId, localIntegrations);
     }
-    
-    // Закрываем шторку
-    bottomSheetRef.current?.close();
     onClose();
   };
 
-  const renderBackdrop = useCallback(
-    (props: any) => (
-      <BottomSheetBackdrop
-        {...props}
-        disappearsOnIndex={-1}
-        appearsOnIndex={0}
-        opacity={0.5}
-      />
-    ),
-    []
-  );
-
   return (
-    <BottomSheet
-      ref={bottomSheetRef}
-      index={-1}
-      snapPoints={snapPoints}
-      backdropComponent={renderBackdrop}
-      enablePanDownToClose
-      onClose={onClose}
-      backgroundStyle={styles.bottomSheetBg}
-    >
-      <View style={styles.container}>
-        {/* Заголовок и подзаголовок */}
-        <View style={styles.header}>
-          <Text style={styles.title}>Настройка интеграций</Text>
-          <Text style={styles.subtitle}>Включите или отключите панели инструментов для проекта.</Text>
-        </View>
+    <Modal visible={true} transparent animationType="slide">
+      <View style={styles.overlay}>
+        <View style={styles.bottomSheetBg}>
+          <View style={styles.container}>
+            <View style={styles.headerRow}>
+              <View style={styles.header}>
+                <Text style={styles.title}>Настройка интеграций</Text>
+                <Text style={styles.subtitle}>Включите или отключите панели инструментов для проекта.</Text>
+              </View>
+              <Pressable onPress={onClose} style={styles.closeBtn}>
+                <Ionicons name="close" size={24} color="#6B7280" />
+              </Pressable>
+            </View>
 
-        {/* Список инструментов */}
-        <View style={styles.list}>
-          {ALL_INTEGRATIONS.map((item, index) => {
-            const isActive = localIntegrations.includes(item.id);
-            return (
-              <React.Fragment key={item.id}>
-                <Pressable 
-                  style={styles.itemRow} 
-                  onPress={() => handleToggle(item.id)}
-                >
-                  <View style={styles.itemInfo}>
-                    <View style={styles.iconContainer}>
-                      <Ionicons name={item.icon} size={20} color="#4B5563" />
-                    </View>
-                    <Text style={styles.itemTitle}>{item.title}</Text>
-                  </View>
-                  
-                  {/* Чекбокс: Indigo-600 с белой галочкой */}
-                  <View style={[
-                    styles.checkbox,
-                    isActive ? styles.checkboxActive : styles.checkboxInactive
-                  ]}>
-                    {isActive && <Ionicons name="checkmark" size={16} color="#FFFFFF" />}
-                  </View>
-                </Pressable>
-                {/* Линия-разделитель (кроме последнего элемента) */}
-                {index < ALL_INTEGRATIONS.length - 1 && <View style={styles.divider} />}
-              </React.Fragment>
-            );
-          })}
-        </View>
+            <View style={styles.list}>
+              {ALL_INTEGRATIONS.map((item, index) => {
+                const isActive = localIntegrations.includes(item.id);
+                return (
+                  <React.Fragment key={item.id}>
+                    <Pressable 
+                      style={styles.itemRow} 
+                      onPress={() => handleToggle(item.id)}
+                    >
+                      <View style={styles.itemInfo}>
+                        <View style={styles.iconContainer}>
+                          <Ionicons name={item.icon} size={20} color="#4B5563" />
+                        </View>
+                        <Text style={styles.itemTitle}>{item.title}</Text>
+                      </View>
+                      
+                      <View style={[
+                        styles.checkbox,
+                        isActive ? styles.checkboxActive : styles.checkboxInactive
+                      ]}>
+                        {isActive && <Ionicons name="checkmark" size={16} color="#FFFFFF" />}
+                      </View>
+                    </Pressable>
+                    {index < ALL_INTEGRATIONS.length - 1 && <View style={styles.divider} />}
+                  </React.Fragment>
+                );
+              })}
+            </View>
 
-        {/* Широкая фиолетовая кнопка */}
-        <View style={styles.footer}>
-          <Pressable style={styles.submitButton} onPress={handleSave}>
-            <Text style={styles.submitButtonText}>Готово</Text>
-          </Pressable>
+            <View style={styles.footer}>
+              <Pressable style={styles.submitButton} onPress={handleSave}>
+                <Text style={styles.submitButtonText}>Сохранить</Text>
+              </Pressable>
+            </View>
+          </View>
         </View>
       </View>
-    </BottomSheet>
+    </Modal>
   );
 };
 
 const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
   bottomSheetBg: {
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
+    maxHeight: '90%',
+  },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 24,
+  },
+  closeBtn: {
+    padding: 4,
   },
   container: {
     flex: 1,
