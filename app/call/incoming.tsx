@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import Animated, {
@@ -12,7 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
-import { Avatar } from '@/components/ui';
+import { Avatar, SafeScreen } from '@/components/ui';
 import { useCallStore } from '@/store/useCallStore';
 import { supabase } from '@/lib/supabase';
 
@@ -145,7 +145,7 @@ export default function IncomingCallScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen style={styles.container}>
       <View style={styles.topSection}>
         <Text style={[styles.statusText, { color: colors.textSecondary }]}>
           Входящий {isVideoCall ? 'видеозвонок' : 'звонок'}...
@@ -183,7 +183,7 @@ export default function IncomingCallScreen() {
           </TouchableOpacity>
         </View>
       </View>
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

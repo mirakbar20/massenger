@@ -4,7 +4,6 @@ import {
   Platform,
   Pressable,
   TouchableOpacity,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,7 +15,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Avatar } from '@/components/ui';
+import { Avatar, SafeScreen } from '@/components/ui';
 import { Layout } from '@/constants/Layout';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useWorkspaceStore, Room, FeedItem, KanbanCard, FileItem } from '@/store/useWorkspaceStore';
@@ -773,7 +772,7 @@ export default function ProjectsScreen() {
   // Fallback if no rooms
   if (!activeRoomData) {
     return (
-      <SafeAreaView style={[styles.safeArea, { backgroundColor: workspaceBackground, justifyContent: 'center', alignItems: 'center' }]}>
+      <SafeScreen edges={['top']} style={[styles.safeArea, { backgroundColor: workspaceBackground, justifyContent: 'center', alignItems: 'center' }]}>
         <View style={[styles.createModal, { backgroundColor: panelBg, borderColor, width: 340, padding: 24, borderRadius: 12 }]}>
           <Ionicons name="folder-open-outline" size={48} color={colors.primary} style={{ alignSelf: 'center', marginBottom: 16 }} />
           <Text style={[styles.modalTitle, { color: colors.text, textAlign: 'center', marginBottom: 8 }]}>Создайте проект</Text>
@@ -785,7 +784,7 @@ export default function ProjectsScreen() {
           </Pressable>
         </View>
         {showCreateModal && renderCreateRoomModal()}
-      </SafeAreaView>
+      </SafeScreen>
     );
   }
 
@@ -836,8 +835,8 @@ export default function ProjectsScreen() {
   }
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: workspaceBackground }]}>
-      
+    <SafeScreen edges={['top']} style={[styles.safeArea, { backgroundColor: workspaceBackground }]}>
+
       {/* Desktop Layout (Rooms Panel -> Chat -> Widgets Side-by-Side) */}
       {isDesktop && (
         <View style={styles.shell}>
@@ -986,7 +985,7 @@ export default function ProjectsScreen() {
       {showKycCamera && (
         <Modal visible={showKycCamera} transparent animationType="slide">
           <View style={[styles.overlay, { backgroundColor: '#000' }]}>
-            <SafeAreaView style={{ flex: 1, width: '100%' }}>
+            <SafeScreen edges={['top']} style={{ flex: 1, width: '100%' }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16, alignItems: 'center', zIndex: 10 }}>
                 <Text style={{ color: '#FFF', fontSize: 18, fontWeight: '700' }}>Сканирование лица</Text>
                 <Pressable onPress={() => setShowKycCamera(false)}>
@@ -1034,11 +1033,11 @@ export default function ProjectsScreen() {
                   <Text style={[styles.submitButtonText, { fontSize: 16 }]}>Начать сканирование</Text>
                 </Pressable>
               </View>
-            </SafeAreaView>
+            </SafeScreen>
           </View>
         </Modal>
       )}
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

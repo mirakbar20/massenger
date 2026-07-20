@@ -3,11 +3,11 @@
 // ============================================================
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import type { Chat } from '@/types';
 import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
   Platform,
   Pressable,
   ScrollView,
@@ -18,7 +18,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
-import { SearchBar, ChatListItem, Divider, Avatar } from '@/components/ui';
+import { SearchBar, ChatListItem, Divider, Avatar, SafeScreen } from '@/components/ui';
 import { useChatStore } from '@/store/useChatStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { supabase } from '@/lib/supabase';
@@ -32,6 +32,11 @@ interface SearchResult {
   avatar?: string;
   type: 'user' | 'group';
 }
+
+// Stable separator so it isn't recreated every render (defeats list recycling).
+const ChatSeparator = () => (
+  <Divider marginLeft={Layout.spacing.lg + Layout.avatar.lg + Layout.spacing.md} />
+);
 
 export default function ChatsScreen() {
   const { colors } = useAppTheme();
@@ -186,26 +191,19 @@ export default function ChatsScreen() {
         }
       }
 
-      // Create new DM chat
-      const { data: newChat, error: chatError } = await supabase
-        .from('chats')
-        .insert({ type: 'dm' })
-        .select()
-        .single();
+      // Create-or-reuse the DM via a SECURITY DEFINER RPC (direct inserts into
+      // chat_participants are locked down to prevent self-joining arbitrary chats).
+      const { data: newChatId, error: chatError } = await supabase.rpc('create_direct_chat', {
+        _other_user_id: result.id,
+      });
 
-      if (chatError || !newChat) {
+      if (chatError || !newChatId) {
         console.error('Error creating chat:', chatError);
         return;
       }
 
-      // Add both participants
-      await supabase.from('chat_participants').insert([
-        { chat_id: newChat.id, user_id: user?.id },
-        { chat_id: newChat.id, user_id: result.id },
-      ]);
-
       await fetchChats();
-      router.push(`/chat/${newChat.id}`);
+      router.push(`/chat/${newChatId}`);
     } catch (error) {
       console.error('Error opening DM:', error);
     }
@@ -235,9 +233,14 @@ export default function ChatsScreen() {
     });
   }, [searchQuery, displayChats, filter]);
 
-  const handleChatPress = (chatId: string) => {
+  const handleChatPress = useCallback((chatId: string) => {
     router.push(`/chat/${chatId}`);
-  };
+  }, []);
+
+  const renderChatItem = useCallback(
+    ({ item }: { item: Chat }) => <ChatListItem chat={item} onPress={handleChatPress} />,
+    [handleChatPress],
+  );
 
   const showGlobalResults = globalResults.length > 0 || (isSearching && searchQuery.length >= 2);
 
@@ -328,15 +331,13 @@ export default function ChatsScreen() {
   );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen edges={['top']} style={[styles.container, { backgroundColor: colors.background }]}>
       <FlashList
         data={filteredChats}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <ChatListItem chat={item} onPress={handleChatPress} />
-        )}
+        renderItem={renderChatItem}
         ListHeaderComponent={renderHeader}
-        ItemSeparatorComponent={() => <Divider marginLeft={Layout.spacing.lg + Layout.avatar.lg + Layout.spacing.md} />}
+        ItemSeparatorComponent={ChatSeparator}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
@@ -348,7 +349,7 @@ export default function ChatsScreen() {
           </View>
         }
       />
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

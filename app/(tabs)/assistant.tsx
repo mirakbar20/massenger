@@ -2,7 +2,6 @@ import React, { useRef, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
-  SafeAreaView,
   StyleSheet,
   ScrollView,
   Pressable,
@@ -21,7 +20,7 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { useAIAssistantStore } from '@/store/useAIAssistantStore';
-import { Avatar } from '@/components/ui';
+import { Avatar, SafeScreen } from '@/components/ui';
 
 const COMMAND_TEMPLATES: Record<string, string> = {
   summary: 'Суммируй проект',
@@ -303,7 +302,7 @@ export default function AssistantScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen edges={['top']} style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Custom Task Name Modal for Android/iOS */}
       <TaskNameModal
         visible={taskModalVisible}
@@ -491,7 +490,7 @@ export default function AssistantScreen() {
           </View>
         )}
       </View>
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 
@@ -501,30 +500,6 @@ const styles = StyleSheet.create({
   mainLayoutWeb: { flexDirection: 'row' },
   chatContainer: { flex: 1, justifyContent: 'space-between' },
   chatScroll: { padding: 16, paddingBottom: 20 },
-  msgRow: { flexDirection: 'row', marginBottom: 16, alignItems: 'flex-end', gap: 8 },
-  msgRowUser: { justifyContent: 'flex-end' },
-  msgRowBot: { justifyContent: 'flex-start' },
-  botAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#38BDF8',
-    backgroundColor: '#0F172A',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  msgBubble: {
-    maxWidth: '80%',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
-  },
   chipsSection: { paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(150,150,150,0.1)' },
   chipsScroll: { paddingHorizontal: 16, gap: 8 },
   cmdChip: {

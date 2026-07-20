@@ -5,7 +5,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable, Platform } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { Swipeable } from 'react-native-gesture-handler';
+import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { Image as ExpoImage } from 'expo-image';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import type { Message } from '@/types';
@@ -14,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Avatar } from './Avatar';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useChatStore } from '@/store/useChatStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { translateText } from '@/utils/translation';
 import { ActivityIndicator } from 'react-native';
 
@@ -26,26 +28,34 @@ interface MessageBubbleProps {
   senderAvatar?: string;
   isMasked?: boolean;
   repliedMessage?: Message;
+  animateEntry?: boolean;
   onLongPress?: (message: Message) => void;
   onSwipeToReply?: (message: Message) => void;
 }
 
-export const MessageBubble = React.memo(function MessageBubble({ 
-  message, 
-  isOwn, 
+export const MessageBubble = React.memo(function MessageBubble({
+  message,
+  isOwn,
   showTail = true,
   isGroup,
   senderName,
   senderAvatar,
   isMasked,
   repliedMessage,
+  animateEntry = false,
   onLongPress,
   onSwipeToReply,
 }: MessageBubbleProps) {
   const { colors, isDark } = useAppTheme();
   const [isRevealed, setIsRevealed] = React.useState(false);
-  const { nativeLanguage, autoTranslatePremium } = useSettingsStore();
+  // Granular selectors: only re-render this bubble when these specific
+  // settings change, not on every unrelated settings mutation.
+  const nativeLanguage = useSettingsStore((s) => s.nativeLanguage);
+  const autoTranslatePremium = useSettingsStore((s) => s.autoTranslatePremium);
+  const reduceAnimations = useSettingsStore((s) => s.reduceAnimations || s.lowPowerMode);
   const updateMessage = useChatStore(state => state.updateMessage);
+  const toggleReaction = useChatStore(state => state.toggleReaction);
+  const myId = useAuthStore(state => state.user?.id);
   const [isTranslating, setIsTranslating] = React.useState(false);
   const [showOriginal, setShowOriginal] = React.useState(false);
 
@@ -54,17 +64,22 @@ export const MessageBubble = React.memo(function MessageBubble({
     setIsTranslating(true);
     try {
       const translated = await translateText(message.text || '', nativeLanguage);
-      if (message.chatId && message.id) {
+      if (translated && message.chatId && message.id) {
         updateMessage(message.chatId, message.id, { translatedText: translated });
       }
+    } catch (e) {
+      // Missing API key / network — never let it become an unhandled rejection.
+      if (__DEV__) console.warn('[Translate] failed:', e);
     } finally {
       setIsTranslating(false);
     }
   };
 
-  // Auto-translate for premium if not own
+  // Auto-translate for premium if not own. Only attempts when a translation
+  // key is configured, and always via the caught handler above.
   React.useEffect(() => {
-    if (autoTranslatePremium && !isOwn && message.text && !message.translatedText && !isTranslating) {
+    const hasKey = !!process.env.EXPO_PUBLIC_GOOGLE_API_KEY;
+    if (hasKey && autoTranslatePremium && !isOwn && message.text && !message.translatedText && !isTranslating) {
       handleTranslate();
     }
   }, [autoTranslatePremium, isOwn, message.text, message.translatedText]);
@@ -81,7 +96,7 @@ export const MessageBubble = React.memo(function MessageBubble({
 
   return (
     <Animated.View
-      entering={FadeInDown.duration(300).springify()}
+      entering={animateEntry && !reduceAnimations ? FadeInDown.duration(300).springify() : undefined}
       style={[
         styles.container,
         isOwn ? styles.containerOwn : styles.containerOther,
@@ -98,12 +113,11 @@ export const MessageBubble = React.memo(function MessageBubble({
       )}
       
       <View style={{ flex: 1, alignItems: isOwn ? 'flex-end' : 'flex-start' }}>
-        <Swipeable
+        <ReanimatedSwipeable
           renderLeftActions={renderLeftActions}
           onSwipeableOpen={(direction) => {
             if (direction === 'left' && onSwipeToReply) {
               onSwipeToReply(message);
-              // Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); // Can add this later if needed
             }
           }}
           friction={2}
@@ -174,12 +188,14 @@ export const MessageBubble = React.memo(function MessageBubble({
               </View>
             )}
           </>
-          ) : message.type === 'image' ? (
+          ) : message.type === 'image' || message.type === 'gif' ? (
             <View style={styles.imageContainer}>
-              <Animated.Image 
-                source={{ uri: message.text }} 
-                style={[styles.messageImage, isMasked && !isRevealed && { opacity: 0.1 }]} 
-                sharedTransitionTag={`image-${message.id}`}
+              <ExpoImage
+                source={{ uri: message.text }}
+                style={[styles.messageImage, isMasked && !isRevealed && { opacity: 0.1 }]}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={150}
               />
               {isMasked && !isRevealed && (
                  <View style={styles.maskedOverlay}>
@@ -272,6 +288,31 @@ export const MessageBubble = React.memo(function MessageBubble({
               </View>
             </View>
           ) : null}
+
+        {message.reactions && Object.keys(message.reactions).length > 0 && (
+          <View style={styles.reactionsRow}>
+            {Object.entries(message.reactions).map(([emoji, users]) => {
+              const mine = !!myId && users.includes(myId);
+              return (
+                <Pressable
+                  key={emoji}
+                  onPress={() => myId && toggleReaction(message.chatId, message.id, emoji)}
+                  style={[
+                    styles.reactionChip,
+                    { backgroundColor: isOwn ? 'rgba(255,255,255,0.18)' : colors.surface },
+                    mine && { borderColor: isOwn ? '#FFFFFF' : colors.primary, borderWidth: 1 },
+                  ]}
+                >
+                  <Text style={styles.reactionEmoji}>{emoji}</Text>
+                  <Text style={[styles.reactionCount, { color: isOwn ? '#FFFFFF' : colors.textSecondary }]}>
+                    {users.length}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+
         <View style={styles.metaContainer}>
           <Text
             style={[
@@ -299,7 +340,7 @@ export const MessageBubble = React.memo(function MessageBubble({
           )}
         </View>
       </Pressable>
-      </Swipeable>
+      </ReanimatedSwipeable>
       </View>
     </Animated.View>
   );
@@ -422,6 +463,27 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     marginTop: 2,
     maxWidth: '75%',
+  },
+  reactionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+    marginTop: 6,
+  },
+  reactionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+    gap: 3,
+  },
+  reactionEmoji: {
+    fontSize: 13,
+  },
+  reactionCount: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   groupAvatarContainer: {
     marginRight: 8,

@@ -9,12 +9,14 @@ import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useSettingsStore } from '@/store/useSettingsStore';
 
-// Configure notification handler
+// Configure notification handler. `shouldPlaySound` honors the "Звук сообщений"
+// setting so muting it in Settings actually silences notification sounds.
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
-    shouldPlaySound: true,
+    shouldPlaySound: useSettingsStore.getState().messageSounds,
     shouldSetBadge: true,
     shouldShowBanner: true,
     shouldShowList: true,
@@ -23,36 +25,26 @@ Notifications.setNotificationHandler({
 
 export function usePushNotifications() {
   const user = useAuthStore((state) => state.user);
+  const pushEnabled = useSettingsStore((state) => state.pushNotifications);
   const [expoPushToken, setExpoPushToken] = useState('');
   const [notification, setNotification] = useState<Notifications.Notification | false>(false);
   const notificationListener = useRef<Notifications.EventSubscription | null>(null);
   const responseListener = useRef<Notifications.EventSubscription | null>(null);
 
+  // Listeners are set up once on mount.
   useEffect(() => {
-    registerForPushNotificationsAsync().then((token) => {
-      if (token) {
-        setExpoPushToken(token);
-        // Save token to Supabase
-        saveTokenToServer(token);
-      }
-    });
-
-    // Listen for incoming notifications
     notificationListener.current = Notifications.addNotificationReceivedListener(
       (notification) => {
         setNotification(notification);
-        // Update badge count
         Notifications.setBadgeCountAsync(
           (notification.request.content.badge as number) || 0
         );
       }
     );
 
-    // Listen for notification taps (touched to trigger Metro rebuild)
     responseListener.current = Notifications.addNotificationResponseReceivedListener(
       (response) => {
         const data = response.notification.request.content.data;
-        // Navigate to the chat if chatId is present
         if (data?.chatId) {
           router.push(`/chat/${data.chatId}`);
         }
@@ -60,14 +52,45 @@ export function usePushNotifications() {
     );
 
     return () => {
-      if (notificationListener.current) {
-        notificationListener.current.remove();
-      }
-      if (responseListener.current) {
-        responseListener.current.remove();
-      }
+      if (notificationListener.current) notificationListener.current.remove();
+      if (responseListener.current) responseListener.current.remove();
     };
   }, []);
+
+  // Register for a token and persist it ONLY once a user is signed in. This
+  // both defers the OS permission prompt until after login (better UX) and
+  // fixes the previous bug where the token was fetched before `user` existed
+  // and therefore never saved (push delivery silently broke).
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+
+    // Honor the "Push-уведомления" setting: when off, don't register (and don't
+    // trigger the OS permission prompt); instead deactivate this device's token
+    // so the server stops targeting it.
+    if (!pushEnabled) {
+      if (expoPushToken) {
+        supabase
+          .from('push_tokens')
+          .update({ is_active: false })
+          .eq('user_id', user.id)
+          .eq('token', expoPushToken)
+          .then(undefined, () => {});
+      }
+      return;
+    }
+
+    registerForPushNotificationsAsync().then((token) => {
+      if (token && !cancelled) {
+        setExpoPushToken(token);
+        saveTokenToServer(token);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, pushEnabled]);
 
   // Save push token to server
   const saveTokenToServer = async (token: string) => {

@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
-  SafeAreaView,
   StyleSheet,
   ScrollView,
   Pressable,
@@ -12,6 +11,7 @@ import {
   Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { SafeScreen } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useGoogleDriveAPI, DriveFile } from '@/hooks/useGoogleDriveAPI';
 import { useIntegrationStore } from '@/store/useIntegrationStore';
@@ -69,7 +69,7 @@ export default function FilesScreen() {
   );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen edges={['top']} style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { borderBottomColor: borderColor }]}>
         <Text style={[styles.title, { color: colors.text }]}>Файлы и Дизайн</Text>
       </View>
@@ -153,7 +153,7 @@ export default function FilesScreen() {
           </>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

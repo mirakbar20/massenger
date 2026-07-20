@@ -6,7 +6,7 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
-import { Divider } from '@/components/ui';
+import { Divider, SafeScreen } from '@/components/ui';
 import { platformAlert } from '@/lib/platformAlert';
 import * as LocalAuthentication from 'expo-local-authentication';
 
@@ -39,20 +39,30 @@ export default function PrivacySettingsScreen() {
     });
   };
 
-  const OptionRow = ({ title, value, options, onSelect }: any) => (
-    <Pressable style={styles.row}>
+  // NOTE: these visibility options are not yet enforced server-side. Rather than
+  // present a privacy control that silently does nothing (a false promise about
+  // who can see your activity), they are shown as "Скоро" until backed by real
+  // presence/RLS rules.
+  const OptionRow = ({ title, value, options, onSelect, comingSoon }: any) => (
+    <Pressable style={[styles.row, comingSoon && { opacity: 0.55 }]} disabled={comingSoon}>
       <Text style={[styles.rowTitle, { color: colors.text }]}>{title}</Text>
       <View style={styles.rowRight}>
-        <Text style={[styles.rowValue, { color: colors.primary }]}>
-          {options[value]}
-        </Text>
-        <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+        {comingSoon ? (
+          <Text style={[styles.soonBadge, { color: colors.primary, borderColor: colors.primary }]}>Скоро</Text>
+        ) : (
+          <>
+            <Text style={[styles.rowValue, { color: colors.primary }]}>
+              {options[value]}
+            </Text>
+            <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+          </>
+        )}
       </View>
     </Pressable>
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen style={styles.container}>
       <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
         <Pressable onPress={() => router.back()} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={28} color={colors.primary} />
@@ -69,6 +79,7 @@ export default function PrivacySettingsScreen() {
             value={lastSeen}
             options={{ 'all': 'Все', 'contacts': 'Мои контакты', 'none': 'Никто' }}
             onSelect={setLastSeen}
+            comingSoon
           />
           <Divider marginLeft={16} />
           <OptionRow
@@ -76,6 +87,7 @@ export default function PrivacySettingsScreen() {
             value={groupInvites}
             options={{ 'all': 'Все', 'contacts': 'Мои контакты', 'none': 'Никто' }}
             onSelect={setGroupInvites}
+            comingSoon
           />
         </View>
 
@@ -200,7 +212,7 @@ export default function PrivacySettingsScreen() {
 
         <Text style={[styles.sectionTitle, { color: colors.primary }]}>ДАННЫЕ</Text>
         <View style={[styles.card, { backgroundColor: colors.surface }]}>
-          <Pressable style={styles.row} onPress={() => platformAlert('Экспорт', 'Запрос отправлен на почту')}>
+          <Pressable style={styles.row} onPress={() => platformAlert('Экспорт данных', 'Функция появится в ближайших обновлениях.')}>
             <View style={styles.switchInfo}>
               <Text style={[styles.rowTitle, { color: colors.text }]}>Экспорт данных</Text>
               <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>Скачать копию ваших данных</Text>
@@ -223,7 +235,7 @@ export default function PrivacySettingsScreen() {
           </Pressable>
         </View>
       </ScrollView>
-    </View>
+    </SafeScreen>
   );
 }
 
@@ -283,6 +295,15 @@ const styles = StyleSheet.create({
   },
   rowValue: {
     fontSize: 16,
+  },
+  soonBadge: {
+    fontSize: 10,
+    fontWeight: '700',
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    overflow: 'hidden',
   },
   switchRow: {
     flexDirection: 'row',

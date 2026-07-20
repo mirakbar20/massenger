@@ -3,11 +3,11 @@
 // ============================================================
 
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, Platform, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, Platform, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useAppTheme } from '@/hooks/useAppTheme';
-import { Avatar } from '@/components/ui';
+import { Avatar, SafeScreen } from '@/components/ui';
 import { VideoGrid } from '@/components/ui/VideoGrid';
 import { CallControls } from '@/components/ui/CallControls';
 import { useLiveKitRoom } from '@/hooks/useLiveKitRoom';
@@ -98,7 +98,7 @@ export default function ActiveCallScreen() {
   // Error state
   if (error) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: '#111' }]}>
+      <SafeScreen backgroundColor="#111" style={styles.container}>
         <View style={styles.errorContainer}>
           <Ionicons name="warning-outline" size={48} color="#EF4444" />
           <Text style={styles.errorText}>{error}</Text>
@@ -106,25 +106,25 @@ export default function ActiveCallScreen() {
             Убедитесь, что EXPO_PUBLIC_LIVEKIT_URL добавлен в .env
           </Text>
         </View>
-      </SafeAreaView>
+      </SafeScreen>
     );
   }
 
   // Connecting state
   if (isConnecting) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: '#111' }]}>
+      <SafeScreen backgroundColor="#111" style={styles.container}>
         <View style={styles.connectingContainer}>
           <Avatar name={callerName as string} size="xl" />
           <Text style={styles.remoteName}>{callerName}</Text>
           <Text style={styles.connectingText}>Подключение...</Text>
         </View>
-      </SafeAreaView>
+      </SafeScreen>
     );
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: '#111' }]}>
+    <SafeScreen backgroundColor="#111" style={styles.container}>
       {/* Remote Video / Avatar Placeholder */}
       <View style={styles.remoteVideoContainer}>
         {participants.length > 0 ? (
@@ -161,7 +161,7 @@ export default function ActiveCallScreen() {
         onToggleScreenShare={toggleScreenShare}
         onEndCall={handleEndCall}
       />
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

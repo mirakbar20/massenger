@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { View, Text, StyleSheet, Pressable, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
+import { haptics, Haptics } from '@/lib/haptics';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 
 const EMPTY_ARRAY: IntegrationId[] = [];
@@ -45,14 +45,14 @@ export const IntegrationsModal: React.FC<IntegrationsModalProps> = ({ chatId, on
   }, [roomWidgets]);
 
   const handleToggle = (id: IntegrationId) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    haptics.impact(Haptics.ImpactFeedbackStyle.Light);
     setLocalIntegrations(prev => 
       prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
     );
   };
 
   const handleSave = async () => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    haptics.notify(Haptics.NotificationFeedbackType.Success);
     if (saveIntegrations) {
       await saveIntegrations(chatId, localIntegrations);
     }

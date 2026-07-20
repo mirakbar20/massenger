@@ -3,12 +3,10 @@
 // ============================================================
 
 import React from 'react';
-import { View, StyleSheet, Dimensions, Text } from 'react-native';
+import { View, StyleSheet, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import type { RoomParticipant } from '@/hooks/useLiveKitRoom';
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 interface VideoGridProps {
   participants: RoomParticipant[];

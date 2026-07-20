@@ -3,7 +3,6 @@ import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
@@ -16,14 +15,14 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { Colors } from '@/constants/Colors';
 import {
+  SafeScreen,
   AppButton,
   AppTextInput,
   SocialButton,
   OrDivider,
 } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
-import * as WebBrowser from 'expo-web-browser';
-import * as Linking from 'expo-linking';
+import { signInWithGoogle } from '@/lib/authProviders';
 
 export default function LoginScreen() {
   const { colors } = useAppTheme();
@@ -67,46 +66,18 @@ export default function LoginScreen() {
   const handleGoogleLogin = async () => {
     setGoogleLoading(true);
     try {
-      const redirectUrl = Linking.createURL('/');
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: redirectUrl,
-          skipBrowserRedirect: true,
-        },
-      });
-
-      if (error) throw error;
-      if (!data?.url) throw new Error('No OAuth URL returned');
-
-      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectUrl);
-
-      if (result.type === 'success') {
-        const url = result.url;
-        const params = new URL(url);
-        const accessToken = params.hash
-          ? Object.fromEntries(new URLSearchParams(params.hash.substring(1)))
-          : null;
-
-        if (accessToken?.access_token) {
-          await supabase.auth.setSession({
-            access_token: accessToken.access_token,
-            refresh_token: accessToken.refresh_token || '',
-          });
-        }
-      } else if (result.type === 'cancel') {
-        // User cancelled — do nothing
+      const res = await signInWithGoogle();
+      // On success, _layout.tsx handles the redirect via onAuthStateChange.
+      if (!res.ok && !res.cancelled) {
+        Alert.alert('Ошибка', res.error || 'Не удалось войти через Google');
       }
-    } catch (err: any) {
-      if (__DEV__) console.error('[Google Login] Error:', err);
-      Alert.alert('Ошибка', err?.message || 'Не удалось войти через Google');
     } finally {
       setGoogleLoading(false);
     }
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen centered style={[styles.container, { backgroundColor: colors.background }]}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -229,7 +200,7 @@ export default function LoginScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

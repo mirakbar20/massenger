@@ -1,4 +1,8 @@
 import 'react-native-gesture-handler';
+// NOTE: LiveKit/WebRTC globals are registered lazily — `lib/livekit-setup` is
+// imported (side effect: registerGlobals) by `hooks/useLiveKitRoom`, which only
+// loads when a call/voice screen is opened. Keeping it out of the root layout
+// avoids paying WebRTC init cost on every cold start.
 // ============================================================
 // Root Layout — App entry point with theme provider & auth flow
 // ============================================================
@@ -24,6 +28,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useCallStore } from '@/store/useCallStore';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppLock } from '@/components/ui';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 
@@ -187,6 +192,7 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
       <ThemeProvider
         value={colorScheme === 'dark' ? MessengerDarkTheme : MessengerLightTheme}
       >
@@ -215,6 +221,7 @@ export default function RootLayout() {
           </AppLock>
         </BottomSheetModalProvider>
       </ThemeProvider>
+      </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }

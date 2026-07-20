@@ -1,6 +1,7 @@
 import React from 'react';
-import { View, Text, StyleSheet, Switch, ScrollView, Pressable } from 'react-native';
+import { View, Text, StyleSheet, Switch, ScrollView, Pressable, Alert } from 'react-native';
 import { Stack } from 'expo-router';
+import { Image } from 'expo-image';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { Layout } from '@/constants/Layout';
@@ -8,20 +9,35 @@ import { Ionicons } from '@expo/vector-icons';
 
 export default function StorageSettings() {
   const { colors } = useAppTheme();
-  const { 
+  const {
     autoDownloadWiFi,
     autoDownloadCellular,
     dataSaver,
-    setSetting 
+    setSetting
   } = useSettingsStore();
 
-  const renderSwitchRow = (title: string, desc: string, value: boolean, key: any) => (
-    <View style={[styles.row, { borderBottomColor: colors.border }]}>
+  const handleClearCache = async () => {
+    try {
+      await Image.clearMemoryCache();
+      await Image.clearDiskCache();
+      Alert.alert('Готово', 'Кэш изображений очищен.');
+    } catch {
+      Alert.alert('Ошибка', 'Не удалось очистить кэш.');
+    }
+  };
+
+  const renderSwitchRow = (title: string, desc: string, value: boolean, key: any, comingSoon?: boolean) => (
+    <View style={[styles.row, { borderBottomColor: colors.border, opacity: comingSoon ? 0.55 : 1 }]}>
       <View style={styles.textContainer}>
-        <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+          {comingSoon && (
+            <Text style={[styles.soonBadge, { color: colors.primary, borderColor: colors.primary }]}>Скоро</Text>
+          )}
+        </View>
         <Text style={[styles.desc, { color: colors.textSecondary }]}>{desc}</Text>
       </View>
-      <Switch value={value} onValueChange={(v) => setSetting(key, v)} trackColor={{ true: colors.primary }} />
+      <Switch value={value && !comingSoon} disabled={comingSoon} onValueChange={(v) => setSetting(key, v)} trackColor={{ true: colors.primary }} />
     </View>
   );
 
@@ -39,19 +55,19 @@ export default function StorageSettings() {
       <ScrollView style={[styles.container, { backgroundColor: colors.background }]}>
         <Text style={[styles.headerText, { color: colors.primary }]}>АВТОЗАГРУЗКА МЕДИА</Text>
         <View style={[styles.section, { backgroundColor: colors.surface }]}>
-          {renderSwitchRow('Через мобильную сеть', 'Фото, видео и файлы', autoDownloadCellular, 'autoDownloadCellular')}
-          {renderSwitchRow('Через Wi-Fi', 'Фото, видео и файлы', autoDownloadWiFi, 'autoDownloadWiFi')}
+          {renderSwitchRow('Через мобильную сеть', 'Фото, видео и файлы', autoDownloadCellular, 'autoDownloadCellular', true)}
+          {renderSwitchRow('Через Wi-Fi', 'Фото, видео и файлы', autoDownloadWiFi, 'autoDownloadWiFi', true)}
         </View>
 
         <Text style={[styles.headerText, { color: colors.primary }]}>ЭКОНОМИЯ ТРАФИКА</Text>
         <View style={[styles.section, { backgroundColor: colors.surface }]}>
-          {renderSwitchRow('Экономия при звонках', 'Снижает использование данных', dataSaver, 'dataSaver')}
+          {renderSwitchRow('Экономия при звонках', 'Снижает использование данных', dataSaver, 'dataSaver', true)}
         </View>
 
         <View style={[styles.section, { backgroundColor: colors.surface, marginTop: Layout.spacing.xl }]}>
-          <Pressable style={styles.actionRow}>
+          <Pressable style={styles.actionRow} onPress={handleClearCache}>
             <Ionicons name="trash-outline" size={20} color="#FF3B30" />
-            <Text style={[styles.title, { color: '#FF3B30', marginLeft: 12 }]}>Очистить кэш (1.2 ГБ)</Text>
+            <Text style={[styles.title, { color: '#FF3B30', marginLeft: 12 }]}>Очистить кэш изображений</Text>
           </Pressable>
         </View>
       </ScrollView>
@@ -85,6 +101,15 @@ const styles = StyleSheet.create({
   textContainer: { flex: 1, paddingRight: Layout.spacing.md },
   title: { fontSize: Layout.fontSize.md, fontWeight: '500' },
   desc: { fontSize: Layout.fontSize.sm, marginTop: 4 },
+  soonBadge: {
+    fontSize: 10,
+    fontWeight: '700',
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    overflow: 'hidden',
+  },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -7,7 +7,6 @@ import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
@@ -21,12 +20,14 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { Colors } from '@/constants/Colors';
 import {
+  SafeScreen,
   AppButton,
   AppTextInput,
   SocialButton,
   OrDivider,
 } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
+import { signInWithGoogle } from '@/lib/authProviders';
 import { useAuthStore } from '@/store/useAuthStore';
 
 export default function RegisterScreen() {
@@ -37,6 +38,7 @@ export default function RegisterScreen() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   // Username validation state
   const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
@@ -97,10 +99,18 @@ export default function RegisterScreen() {
   }, []);
 
   const passwordsMatch = password === confirmPassword;
+  // Block only when the username is definitively unusable (taken / bad format)
+  // or a check is still in flight. A failed availability check (e.g. flaky
+  // network -> status 'idle') must NOT permanently disable the button — the DB
+  // unique constraint is the final guard at signup.
+  const usernameUsable =
+    username.length >= 3 &&
+    isUsernameFormatValid(username) &&
+    usernameStatus !== 'taken' &&
+    usernameStatus !== 'checking';
   const isValid =
     name.trim().length > 0 &&
-    username.length >= 3 &&
-    usernameStatus === 'available' &&
+    usernameUsable &&
     email.trim().length > 0 &&
     password.length >= 6 &&
     passwordsMatch;
@@ -122,7 +132,12 @@ export default function RegisterScreen() {
       });
 
       if (error) {
-        Alert.alert('Ошибка регистрации', error.message);
+        const msg = /duplicate|already registered|already exists|User already/i.test(error.message)
+          ? 'Пользователь с таким email уже зарегистрирован.'
+          : /username|Database error saving/i.test(error.message)
+            ? 'Не удалось создать аккаунт. Возможно, этот юзернейм уже занят — попробуйте другой.'
+            : error.message;
+        Alert.alert('Ошибка регистрации', msg);
       } else if (data.session) {
         // Update profile with username & full name
         if (data.user) {
@@ -147,8 +162,17 @@ export default function RegisterScreen() {
     }
   };
 
-  const handleSocialRegister = (provider: string) => {
-    Alert.alert('Скоро', `Регистрация через ${provider} будет доступна в следующем обновлении.`);
+  const handleGoogleRegister = async () => {
+    setGoogleLoading(true);
+    try {
+      const res = await signInWithGoogle();
+      // On success, _layout.tsx redirects via onAuthStateChange.
+      if (!res.ok && !res.cancelled) {
+        Alert.alert('Ошибка', res.error || 'Не удалось зарегистрироваться через Google');
+      }
+    } finally {
+      setGoogleLoading(false);
+    }
   };
 
   const getUsernameHint = () => {
@@ -169,7 +193,7 @@ export default function RegisterScreen() {
   const usernameHint = getUsernameHint();
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen centered style={[styles.container, { backgroundColor: colors.background }]}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -324,11 +348,13 @@ export default function RegisterScreen() {
           <View style={styles.socialSection}>
             <SocialButton
               provider="google"
-              onPress={() => handleSocialRegister('google')}
+              onPress={handleGoogleRegister}
+              loading={googleLoading}
             />
             <SocialButton
               provider="apple"
-              onPress={() => handleSocialRegister('apple')}
+              disabled
+              badge="Скоро"
             />
           </View>
 
@@ -345,7 +371,7 @@ export default function RegisterScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

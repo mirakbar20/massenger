@@ -1,11 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, Platform, ActivityIndicator } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
-import { AppButton, Avatar, SearchBar } from '@/components/ui';
+import { SafeScreen, AppButton, Avatar, SearchBar } from '@/components/ui';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -164,42 +163,22 @@ export default function CreateGroupScreen() {
     
     setCreating(true);
     try {
-      // Create the group chat
-      const insertData: any = { 
-        type: 'group', 
-        name: groupName.trim(),
-      };
-      if (groupUsername && usernameStatus === 'available') {
-        insertData.username = groupUsername.toLowerCase();
-      }
+      // Create the group + add creator (admin) and members atomically via a
+      // SECURITY DEFINER RPC (direct participant inserts are locked down).
+      const { data: newChatId, error: chatError } = await supabase.rpc('create_group_chat', {
+        _name: groupName.trim(),
+        _username: groupUsername && usernameStatus === 'available' ? groupUsername.toLowerCase() : '',
+        _avatar_url: '',
+        _member_ids: Array.from(selectedContacts),
+      });
 
-      const { data: newChat, error: chatError } = await supabase
-        .from('chats')
-        .insert(insertData)
-        .select()
-        .single();
-
-      if (chatError || !newChat) {
+      if (chatError || !newChatId) {
         platformAlert('Ошибка', 'Не удалось создать группу');
         return;
       }
 
-      // Add participants (current user as admin + selected as members)
-      const participants = [
-        { chat_id: newChat.id, user_id: user.id, role: 'admin' },
-        ...Array.from(selectedContacts).map(id => ({ chat_id: newChat.id, user_id: id, role: 'member' })),
-      ];
-
-      const { error: partError } = await supabase
-        .from('chat_participants')
-        .insert(participants);
-
-      if (partError) {
-        console.error('Error adding participants:', partError);
-      }
-
       await fetchChats();
-      router.replace(`/chat/${newChat.id}`);
+      router.replace(`/chat/${newChatId}`);
     } catch (error) {
       console.error('Error creating group:', error);
       platformAlert('Ошибка', 'Произошла ошибка при создании группы');
@@ -227,7 +206,7 @@ export default function CreateGroupScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
+    <SafeScreen style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Header */}
       <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
         <Pressable onPress={() => router.back()} style={styles.backButton} hitSlop={12}>
@@ -372,7 +351,7 @@ export default function CreateGroupScreen() {
           )}
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

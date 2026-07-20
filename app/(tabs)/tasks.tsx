@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
-  SafeAreaView,
   StyleSheet,
   ScrollView,
   Pressable,
@@ -10,6 +9,7 @@ import {
   Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { SafeScreen } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useTaskTrackerAPI, JiraIssue, LinearIssue } from '@/hooks/useTaskTrackerAPI';
 
@@ -77,7 +77,7 @@ export default function TasksScreen() {
   );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen edges={['top']} style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { borderBottomColor: borderColor }]}>
         <Text style={[styles.title, { color: colors.text }]}>Мои задачи</Text>
       </View>
@@ -119,7 +119,7 @@ export default function TasksScreen() {
         )}
         {activeTab === 'jira' && isJiraConnected && !loading && jiraIssues.map(renderJiraIssue)}
       </ScrollView>
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

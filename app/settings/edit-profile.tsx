@@ -8,19 +8,16 @@ import {
   Platform,
   ActivityIndicator,
   Image,
-  Dimensions,
 } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useImageUpload } from '@/hooks/useImageUpload';
-import { Avatar, AppTextInput, AppButton } from '@/components/ui';
+import { Avatar, AppTextInput, AppButton, SafeScreen } from '@/components/ui';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '@/lib/supabase';
 import { platformAlert } from '@/lib/platformAlert';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export default function EditProfileScreen() {
   const { colors } = useAppTheme();
@@ -187,7 +184,7 @@ export default function EditProfileScreen() {
   const displayAvatar = avatar || `https://ui-avatars.com/api/?name=${name || 'User'}`;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen style={styles.container}>
       {/* Header */}
       <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
         <Pressable onPress={() => router.back()} style={styles.backBtn}>
@@ -303,7 +300,7 @@ export default function EditProfileScreen() {
           />
         </View>
       </ScrollView>
-    </View>
+    </SafeScreen>
   );
 }
 

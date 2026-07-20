@@ -2,12 +2,11 @@
 // Chat Room Screen — Dynamic route for individual chats
 // ============================================================
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
   Platform,
   Pressable,
   KeyboardAvoidingView,
@@ -17,13 +16,15 @@ import {
   TextInput,
   Modal,
   ScrollView,
+  type NativeSyntheticEvent,
+  type NativeScrollEvent,
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
-import { Avatar, MessageBubble, ChatInput, SmartReplies, WidgetsPanel, ChatListColumn, StickerMakerModal, GifPickerModal } from '@/components/ui';
+import { Avatar, MessageBubble, ChatInput, SmartReplies, WidgetsPanel, ChatListColumn, StickerMakerModal, GifPickerModal, SafeScreen } from '@/components/ui';
 import { ChronoMessageBubble } from '@/components/ui/ChronoMessageBubble';
 import type { Message } from '@/types';
 import { BottomSheetModal, BottomSheetView, BottomSheetBackdrop } from '@gorhom/bottom-sheet';
@@ -31,14 +32,49 @@ import { useChatStore } from '@/store/useChatStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useCallStore } from '@/store/useCallStore';
 import { useEncryption } from '@/hooks/useEncryption';
-import { AnimatedBackground } from '@/components/ui/AnimatedBackground';
+import { useChatRealtime } from '@/hooks/useChatRealtime';
 import { analyzeSentiment, type ChatSentiment } from '@/utils/sentiment';
-import * as Haptics from 'expo-haptics';
+import { haptics, Haptics } from '@/lib/haptics';
 import { useScreenshotProtection } from '@/hooks/useScreenshotProtection';
 import { platformAlert } from '@/lib/platformAlert';
 import { supabase } from '@/lib/supabase';
 import { WallpaperPicker } from '@/components/ui/WallpaperPicker';
 import { UserProfileSheet } from '@/components/ui/UserProfileSheet';
+
+// Stable empty reference so `messagesByChat[id] || EMPTY_MESSAGES` doesn't
+// create a new array identity every render.
+const EMPTY_MESSAGES: Message[] = [];
+const keyExtractor = (item: Message) => item.id;
+
+// --- Date-separator helpers -------------------------------------------------
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+const isSameDay = (a?: string, b?: string) => {
+  if (!a || !b) return false;
+  return startOfDay(new Date(a)) === startOfDay(new Date(b));
+};
+
+function formatDayLabel(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const diffDays = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86400000);
+  if (diffDays === 0) return 'Сегодня';
+  if (diffDays === 1) return 'Вчера';
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+}
+
+const DateSeparator = React.memo(({ label, color, bg }: { label: string; color: string; bg: string }) => (
+  <View style={styles.dateSepRow}>
+    <View style={[styles.dateSepPill, { backgroundColor: bg }]}>
+      <Text style={[styles.dateSepText, { color }]}>{label}</Text>
+    </View>
+  </View>
+));
 
 export default function ChatRoomScreen() {
   const { id } = useLocalSearchParams();
@@ -55,6 +91,8 @@ export default function ChatRoomScreen() {
   const deleteMessage = useChatStore((state) => state.deleteMessage);
   const sendMessage = useChatStore((state) => state.sendMessage);
   const fetchMessages = useChatStore((state) => state.fetchMessages);
+  const loadOlderMessages = useChatStore((state) => state.loadOlderMessages);
+  const markChatRead = useChatStore((state) => state.markChatRead);
   const sendEncryptedMessage = useChatStore((state) => state.sendEncryptedMessage);
 
   // Encryption hook
@@ -87,14 +125,120 @@ export default function ChatRoomScreen() {
   const [searchText, setSearchText] = useState('');
   const [forwardModalVisible, setForwardModalVisible] = useState(false);
   const [messageToForward, setMessageToForward] = useState<Message | null>(null);
+  const [showScrollDown, setShowScrollDown] = useState(false);
   const contextMenuModalRef = useRef<BottomSheetModal>(null);
   const updateMessage = useChatStore((state) => state.updateMessage);
+  const toggleReaction = useChatStore((state) => state.toggleReaction);
   const startCall = useCallStore((state) => state.startCall);
 
-  const messages = messagesByChat[id as string] || [];
-  const filteredMessages = searchText.trim()
-    ? messages.filter(m => m.text?.toLowerCase().includes(searchText.toLowerCase()))
-    : messages;
+  const chatId = id as string;
+  const messages = messagesByChat[chatId] || EMPTY_MESSAGES;
+
+  // Pagination state for infinite scroll (load older on reaching the top)
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+
+  // Live presence / typing / read receipts for this chat
+  const { othersOnline, othersTyping, notifyTyping } = useChatRealtime(chatId);
+
+  const filteredMessages = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return q ? messages.filter((m) => m.text?.toLowerCase().includes(q)) : messages;
+  }, [messages, searchText]);
+
+  // Inverted list renders newest-first; the store keeps ascending order.
+  const listData = useMemo(() => [...filteredMessages].reverse(), [filteredMessages]);
+
+  // O(1) lookups instead of O(n) find() per row per render (was O(n²)).
+  const messageById = useMemo(() => {
+    const map = new Map<string, Message>();
+    for (const m of messages) map.set(m.id, m);
+    return map;
+  }, [messages]);
+  const participantsById = useMemo(() => {
+    const map = new Map<string, any>();
+    if (chat) for (const p of chat.participants) map.set(p.id, p);
+    return map;
+  }, [chat?.id, chat?.participants]);
+
+  // Stable handlers so React.memo on MessageBubble actually holds across
+  // unrelated parent state changes (sentiment, reply, search toggle, ...).
+  const handleLongPress = useCallback((msg: Message) => {
+    setSelectedMessage(msg);
+    contextMenuModalRef.current?.present();
+  }, []);
+  const handleSwipeToReply = useCallback((msg: Message) => {
+    setReplyingToMessage(msg);
+  }, []);
+  const handleChronoUnlock = useCallback((msgId: string) => {
+    const cur = useChatStore.getState().messagesByChat[chatId] || [];
+    setStoreMessages(chatId, cur.map((m) => (m.id === msgId ? { ...m, isLocked: false } : m)));
+  }, [chatId, setStoreMessages]);
+  const handleLoadOlder = useCallback(async () => {
+    if (loadingOlder || !hasMore) return;
+    setLoadingOlder(true);
+    const more = await loadOlderMessages(chatId);
+    setHasMore(more);
+    setLoadingOlder(false);
+  }, [loadingOlder, hasMore, loadOlderMessages, chatId]);
+
+  const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    // Inverted list: offset 0 == bottom (newest). Reveal the jump button once
+    // the user scrolls up past the latest screenful.
+    setShowScrollDown(e.nativeEvent.contentOffset.y > 300);
+  }, []);
+  const scrollToBottom = useCallback(() => {
+    flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+  }, []);
+
+  const renderItem = useCallback(({ item, index }: { item: Message; index: number }) => {
+    const isOwn = item.senderId === user?.id;
+    // In the inverted (newest-first) list the visually-previous (older)
+    // message is the next index.
+    const previousMessage = listData[index + 1];
+    const showTail = !previousMessage || previousMessage.senderId !== item.senderId;
+    const senderUser = participantsById.get(item.senderId);
+    // In the inverted list, listData[index+1] is the older message; a new day
+    // starts (and its label renders above this message) when they differ.
+    const showDate = !isSameDay(item.createdAt, previousMessage?.createdAt);
+    const dateSep = showDate ? (
+      <DateSeparator label={formatDayLabel(item.createdAt)} color={colors.textSecondary} bg={colors.surfaceSecondary} />
+    ) : null;
+
+    if (item.isLocked || item.unlockAt) {
+      return (
+        <>
+          {dateSep}
+          <ChronoMessageBubble
+            message={item}
+            isOwn={isOwn}
+            senderName={senderUser?.name}
+            senderAvatar={senderUser?.avatar}
+            onUnlock={handleChronoUnlock}
+          />
+        </>
+      );
+    }
+
+    return (
+      <>
+        {dateSep}
+        <MessageBubble
+          message={item}
+          isOwn={isOwn}
+          showTail={showTail}
+          isGroup={chat?.isGroup}
+          senderName={senderUser?.name}
+          senderAvatar={senderUser?.avatar}
+          isMasked={isMaskingEnabled}
+          repliedMessage={item.replyTo ? messageById.get(item.replyTo) : undefined}
+          animateEntry={index === 0}
+          onLongPress={handleLongPress}
+          onSwipeToReply={handleSwipeToReply}
+        />
+      </>
+    );
+  }, [listData, participantsById, messageById, user?.id, isMaskingEnabled, chat?.isGroup, colors, handleLongPress, handleSwipeToReply, handleChronoUnlock]);
 
   // Load contact name
   useEffect(() => {
@@ -136,11 +280,12 @@ export default function ChatRoomScreen() {
           setSentiment(newSentiment);
         }
         
-        // Haptic Feedback
+        // Haptic Feedback + mark incoming as read while the chat is open
         if (newSentiment === 'urgent') {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+          haptics.impact(Haptics.ImpactFeedbackStyle.Heavy);
         } else if (newestMsg.senderId !== user?.id) {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          haptics.impact(Haptics.ImpactFeedbackStyle.Light);
+          markChatRead(chatId);
         }
       }
     }
@@ -171,10 +316,13 @@ export default function ChatRoomScreen() {
   // Smart replies - empty by default, can be populated by AI
   const smartReplies: string[] = [];
 
-  // Initialize messages — always refresh to get latest from server
+  // Initialize messages — always refresh to get latest from server, and
+  // reset pagination for the newly-opened chat.
   useEffect(() => {
     if (id) {
-      fetchMessages(id as string);
+      setHasMore(true);
+      fetchMessages(chatId);
+      markChatRead(chatId);
     }
   }, [id]);
 
@@ -345,7 +493,7 @@ export default function ChatRoomScreen() {
   if (!chat) {
     return (
       <View style={[styles.container, { backgroundColor: isDark ? '#000000' : '#F5F5F5' }]}>
-        <SafeAreaView style={{ flex: 1 }}>
+        <SafeScreen style={{ flex: 1 }}>
           <View style={styles.header}>
             <Pressable onPress={() => router.back()} style={styles.backButton}>
               <Ionicons name="chevron-back" size={28} color={colors.primary} />
@@ -354,7 +502,7 @@ export default function ChatRoomScreen() {
           <View style={styles.emptyContainer}>
             <Text style={{ color: colors.text }}>Чат не найден</Text>
           </View>
-        </SafeAreaView>
+        </SafeScreen>
       </View>
     );
   }
@@ -369,7 +517,7 @@ export default function ChatRoomScreen() {
           resizeMode="cover"
         />
       )}
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeScreen style={{ flex: 1 }}>
         <View style={{ flex: 1, flexDirection: 'row' }}>
         {isDesktop && <ChatListColumn />}
         
@@ -403,8 +551,14 @@ export default function ChatRoomScreen() {
                   <Ionicons name="star" size={14} color="#FFD700" style={{ marginTop: 2 }} />
                 )}
               </View>
-              <Text style={[styles.headerStatus, { color: isOnline ? colors.primary : colors.textSecondary }]}>
-                {chat.isEncrypted ? '🔒 E2E Зашифровано' : isOnline ? 'В сети' : 'Был(а) недавно'}
+              <Text style={[styles.headerStatus, { color: (othersTyping || othersOnline || isOnline) ? colors.primary : colors.textSecondary }]}>
+                {othersTyping
+                  ? 'печатает…'
+                  : chat.isEncrypted
+                    ? '🔒 E2E Зашифровано'
+                    : (othersOnline || isOnline)
+                      ? 'В сети'
+                      : 'Был(а) недавно'}
               </Text>
             </View>
           </Pressable>
@@ -450,11 +604,11 @@ export default function ChatRoomScreen() {
 
         {/* Pinned Message Bar */}
         {pinnedMessageId && (() => {
-          const pinned = messages.find(m => m.id === pinnedMessageId);
+          const pinned = messageById.get(pinnedMessageId);
           if (!pinned) return null;
           return (
             <Pressable style={[styles.pinnedBar, { backgroundColor: colors.surface, borderBottomColor: colors.border }]} onPress={() => {
-              const idx = messages.findIndex(m => m.id === pinnedMessageId);
+              const idx = listData.findIndex(m => m.id === pinnedMessageId);
               if (idx >= 0) flatListRef.current?.scrollToIndex({ index: idx, animated: true });
             }}>
               <Ionicons name="pin" size={16} color={colors.primary} />
@@ -472,67 +626,42 @@ export default function ChatRoomScreen() {
         {/* Message List */}
         <FlatList
           ref={flatListRef}
-          data={filteredMessages}
-          keyExtractor={(item) => item.id}
+          data={listData}
+          keyExtractor={keyExtractor}
           inverted
           style={{ flex: 1 }}
           contentContainerStyle={styles.messageList}
           showsVerticalScrollIndicator={false}
           keyboardDismissMode="interactive"
+          onEndReached={handleLoadOlder}
+          onEndReachedThreshold={0.4}
+          initialNumToRender={15}
+          maxToRenderPerBatch={10}
+          windowSize={11}
+          removeClippedSubviews={Platform.OS === 'android'}
+          onScroll={handleScroll}
+          scrollEventThrottle={16}
           ListEmptyComponent={
-            <View style={[styles.emptyContainer, { backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 12, margin: 16 }]}>
-              <Text style={{ color: '#FFFFFF', fontSize: 14, textAlign: 'center' }}>
+            <View style={[styles.emptyContainer, { transform: [{ scaleY: -1 }], padding: 24 }]}>
+              <Ionicons name="chatbubbles-outline" size={40} color={colors.textTertiary} />
+              <Text style={{ color: colors.textSecondary, fontSize: 14, textAlign: 'center', marginTop: 8 }}>
                 Нет сообщений{'\n'}Начните общение!
               </Text>
             </View>
           }
-          renderItem={({ item, index }) => {
-            const isOwn = item.senderId === user?.id;
-            
-            // Determine if we should show the tail (if previous message is from same sender)
-            const previousMessage = messages[index + 1];
-            const showTail = !previousMessage || previousMessage.senderId !== item.senderId;
-            
-            const senderUser = chat.participants.find(p => p.id === item.senderId);
-
-            if (item.isLocked || item.unlockAt) {
-              return (
-                <ChronoMessageBubble
-                  message={item}
-                  isOwn={isOwn}
-                  senderName={senderUser?.name}
-                  senderAvatar={senderUser?.avatar}
-                  onUnlock={(msgId) => {
-                    if (__DEV__) console.log('Unlocked msg:', msgId);
-                    // Update state to mark as unlocked
-                    const updatedMessages = messages.map(m => m.id === msgId ? { ...m, isLocked: false } : m);
-                    setStoreMessages(id as string, updatedMessages);
-                  }}
-                />
-              );
-            }
-
-            return (
-              <MessageBubble
-                message={item}
-                isOwn={isOwn}
-                showTail={showTail}
-                isGroup={chat.isGroup}
-                senderName={senderUser?.name}
-                senderAvatar={senderUser?.avatar}
-                isMasked={isMaskingEnabled}
-                repliedMessage={item.replyTo ? messages.find(m => m.id === item.replyTo) : undefined}
-                onLongPress={(msg) => {
-                  setSelectedMessage(msg);
-                  contextMenuModalRef.current?.present();
-                }}
-                onSwipeToReply={(msg) => {
-                  setReplyingToMessage(msg);
-                }}
-              />
-            );
-          }}
+          renderItem={renderItem}
         />
+
+        {/* Jump-to-latest button — appears when scrolled up */}
+        {showScrollDown && (
+          <Pressable
+            onPress={scrollToBottom}
+            style={[styles.scrollDownBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            hitSlop={8}
+          >
+            <Ionicons name="chevron-down" size={24} color={colors.primary} />
+          </Pressable>
+        )}
 
         {/* Input Area */}
         {messages.length > 0 && messages[messages.length - 1]?.senderId !== user?.id && (
@@ -563,6 +692,7 @@ export default function ChatRoomScreen() {
             onLongPressSend={handleChronoLongPress}
             onOpenStickerMaker={() => setIsStickerMakerVisible(true)}
             onOpenGifPicker={() => setIsGifPickerVisible(true)}
+            onTyping={notifyTyping}
           />
         </KeyboardAvoidingView>
         
@@ -640,6 +770,23 @@ export default function ChatRoomScreen() {
       >
         <BottomSheetView style={styles.bottomSheetContent}>
           <Text style={[styles.summaryTitle, { color: colors.text }]}>Действия с сообщением</Text>
+
+          {/* Quick reactions */}
+          <View style={styles.reactionQuickRow}>
+            {['👍', '❤️', '😂', '😮', '😢', '🔥'].map((emoji) => (
+              <Pressable
+                key={emoji}
+                style={[styles.reactionQuickBtn, { backgroundColor: colors.surfaceSecondary }]}
+                onPress={() => {
+                  if (selectedMessage) toggleReaction(chatId, selectedMessage.id, emoji);
+                  contextMenuModalRef.current?.dismiss();
+                }}
+              >
+                <Text style={{ fontSize: 24 }}>{emoji}</Text>
+              </Pressable>
+            ))}
+          </View>
+
           <View style={{ marginTop: 16, gap: 10 }}>
             {/* Reply */}
             <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => { setReplyingToMessage(selectedMessage); contextMenuModalRef.current?.dismiss(); }}>
@@ -720,7 +867,17 @@ export default function ChatRoomScreen() {
                     style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}
                     onPress={async () => {
                       if (messageToForward) {
-                        await sendMessage(c.id, `➡️ Переслано: ${messageToForward.text}`);
+                        const body = messageToForward.text?.trim();
+                        const mediaLabel: Record<string, string> = {
+                          image: '🖼 Фото', gif: '🖼 GIF', voice: '🎤 Голосовое',
+                          video: '🎬 Видео', file: '📎 Файл',
+                        };
+                        // sendMessage only carries text, so for media we forward an
+                        // honest label rather than an empty "Переслано:".
+                        const forwardText = body
+                          ? `➡️ Переслано:\n${body}`
+                          : `➡️ Переслано: ${mediaLabel[messageToForward.type] || 'сообщение'}`;
+                        await sendMessage(c.id, forwardText);
                       }
                       setForwardModalVisible(false);
                       setMessageToForward(null);
@@ -768,7 +925,7 @@ export default function ChatRoomScreen() {
         />
       )}
 
-      </SafeAreaView>
+      </SafeScreen>
     </View>
   );
 }
@@ -840,6 +997,35 @@ const styles = StyleSheet.create({
   messageList: {
     paddingVertical: Layout.spacing.md,
   },
+  dateSepRow: {
+    alignItems: 'center',
+    marginVertical: 8,
+  },
+  dateSepPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  dateSepText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  scrollDownBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 88,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
   listContent: {
     paddingBottom: Layout.spacing.lg,
   },
@@ -875,5 +1061,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  reactionQuickRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginTop: 12,
+  },
+  reactionQuickBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

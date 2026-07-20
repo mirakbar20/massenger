@@ -1,11 +1,10 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
-import { AppButton } from '@/components/ui';
+import { SafeScreen, AppButton } from '@/components/ui';
 
 export default function PremiumScreen() {
   const { colors } = useAppTheme();
@@ -19,7 +18,7 @@ export default function PremiumScreen() {
   ];
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: '#1A1A1A' }]} edges={['top', 'bottom']}>
+    <SafeScreen style={[styles.container, { backgroundColor: '#1A1A1A' }]}>
       {/* Header */}
       <View style={styles.header}>
         <Pressable onPress={() => router.back()} style={styles.backButton} hitSlop={12}>
@@ -62,7 +61,7 @@ export default function PremiumScreen() {
           Отменить подписку можно в любой момент в настройках.
         </Text>
       </ScrollView>
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useAuthStore } from '@/store/useAuthStore';
-import { Avatar, Divider } from '@/components/ui';
+import { Avatar, Divider, SafeScreen } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 
 export default function SettingsIndexScreen() {
@@ -145,7 +145,7 @@ export default function SettingsIndexScreen() {
   ];
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen style={styles.container}>
       {/* Header */}
       <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
         <Pressable onPress={() => router.back()} style={styles.backBtn}>
@@ -290,7 +290,7 @@ export default function SettingsIndexScreen() {
           Аккаунты неактивные более 3 месяцев будут автоматически удалены для освобождения места в базе данных.
         </Text>
       </ScrollView>
-    </View>
+    </SafeScreen>
   );
 }
 

@@ -1,30 +1,17 @@
 const { getDefaultConfig } = require('expo/metro-config');
-const path = require('path');
 
 const config = getDefaultConfig(__dirname);
 
-// Добавляем .mjs в расширения
+// Allow .mjs sources (some deps ship ESM)
 config.resolver.sourceExts = [
   'mjs',
   ...config.resolver.sourceExts,
 ];
 
-// Форсируем UMD бандл для livekit-client
-// Metro пытается взять .esm.mjs из поля "exports", но он не компилирован
-config.resolver.resolveRequest = (context, moduleName, platform) => {
-  if (
-    moduleName === 'livekit-client' ||
-    moduleName.startsWith('livekit-client/')
-  ) {
-    return {
-      filePath: path.resolve(
-        __dirname,
-        '__mocks__/livekit-client.js'
-      ),
-      type: 'sourceFile',
-    };
-  }
-  return context.resolveRequest(context, moduleName, platform);
-};
+// NOTE: the previous config force-resolved `livekit-client` to a local stub
+// (__mocks__/livekit-client.js), which disabled real calls on every platform.
+// Real WebRTC now comes from @livekit/react-native + @livekit/react-native-webrtc
+// (see lib/livekit-setup.native.ts -> registerGlobals()), so the stub is gone
+// and the real livekit-client is bundled everywhere.
 
 module.exports = config;

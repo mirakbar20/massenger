@@ -32,7 +32,11 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     storage: ExpoAsyncStorage,
     autoRefreshToken: true,
     persistSession: true,
-    detectSessionInUrl: false,
+    // On web, let Supabase auto-parse the OAuth redirect (?code=...) so Google
+    // sign-in completes without manual token handling. On native we exchange
+    // the code ourselves (see lib/authProviders.ts).
+    detectSessionInUrl: Platform.OS === 'web',
+    flowType: 'pkce',
   },
 });
 

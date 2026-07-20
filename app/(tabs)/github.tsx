@@ -7,9 +7,10 @@ import React, { useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet,
   ActivityIndicator, TextInput, Modal, Linking,
-  SafeAreaView, Platform, Image,
+  Platform, Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { SafeScreen } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useGitHubAPI } from '@/hooks/useGitHubAPI';
 import { useIntegrationStore } from '@/store/useIntegrationStore';
@@ -90,7 +91,7 @@ export default function GitHubScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen edges={['top']} style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Header */}
       <View style={[styles.header, { borderBottomColor: borderColor }]}>
         <View style={styles.headerLeft}>
@@ -390,7 +391,7 @@ export default function GitHubScreen() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

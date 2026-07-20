@@ -27,9 +27,10 @@ interface ChatInputProps {
   editingMessage?: any;
   onCancelEdit?: () => void;
   onEditConfirm?: (messageId: string, newText: string) => void;
+  onTyping?: () => void;
 }
 
-export function ChatInput({ onSend, onLongPressSend, onOpenStickerMaker, onOpenGifPicker, replyingToMessage, onCancelReply, editingMessage, onCancelEdit, onEditConfirm }: ChatInputProps) {
+export function ChatInput({ onSend, onLongPressSend, onOpenStickerMaker, onOpenGifPicker, replyingToMessage, onCancelReply, editingMessage, onCancelEdit, onEditConfirm, onTyping }: ChatInputProps) {
   const { colors } = useAppTheme();
   const [text, setText] = useState('');
   const [isRecording, setIsRecording] = useState(false);
@@ -100,24 +101,14 @@ export function ChatInput({ onSend, onLongPressSend, onOpenStickerMaker, onOpenG
     );
   };
 
-  const handleMicPressIn = async () => {
-    try {
-      const { status } = await Audio.requestPermissionsAsync();
-      if (status !== 'granted') {
-        platformAlert('Ошибка', 'Для записи аудио нужен доступ к микрофону.');
-        return;
-      }
-      setIsRecording(true);
-    } catch (e) {
-      platformAlert('Ошибка', 'Микрофон недоступен на этой платформе.');
-    }
+  // Voice messages are not implemented yet — real recording needs expo-audio
+  // + upload. Show an honest "coming soon" instead of a fake recording.
+  const handleMicPressIn = () => {
+    platformAlert('Скоро', 'Голосовые сообщения появятся в следующем обновлении.');
   };
 
   const handleMicPressOut = () => {
-    if (isRecording) {
-      setIsRecording(false);
-      platformAlert('Голосовое сообщение', 'Записано (мок).');
-    }
+    if (isRecording) setIsRecording(false);
   };
 
   return (
@@ -196,7 +187,7 @@ export function ChatInput({ onSend, onLongPressSend, onOpenStickerMaker, onOpenG
             placeholder="Сообщение..."
             placeholderTextColor={colors.textTertiary}
             value={text}
-            onChangeText={setText}
+            onChangeText={(t) => { setText(t); if (t) onTyping?.(); }}
             multiline
             maxLength={1000}
           />

@@ -14,6 +14,7 @@ import {
 } from 'livekit-client';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { startAudioSession, stopAudioSession } from '@/lib/livekit-setup';
 
 export interface RoomParticipant {
   identity: string;
@@ -77,7 +78,9 @@ export function useLiveKitRoom() {
       isLocal: true,
     });
 
-    room.participants.forEach((p) => {
+    // livekit-client v2: remote participants live in `remoteParticipants`
+    // (a Map), replacing v1's `participants`.
+    room.remoteParticipants.forEach((p) => {
       list.push({
         identity: p.identity,
         name: p.name || p.identity,
@@ -114,6 +117,9 @@ export function useLiveKitRoom() {
       if (roomRef.current) {
         await roomRef.current.disconnect();
       }
+
+      // Route audio through the native audio session (no-op on web).
+      await startAudioSession();
 
       const token = await fetchToken(roomName, participantName);
 
@@ -182,6 +188,7 @@ export function useLiveKitRoom() {
       await roomRef.current.disconnect();
       roomRef.current = null;
     }
+    await stopAudioSession();
     setState({
       connectionState: ConnectionState.Disconnected,
       participants: [],
@@ -231,6 +238,7 @@ export function useLiveKitRoom() {
   useEffect(() => {
     return () => {
       roomRef.current?.disconnect();
+      stopAudioSession();
     };
   }, []);
 

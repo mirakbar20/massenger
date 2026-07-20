@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
-  SafeAreaView,
   StyleSheet,
   ScrollView,
   Pressable,
@@ -17,6 +16,7 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { useWorkflowStore, Workflow, ExecutionLog, WorkflowNode } from '@/store/useWorkflowStore';
 import { WorkflowBuilder } from '@/components/ui/WorkflowBuilder';
+import { SafeScreen } from '@/components/ui';
 
 type IoniconName = keyof typeof Ionicons.glyphMap;
 
@@ -58,7 +58,7 @@ export default function WorkflowScreen() {
   const descriptionColor = isDark ? '#8B949E' : '#586069';
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen edges={['top']} style={[styles.container, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
         
         {/* Header section */}
@@ -203,7 +203,7 @@ export default function WorkflowScreen() {
         onClose={() => setShowBuilder(false)}
         onSave={handleCreateSubmit}
       />
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

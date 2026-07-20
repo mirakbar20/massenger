@@ -7,10 +7,11 @@ import {
   Pressable,
   Alert,
 } from 'react-native';
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { supabase } from '@/lib/supabase';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
@@ -21,25 +22,34 @@ export default function AdvancedSettingsScreen() {
   const { colors, isDark } = useAppTheme();
   const settings = useSettingsStore();
 
-  const handleResetOnboarding = () => {
+  // NOTE: this wipes ALL local storage (settings, drafts, cached chats, the
+  // auth session) and signs the user out — it is NOT just an onboarding reset,
+  // so the label and warning must say so plainly. Encryption keys live in
+  // SecureStore and are untouched; server-side messages are not deleted.
+  const handleResetApp = () => {
     Alert.alert(
-      'Сброс данных',
-      'Вы уверены, что хотите сбросить все локальные данные и настройки приложения?',
+      'Сбросить приложение?',
+      'Будут удалены все локальные данные на этом устройстве: настройки, черновики, кэш чатов и текущая сессия. Вы выйдете из аккаунта. Сообщения на сервере не пострадают.\n\nЭто действие необратимо.',
       [
         { text: 'Отмена', style: 'cancel' },
         {
-          text: 'Сбросить',
+          text: 'Сбросить и выйти',
           style: 'destructive',
           onPress: async () => {
-            // Clear all local storage
+            try {
+              await supabase.auth.signOut();
+            } catch {
+              // ignore — we clear local state regardless
+            }
             try {
               await AsyncStorage.clear();
-              Alert.alert('Сброшено', 'Все настройки приложения сброшены. Перезапустите приложение.');
             } catch (err) {
               Alert.alert('Ошибка', 'Не удалось очистить данные');
+              return;
             }
-          }
-        }
+            router.replace('/(auth)/onboarding');
+          },
+        },
       ]
     );
   };
@@ -119,11 +129,14 @@ export default function AdvancedSettingsScreen() {
               styles.actionRow,
               { backgroundColor: pressed ? (isDark ? '#21262D' : '#F6F8FA') : 'transparent' }
             ]}
-            onPress={handleResetOnboarding}
+            onPress={handleResetApp}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <Ionicons name="refresh-outline" size={20} color="#EF4444" />
-              <Text style={{ color: '#EF4444', fontSize: 15, fontWeight: '500' }}>Сбросить состояние Onboarding</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, marginRight: 12 }}>
+              <Ionicons name="trash-outline" size={20} color="#EF4444" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: '#EF4444', fontSize: 15, fontWeight: '500' }}>Сбросить приложение</Text>
+                <Text style={{ color: isDark ? '#8B949E' : '#586069', fontSize: 12, marginTop: 2 }}>Удалить все локальные данные и выйти из аккаунта</Text>
+              </View>
             </View>
             <Ionicons name="chevron-forward" size={16} color={isDark ? '#8B949E' : '#586069'} />
           </Pressable>

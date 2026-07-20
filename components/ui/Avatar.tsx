@@ -3,7 +3,8 @@
 // ============================================================
 
 import React, { useState } from 'react';
-import { View, Image, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import { Colors } from '@/constants/Colors';
 import { Layout } from '@/constants/Layout';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -18,7 +19,7 @@ interface AvatarProps {
   isVideo?: boolean;
 }
 
-export function Avatar({
+export const Avatar = React.memo(function Avatar({
   uri,
   name,
   size = 'md',
@@ -46,14 +47,14 @@ export function Avatar({
       {showImage ? (
           <Image
             source={{ uri }}
-            style={[
-              styles.image,
-              {
-                width: dimension,
-                height: dimension,
-                borderRadius: dimension / 2,
-              },
-            ]}
+            style={{
+              width: dimension,
+              height: dimension,
+              borderRadius: dimension / 2,
+            }}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={150}
             onError={() => setHasError(true)}
            />
       ) : (
@@ -90,7 +91,7 @@ export function Avatar({
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {

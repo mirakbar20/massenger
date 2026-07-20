@@ -47,7 +47,16 @@
           "cameraPermission": "Allow Messenger to access your camera for video calls."
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-image",
+      "@livekit/react-native-expo-plugin",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Allow Messenger to access your camera for video calls.",
+          "microphonePermission": "Allow Messenger to access your microphone for calls."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

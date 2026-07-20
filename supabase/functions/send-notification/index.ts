@@ -64,10 +64,25 @@ serve(async (req: Request) => {
 
     // Parse request body
     const payload: PushPayload = await req.json();
-    const { chatId, senderId, messageText, type = "message" } = payload;
+    const { chatId, messageText, type = "message" } = payload;
 
-    if (!chatId || !senderId || !messageText) {
-      throw new Error("Missing required fields: chatId, senderId, messageText");
+    if (!chatId || !messageText) {
+      throw new Error("Missing required fields: chatId, messageText");
+    }
+
+    // The sender is ALWAYS the authenticated caller — never trust a
+    // client-supplied senderId (prevents spoofing another user).
+    const senderId = user.id;
+
+    // The caller must actually be a member of this chat.
+    const { data: membership } = await supabase
+      .from("chat_participants")
+      .select("user_id")
+      .eq("chat_id", chatId)
+      .eq("user_id", senderId)
+      .maybeSingle();
+    if (!membership) {
+      throw new Error("Not a member of this chat");
     }
 
     // Get sender info

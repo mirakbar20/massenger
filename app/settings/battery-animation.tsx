@@ -20,22 +20,29 @@ export default function BatteryAnimationSettingsScreen() {
     desc,
     value,
     onValueChange,
+    comingSoon,
   }: {
     title: string;
     desc: string;
     value: boolean;
     onValueChange: (val: boolean) => void;
+    comingSoon?: boolean;
   }) => (
-    <View style={[styles.row, { borderBottomColor: isDark ? '#30363D' : '#E1E4E8' }]}>
+    <View style={[styles.row, { borderBottomColor: isDark ? '#30363D' : '#E1E4E8', opacity: comingSoon ? 0.55 : 1 }]}>
       <View style={{ flex: 1, marginRight: 16 }}>
-        <Text style={[styles.rowTitle, { color: colors.text }]}>{title}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Text style={[styles.rowTitle, { color: colors.text }]}>{title}</Text>
+          {comingSoon && (
+            <Text style={[styles.soonBadge, { color: colors.primary, borderColor: colors.primary }]}>Скоро</Text>
+          )}
+        </View>
         <Text style={{ color: isDark ? '#8B949E' : '#586069', fontSize: 12, marginTop: 2 }}>{desc}</Text>
       </View>
-      <Pressable onPress={() => onValueChange(!value)}>
+      <Pressable disabled={comingSoon} onPress={() => onValueChange(!value)}>
         <Ionicons
-          name={value ? "toggle" : "toggle-outline"}
+          name={value && !comingSoon ? "toggle" : "toggle-outline"}
           size={32}
-          color={value ? colors.primary : (isDark ? '#8B949E' : '#586069')}
+          color={value && !comingSoon ? colors.primary : (isDark ? '#8B949E' : '#586069')}
         />
       </Pressable>
     </View>
@@ -66,27 +73,30 @@ export default function BatteryAnimationSettingsScreen() {
           />
           <ToggleRow
             title="Режим экономии заряда (Low power mode)"
-            desc="Ограничивает фоновые синхронизации и сетевую активность для сбережения батареи."
+            desc="Снижает анимацию и визуальные эффекты интерфейса для экономии заряда."
             value={settings.lowPowerMode}
             onValueChange={(val) => settings.setSetting('lowPowerMode', val)}
           />
           <ToggleRow
             title="Анимированные фоны чатов"
-            desc="Включить плавные градиентные переливы на заднем плане диалогов."
+            desc="Плавные градиентные переливы на заднем плане диалогов."
             value={settings.animatedBackgrounds}
             onValueChange={(val) => settings.setSetting('animatedBackgrounds', val)}
+            comingSoon
           />
           <ToggleRow
             title="Компактный режим списков"
             desc="Отображать больше чатов и задач на одном экране за счет уменьшения отступов."
             value={settings.compactMode}
             onValueChange={(val) => settings.setSetting('compactMode', val)}
+            comingSoon
           />
           <ToggleRow
             title="Автовоспроизведение медиа"
-            desc="Автоматически загружать и запускать воспроизведение GIF-анимаций и видеофайлов."
+            desc="Автоматически запускать воспроизведение GIF-анимаций и видеофайлов."
             value={settings.mediaAutoplay}
             onValueChange={(val) => settings.setSetting('mediaAutoplay', val)}
+            comingSoon
           />
         </View>
       </ScrollView>
@@ -115,4 +125,13 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   rowTitle: { fontSize: 15, fontWeight: '600' },
+  soonBadge: {
+    fontSize: 10,
+    fontWeight: '700',
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    overflow: 'hidden',
+  },
 });

@@ -10,7 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
+import { haptics, Haptics } from '@/lib/haptics';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -24,7 +24,7 @@ export function ReactionPicker({ onSelectReaction, onDismiss }: ReactionPickerPr
   const opacity = useSharedValue(0);
 
   useEffect(() => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    haptics.impact(Haptics.ImpactFeedbackStyle.Medium);
     scale.value = withSpring(1, { damping: 15, stiffness: 200 });
     opacity.value = withTiming(1, { duration: 200 });
   }, []);
@@ -58,7 +58,7 @@ export function ReactionPicker({ onSelectReaction, onDismiss }: ReactionPickerPr
             <Pressable 
               style={styles.moreButton} 
               onPress={() => {
-                Haptics.selectionAsync();
+                haptics.selection();
                 // TODO: Open full emoji picker
                 onDismiss();
               }}

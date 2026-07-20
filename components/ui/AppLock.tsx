@@ -75,7 +75,11 @@ export function AppLock({ children }: AppLockProps) {
   const [isCheckingBio, setIsCheckingBio] = useState(false);
 
   const session = useAuthStore((state) => state.session);
-  const { appLock, pinCode, biometricLock } = useSettingsStore();
+  // Granular selectors: AppLock wraps the whole app, so subscribing to the
+  // entire settings store re-rendered the full tree on any settings change.
+  const appLock = useSettingsStore((s) => s.appLock);
+  const pinCode = useSettingsStore((s) => s.pinCode);
+  const biometricLock = useSettingsStore((s) => s.biometricLock);
 
   // Check if device has biometric hardware
   useEffect(() => {

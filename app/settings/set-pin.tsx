@@ -14,6 +14,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useAppTheme } from '@/hooks/useAppTheme';
+import { SafeScreen } from '@/components/ui';
 
 type Stage = 'enter' | 'confirm';
 
@@ -116,7 +117,7 @@ export default function SetPinScreen() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen style={styles.container}>
       {/* Header */}
       <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
         <Pressable onPress={() => router.back()} style={styles.backBtn}>
@@ -147,7 +148,7 @@ export default function SetPinScreen() {
           💡 PIN-код хранится только на вашем устройстве
         </Text>
       </View>
-    </View>
+    </SafeScreen>
   );
 }
 

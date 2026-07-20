@@ -4,7 +4,6 @@ import {
   Alert,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,6 +15,7 @@ import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
+import { SafeScreen } from '@/components/ui';
 import { useBotStore } from '@/store/useBotStore';
 
 const showMessage = (title: string, message: string) => {
@@ -84,7 +84,7 @@ export default function BotFatherScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}> 
+    <SafeScreen style={[styles.container, { backgroundColor: colors.background }]}> 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Pressable onPress={() => router.back()} style={[styles.backButton, { backgroundColor: colors.surface }]}>
@@ -153,7 +153,7 @@ export default function BotFatherScreen() {
           </View>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

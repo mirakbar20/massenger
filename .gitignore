@@ -34,6 +34,9 @@ yarn-error.*
 .env
 .env*.local
 
+# Supabase local link metadata (project ref, pooler connection string, etc.)
+supabase/.temp/
+
 # typescript
 *.tsbuildinfo
 

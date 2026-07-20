@@ -27,12 +27,19 @@ serve(async (req) => {
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Verify the request is from a legitimate source
-    // (In production, you'd verify a secret header or JWT)
+    // Fail CLOSED: this function performs mass account deletion, so it must
+    // refuse to run unless CRON_SECRET is configured AND matches. A missing
+    // secret previously skipped the check entirely (fail-open).
     const authHeader = req.headers.get("Authorization");
     const cronSecret = Deno.env.get("CRON_SECRET");
 
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+    if (!cronSecret) {
+      return new Response(
+        JSON.stringify({ error: "Server not configured (CRON_SECRET missing)" }),
+        { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    if (authHeader !== `Bearer ${cronSecret}`) {
       return new Response(
         JSON.stringify({ error: "Unauthorized" }),
         { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
