@@ -9,7 +9,8 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.messenger.app"
+      "bundleIdentifier": "com.messenger.app",
+      "bitcode": false
     },
     "android": {
       "package": "com.messenger.app",
@@ -22,7 +23,13 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.INTERNET",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WAKE_LOCK",
+        "android.permission.BLUETOOTH"
       ]
     },
     "web": {
@@ -64,9 +71,9 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "e08de257-0e11-47c6-aaa9-a1dcebedfef3"
+        "projectId": "ff1271b4-0206-4773-8c5c-bcdce6d823a7"
       }
     },
-    "owner": "sasha_80574"
+    "owner": "xcxchat"
   }
 }

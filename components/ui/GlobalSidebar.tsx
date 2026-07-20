@@ -14,7 +14,8 @@ export function GlobalSidebar() {
   const navItems = [
     { name: t('sidebar.chats'), icon: 'chatbubbles' as const, path: '/chats', hasNew: false },
     { name: t('sidebar.projects'), icon: 'folder' as const, path: '/projects', hasNew: true },
-    { name: t('sidebar.voice_rooms'), icon: 'mic' as const, path: '/calls', hasNew: true },
+    { name: t('tabs.calls'), icon: 'call' as const, path: '/calls', hasNew: false },
+    { name: t('sidebar.voice_rooms'), icon: 'mic' as const, path: '/voice', hasNew: true },
     { name: t('sidebar.integrations'), icon: 'apps' as const, path: '/integrations', hasNew: true },
     { name: t('sidebar.workflow'), icon: 'git-network' as const, path: '/workflow', hasNew: true },
   ];

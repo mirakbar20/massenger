@@ -113,6 +113,9 @@ export const MessageBubble = React.memo(function MessageBubble({
       )}
       
       <View style={{ flex: 1, alignItems: isOwn ? 'flex-end' : 'flex-start' }}>
+        {/* Ширина ограничивается здесь: у этой View родитель имеет
+            определённую ширину, поэтому проценты работают и на web */}
+        <View style={{ maxWidth: '80%' }}>
         <ReanimatedSwipeable
           renderLeftActions={renderLeftActions}
           onSwipeableOpen={(direction) => {
@@ -342,6 +345,7 @@ export const MessageBubble = React.memo(function MessageBubble({
       </Pressable>
       </ReanimatedSwipeable>
       </View>
+      </View>
     </Animated.View>
   );
 });
@@ -360,16 +364,17 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
   },
   bubble: {
-    maxWidth: '80%',
     paddingHorizontal: Layout.spacing.md,
     paddingVertical: Layout.spacing.sm,
     borderRadius: 20,
   },
   bubbleOwn: {
     borderBottomRightRadius: 4,
+    alignSelf: 'flex-end',
   },
   bubbleOther: {
     borderBottomLeftRadius: 4,
+    alignSelf: 'flex-start',
   },
   tailOwn: {
     borderBottomRightRadius: 0,
@@ -462,7 +467,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'flex-end',
     marginTop: 2,
-    maxWidth: '75%',
   },
   reactionsRow: {
     flexDirection: 'row',

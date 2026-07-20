@@ -228,7 +228,15 @@ export default function CallsScreen() {
       </View>
 
       {/* Filters */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filtersContainer}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={[
+          { flexGrow: 0 },
+          Platform.OS === 'web' && { maxWidth: 600, alignSelf: 'center', width: '100%' },
+        ]}
+        contentContainerStyle={styles.filtersContainer}
+      >
         {FILTERS.map(f => (
           <Pressable
             key={f.key}

@@ -190,6 +190,13 @@ export function ChatInput({ onSend, onLongPressSend, onOpenStickerMaker, onOpenG
             onChangeText={(t) => { setText(t); if (t) onTyping?.(); }}
             multiline
             maxLength={1000}
+            onKeyPress={(e: any) => {
+              // Web: Enter отправляет, Shift+Enter — новая строка
+              if (Platform.OS === 'web' && e.nativeEvent?.key === 'Enter' && !e.nativeEvent?.shiftKey) {
+                e.preventDefault?.();
+                handleSend();
+              }
+            }}
           />
         )}
         {!isRecording && (

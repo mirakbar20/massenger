@@ -44,7 +44,7 @@ import { UserProfileSheet } from '@/components/ui/UserProfileSheet';
 // Stable empty reference so `messagesByChat[id] || EMPTY_MESSAGES` doesn't
 // create a new array identity every render.
 const EMPTY_MESSAGES: Message[] = [];
-const keyExtractor = (item: Message) => item.id;
+const keyExtractor = (item: any) => item.id;
 
 // --- Date-separator helpers -------------------------------------------------
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -147,7 +147,20 @@ export default function ChatRoomScreen() {
   }, [messages, searchText]);
 
   // Inverted list renders newest-first; the store keeps ascending order.
-  const listData = useMemo(() => [...filteredMessages].reverse(), [filteredMessages]);
+  // Date separators are standalone rows so their position doesn't depend on
+  // per-cell layout quirks of the inverted list on web.
+  const listData = useMemo(() => {
+    const rows: any[] = [];
+    for (let i = 0; i < filteredMessages.length; i++) {
+      const m = filteredMessages[i];
+      const prev = filteredMessages[i - 1];
+      if (!prev || !isSameDay(m.createdAt, prev.createdAt)) {
+        rows.push({ id: `date-${m.id}`, type: 'date-separator', createdAt: m.createdAt });
+      }
+      rows.push(m);
+    }
+    return rows.reverse();
+  }, [filteredMessages]);
 
   // O(1) lookups instead of O(n) find() per row per render (was O(n²)).
   const messageById = useMemo(() => {
@@ -191,39 +204,31 @@ export default function ChatRoomScreen() {
     flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
   }, []);
 
-  const renderItem = useCallback(({ item, index }: { item: Message; index: number }) => {
+  const renderItem = useCallback(({ item, index }: { item: any; index: number }) => {
+    if (item.type === 'date-separator') {
+      return <DateSeparator label={formatDayLabel(item.createdAt)} color={colors.textSecondary} bg={colors.surfaceSecondary} />;
+    }
     const isOwn = item.senderId === user?.id;
     // In the inverted (newest-first) list the visually-previous (older)
-    // message is the next index.
+    // message is the next index (may be a date separator row).
     const previousMessage = listData[index + 1];
     const showTail = !previousMessage || previousMessage.senderId !== item.senderId;
     const senderUser = participantsById.get(item.senderId);
-    // In the inverted list, listData[index+1] is the older message; a new day
-    // starts (and its label renders above this message) when they differ.
-    const showDate = !isSameDay(item.createdAt, previousMessage?.createdAt);
-    const dateSep = showDate ? (
-      <DateSeparator label={formatDayLabel(item.createdAt)} color={colors.textSecondary} bg={colors.surfaceSecondary} />
-    ) : null;
 
     if (item.isLocked || item.unlockAt) {
       return (
-        <>
-          {dateSep}
-          <ChronoMessageBubble
-            message={item}
-            isOwn={isOwn}
-            senderName={senderUser?.name}
-            senderAvatar={senderUser?.avatar}
-            onUnlock={handleChronoUnlock}
-          />
-        </>
+        <ChronoMessageBubble
+          message={item}
+          isOwn={isOwn}
+          senderName={senderUser?.name}
+          senderAvatar={senderUser?.avatar}
+          onUnlock={handleChronoUnlock}
+        />
       );
     }
 
     return (
-      <>
-        {dateSep}
-        <MessageBubble
+      <MessageBubble
           message={item}
           isOwn={isOwn}
           showTail={showTail}
@@ -236,7 +241,6 @@ export default function ChatRoomScreen() {
           onLongPress={handleLongPress}
           onSwipeToReply={handleSwipeToReply}
         />
-      </>
     );
   }, [listData, participantsById, messageById, user?.id, isMaskingEnabled, chat?.isGroup, colors, handleLongPress, handleSwipeToReply, handleChronoUnlock]);
 

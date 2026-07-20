@@ -109,15 +109,14 @@ export default function TabLayout() {
         },
       }}
     >
-      <Tabs.Screen name="index" options={{ href: null, tabBarButton: () => null }} />
-      <Tabs.Screen name="projects" options={{ href: null, tabBarButton: () => null }} />
-      <Tabs.Screen name="integrations" options={{ href: null, tabBarButton: () => null }} />
-      <Tabs.Screen name="workflow" options={{ href: null, tabBarButton: () => null }} />
-      <Tabs.Screen name="assistant" options={{ href: null, tabBarButton: () => null }} />
-      <Tabs.Screen name="files" options={{ href: null, tabBarButton: () => null }} />
-      <Tabs.Screen name="github" options={{ href: null, tabBarButton: () => null }} />
-      <Tabs.Screen name="tasks" options={{ href: null, tabBarButton: () => null }} />
-      <Tabs.Screen name="components" options={{ href: null, tabBarButton: () => null }} />
+      <Tabs.Screen name="index" options={{ href: null }} />
+      <Tabs.Screen name="projects" options={{ href: null }} />
+      <Tabs.Screen name="integrations" options={{ href: null }} />
+      <Tabs.Screen name="workflow" options={{ href: null }} />
+      <Tabs.Screen name="assistant" options={{ href: null }} />
+      <Tabs.Screen name="files" options={{ href: null }} />
+      <Tabs.Screen name="github" options={{ href: null }} />
+      <Tabs.Screen name="tasks" options={{ href: null }} />
       <Tabs.Screen
         name="chats"
         options={{
