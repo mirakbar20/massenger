@@ -101,6 +101,8 @@ UPDATE storage.buckets SET public = FALSE WHERE id = 'project-files';
 -- ------------------------------------------------------------
 DROP POLICY IF EXISTS "authenticated can upload chat media"   ON storage.objects;
 DROP POLICY IF EXISTS "authenticated can read chat media"     ON storage.objects;
+DROP POLICY IF EXISTS "Authenticated users can upload"        ON storage.objects;
+DROP POLICY IF EXISTS "Authenticated users can view"          ON storage.objects;
 DROP POLICY IF EXISTS "users can update own chat media"       ON storage.objects;
 DROP POLICY IF EXISTS "users can delete own chat media"       ON storage.objects;
 DROP POLICY IF EXISTS "chat media upload own folder"          ON storage.objects;

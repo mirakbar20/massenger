@@ -11,6 +11,11 @@ $ErrorActionPreference = 'Stop'
 #   "Bucket not found"  -> bucket does not exist
 #   "Object not found"  -> bucket exists (only the probe object is absent)
 #
+# Private buckets are hidden from every anonymous endpoint (they answer
+# "Bucket not found" just like missing ones), so project-files is only
+# verified when a secret key is present in .env; otherwise it is skipped.
+# Optional keys: SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY.
+#
 # Keep this file ASCII-only: Windows PowerShell 5.1 reads .ps1 files
 # with the system code page unless they have a UTF-8 BOM.
 # ------------------------------------------------------------------
@@ -32,6 +37,9 @@ $anonKey = $envValues['EXPO_PUBLIC_SUPABASE_ANON_KEY']
 if ([string]::IsNullOrWhiteSpace($supabaseUrl) -or [string]::IsNullOrWhiteSpace($anonKey)) {
   throw "EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY are required in .env."
 }
+
+$secretKey = $envValues['SUPABASE_SECRET_KEY']
+if ([string]::IsNullOrWhiteSpace($secretKey)) { $secretKey = $envValues['SUPABASE_SERVICE_ROLE_KEY'] }
 
 $headers = @{ apikey = $anonKey; Authorization = "Bearer $anonKey" }
 $baseUrl = $supabaseUrl.TrimEnd('/')
@@ -72,7 +80,23 @@ function Test-RestTable {
 }
 
 function Test-StorageBucket {
-  param([string]$Bucket)
+  param([string]$Bucket, [bool]$IsPrivate = $false)
+  if ($IsPrivate) {
+    if (-not [string]::IsNullOrWhiteSpace($secretKey)) {
+      $uri = "$baseUrl/storage/v1/bucket/$Bucket"
+      $secretHeaders = @{ apikey = $secretKey; Authorization = "Bearer $secretKey" }
+      try {
+        Invoke-WebRequest -Uri $uri -Headers $secretHeaders -Method Get -UseBasicParsing -TimeoutSec 25 | Out-Null
+        Write-Host "[OK]   bucket $Bucket - exists (verified with a secret key)" -ForegroundColor Green
+        return $true
+      } catch {
+        Write-Host "[FAIL] bucket $Bucket - missing ($repairHint)" -ForegroundColor Red
+        return $false
+      }
+    }
+    Write-Host "[SKIP] bucket $Bucket - private; anonymous endpoints cannot tell private buckets from missing ones" -ForegroundColor Yellow
+    return $true
+  }
   $uri = "$baseUrl/storage/v1/object/public/$Bucket/__health_check_probe__"
   try {
     Invoke-WebRequest -Uri $uri -Headers $headers -Method Get -UseBasicParsing -TimeoutSec 25 | Out-Null
@@ -96,9 +120,10 @@ if (-not (Test-RestTable -Table 'messages' `
     -Hint $repairHint)) { $failures++ }
 
 Write-Host '--- storage buckets ---' -ForegroundColor Cyan
-foreach ($bucket in @('chat-media', 'avatars', 'covers', 'project-files')) {
+foreach ($bucket in @('chat-media', 'avatars', 'covers')) {
   if (-not (Test-StorageBucket -Bucket $bucket)) { $failures++ }
 }
+if (-not (Test-StorageBucket -Bucket 'project-files' -IsPrivate $true)) { $failures++ }
 
 Write-Host '--- tables required by the client ---' -ForegroundColor Cyan
 if (-not (Test-RestTable -Table 'push_tokens' -Columns 'token,platform,is_active' `
