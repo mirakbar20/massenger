@@ -5,7 +5,6 @@ import { supabase } from '@/lib/supabase';
 import { encryptMessage, decryptMessage, encryptWithKey, decryptWithKey, type EncryptedData } from '@/lib/crypto';
 import { getPrivateKey, getPublicKeyFromServer, getSessionKey } from '@/lib/keyStorage';
 import { uploadChatMedia } from '@/lib/chatMedia';
-import { useAuthStore } from '@/store/useAuthStore';
 import type { Chat, Message } from '@/types';
 
 export interface PendingMutation {
@@ -160,8 +159,15 @@ function reconcileSentMessage(chatId: string, tempId: string, serverId: string):
  * восстановленной локальной сессии, а getUser оставляем только как fallback.
  */
 async function getChatUserId(): Promise<string | null> {
-  const cached = useAuthStore.getState().user?.id;
-  if (cached) return cached;
+  // Dynamic import breaks the authStore <-> chatStore require cycle at module
+  // load time. The module is cached after the first call.
+  try {
+    const { useAuthStore } = await import('@/store/useAuthStore');
+    const cached = useAuthStore.getState().user?.id;
+    if (cached) return cached;
+  } catch {
+    // Fall through to the local session.
+  }
 
   try {
     const { data: { session } } = await supabase.auth.getSession();

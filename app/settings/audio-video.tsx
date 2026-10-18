@@ -33,7 +33,7 @@ export default function AudioVideoSettingsScreen() {
         throw new Error('LiveKit URL не настроен. Добавьте EXPO_PUBLIC_LIVEKIT_URL.');
       }
       const { error } = await supabase.functions.invoke('livekit-token', {
-        body: { roomName: `diagnostic-${Date.now()}`, participantName: 'diagnostic' },
+        body: { healthcheck: true },
       });
       if (error) throw error;
       platformAlert(

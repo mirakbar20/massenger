@@ -240,6 +240,7 @@ export default function RootLayout() {
             callId: latestCall.id,
             callerId: latestCall.callerId,
             isVideo: latestCall.type === 'video' ? 'true' : 'false',
+            roomName: latestCall.roomName || '',
           },
         });
       }

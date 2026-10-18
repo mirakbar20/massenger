@@ -23,13 +23,42 @@ import { Avatar } from '@/components/ui';
 import { useCallStore } from '@/store/useCallStore';
 import { supabase } from '@/lib/supabase';
 
+function toIncomingCall(row: any) {
+  return {
+    id: row.id,
+    chatId: row.chat_id,
+    callerId: row.caller_id,
+    type: row.type,
+    status: row.status,
+    roomName: row.room_name,
+    startedAt: row.started_at || undefined,
+    endedAt: row.ended_at || undefined,
+    duration: row.duration || 0,
+    createdAt: row.created_at,
+  };
+}
+
+const INCOMING_CALL_TTL_MS = 90_000;
+
+function isFreshIncomingCall(createdAt: string | undefined): boolean {
+  if (!createdAt) return false;
+  const timestamp = Date.parse(createdAt);
+  return Number.isFinite(timestamp) && timestamp >= Date.now() - INCOMING_CALL_TTL_MS;
+}
+
 export default function IncomingCallScreen() {
   const { colors } = useAppTheme();
-  const { callId, callerId, isVideo = 'false' } = useLocalSearchParams();
+  const { callId, callerId, isVideo = 'false', roomName } = useLocalSearchParams();
   const isVideoCall = isVideo === 'true';
 
   const [callerName, setCallerName] = useState('Неизвестный');
   const [callerAvatar, setCallerAvatar] = useState('');
+  const [resolvedCallerId, setResolvedCallerId] = useState(
+    typeof callerId === 'string' ? callerId : ''
+  );
+  const [resolvedRoomName, setResolvedRoomName] = useState(
+    typeof roomName === 'string' ? roomName : ''
+  );
 
   const incomingCalls = useCallStore((state) => state.incomingCalls);
   const acceptCall = useCallStore((state) => state.acceptCall);
@@ -38,15 +67,15 @@ export default function IncomingCallScreen() {
   // Fetch caller profile details
   useEffect(() => {
     const fetchProfile = async () => {
-      if (!callerId) return;
+      if (!resolvedCallerId) return;
       try {
         const { data, error } = await supabase.from('profiles')
-          .select('full_name, avatar_url')
-          .eq('id', callerId)
+          .select('full_name, username, avatar_url')
+          .eq('id', resolvedCallerId)
           .single();
         if (error) throw error;
         if (data) {
-          setCallerName(data.full_name || 'Неизвестный');
+          setCallerName(data.full_name || data.username || 'Неизвестный');
           setCallerAvatar(data.avatar_url || '');
         }
       } catch (err) {
@@ -54,14 +83,74 @@ export default function IncomingCallScreen() {
       }
     };
     fetchProfile();
-  }, [callerId]);
+  }, [resolvedCallerId]);
+
+  // A push notification can open this screen before the realtime subscription
+  // has delivered the ringing call. Load it explicitly so the user does not get
+  // kicked out of a legitimate incoming call by the grace timer.
+  useEffect(() => {
+    if (!callId) return;
+    let cancelled = false;
+
+    const ensureCall = async () => {
+      const navigateAway = () => {
+        if (router.canGoBack()) router.back();
+        else router.replace('/(tabs)/calls');
+      };
+
+      const existing = useCallStore.getState().incomingCalls.find((c) => c.id === callId);
+      if (existing) {
+        if (!isFreshIncomingCall(existing.createdAt)) {
+          navigateAway();
+          return;
+        }
+        callSeenRef.current = true;
+        if (!resolvedRoomName && existing.roomName) setResolvedRoomName(existing.roomName);
+        if (!resolvedCallerId) setResolvedCallerId(existing.callerId);
+        return;
+      }
+
+      const { data: callRow, error } = await supabase
+        .from('calls')
+        .select('*')
+        .eq('id', callId)
+        .maybeSingle();
+
+      if (cancelled) return;
+      if (error || !callRow) return;
+
+      if (callRow.status !== 'ringing' || !isFreshIncomingCall(callRow.created_at)) {
+        navigateAway();
+        return;
+      }
+
+      callSeenRef.current = true;
+      if (!resolvedRoomName && callRow.room_name) setResolvedRoomName(callRow.room_name);
+      if (!resolvedCallerId && callRow.caller_id) setResolvedCallerId(callRow.caller_id);
+
+      const call = toIncomingCall(callRow);
+      useCallStore.setState((state) => {
+        if (state.incomingCalls.some((c) => c.id === call.id)) return state;
+        return { incomingCalls: [...state.incomingCalls, call] };
+      });
+    };
+
+    void ensureCall();
+    return () => {
+      cancelled = true;
+    };
+  }, [callId]);
 
   // Go back if the call is no longer ringing (e.g. caller cancelled).
   // The grace period matters: right after a push the list can still be empty,
   // and kicking the user out immediately would kill legit incoming calls.
   const callSeenRef = useRef(false);
+  // Защита от двойного тапа: повторный accept/reject создавал бы дубли
+  // записей в call_participants и повторную навигацию.
+  const handlingCallRef = useRef(false);
+  const [isHandling, setIsHandling] = useState(false);
   useEffect(() => {
-    if (!callId) return;
+    if (!callId || isHandling) return;
     const activeIncoming = incomingCalls.find(c => c.id === callId);
     if (activeIncoming) {
       callSeenRef.current = true;
@@ -75,9 +164,11 @@ export default function IncomingCallScreen() {
       navigateAway();
       return;
     }
-    const timer = setTimeout(navigateAway, 2500);
+    // Cold start from a push can take longer than 2.5s: session restore,
+    // realtime handshake and the explicit call lookup all happen in parallel.
+    const timer = setTimeout(navigateAway, 8000);
     return () => clearTimeout(timer);
-  }, [incomingCalls, callId]);
+  }, [incomingCalls, callId, isHandling]);
 
   // Pulsing animation for the background rings
   const pulse1 = useSharedValue(1);
@@ -134,20 +225,21 @@ export default function IncomingCallScreen() {
 
   // Защита от двойного тапа: повторный accept/reject создавал бы дубли
   // записей в call_participants и повторную навигацию.
-  const handlingCallRef = useRef(false);
-  const [isHandling, setIsHandling] = useState(false);
-
   const handleAccept = async () => {
     if (!callId || handlingCallRef.current) return;
     handlingCallRef.current = true;
     setIsHandling(true);
     try {
-      await acceptCall(callId as string);
-      const targetRoomName = incomingCalls.find(c => c.id === callId)?.roomName || `call-${callId}`;
+      const accepted = await acceptCall(callId as string);
+      const targetRoomName =
+        resolvedRoomName ||
+        accepted?.roomName ||
+        incomingCalls.find((c) => c.id === callId)?.roomName ||
+        `call-${callId}`;
       router.replace({
         pathname: '/call/[id]',
         params: {
-          id: callerId as string,
+          id: accepted?.callerId || resolvedCallerId || (callerId as string) || '',
           callerName,
           isVideo,
           callId: callId as string,

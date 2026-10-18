@@ -9,59 +9,138 @@ import type * as NotificationsTypes from 'expo-notifications';
 import { router } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useSettingsStore } from '@/store/useSettingsStore';
+import { syncNotificationPreferences } from '@/lib/notificationPreferences';
+
+async function deactivateAllTokens(userId: string): Promise<void> {
+  try {
+    await supabase
+      .from('push_tokens')
+      .update({ is_active: false, updated_at: new Date().toISOString() })
+      .eq('user_id', userId);
+  } catch (error) {
+    if (__DEV__) console.warn('[PushNotifications] Failed to deactivate tokens:', error);
+  }
+}
 
 export function usePushNotifications() {
   const user = useAuthStore((state) => state.user);
+  const pushNotifications = useSettingsStore((state) => state.pushNotifications);
+  const messageSounds = useSettingsStore((state) => state.messageSounds);
+  const vibration = useSettingsStore((state) => state.vibration);
+  const messagePreview = useSettingsStore((state) => state.messagePreview);
+
   const [expoPushToken, setExpoPushToken] = useState('');
   const [notification, setNotification] = useState<NotificationsTypes.Notification | false>(false);
   const notificationListener = useRef<NotificationsTypes.EventSubscription | null>(null);
   const responseListener = useRef<NotificationsTypes.EventSubscription | null>(null);
 
+  // Native listeners are independent of the registration switch: they must be
+  // removed reliably even when the user turns push notifications off.
   useEffect(() => {
-    // Push registration is optional and must never prevent the app from
-    // starting. Load the native module only after a user is authenticated.
     if (!user) return;
     let mounted = true;
+
+    const setupListeners = async () => {
+      try {
+        const Notifications = await import('expo-notifications');
+        if (!mounted) return;
+
+        Notifications.setNotificationHandler({
+          handleNotification: async () => {
+            const settings = useSettingsStore.getState();
+            return {
+              shouldShowAlert: true,
+              shouldPlaySound: settings.messageSounds,
+              shouldSetBadge: true,
+              shouldShowBanner: true,
+              shouldShowList: true,
+            };
+          },
+        });
+
+        notificationListener.current = Notifications.addNotificationReceivedListener(
+          (receivedNotification) => {
+            if (!mounted) return;
+            setNotification(receivedNotification);
+            void Notifications.setBadgeCountAsync(
+              (receivedNotification.request.content.badge as number) || 0
+            ).catch(() => {});
+          }
+        );
+
+        responseListener.current = Notifications.addNotificationResponseReceivedListener(
+          (response) => {
+            const data = response.notification.request.content.data as Record<string, any>;
+            if (data?.type === 'call' && data?.callId) {
+              router.push({
+                pathname: '/call/incoming',
+                params: {
+                  callId: String(data.callId),
+                  callerId: data.senderId ? String(data.senderId) : '',
+                  isVideo: data.isVideo ? 'true' : 'false',
+                  roomName: data.roomName ? String(data.roomName) : '',
+                },
+              });
+              return;
+            }
+            if (data?.chatId) {
+              router.push(`/chat/${data.chatId}`);
+            }
+          }
+        );
+      } catch (listenerError) {
+        if (__DEV__) console.warn('[PushNotifications] Native listeners unavailable:', listenerError);
+      }
+    };
+
+    void setupListeners();
+
+    return () => {
+      mounted = false;
+      if (notificationListener.current) {
+        notificationListener.current.remove();
+        notificationListener.current = null;
+      }
+      if (responseListener.current) {
+        responseListener.current.remove();
+        responseListener.current = null;
+      }
+    };
+  }, [user?.id]);
+
+  // Mirror the notification switches to the server. This runs separately from
+  // token registration so changing a preview/sound toggle does not re-request
+  // the Expo token.
+  useEffect(() => {
+    if (!user?.id) return;
+    void syncNotificationPreferences({
+      pushNotifications,
+      messageSounds,
+      vibration,
+      messagePreview,
+    });
+  }, [user?.id, pushNotifications, messageSounds, vibration, messagePreview]);
+
+  // Register (or unregister) the device token when the user or the push
+  // switch changes. The server also filters by profile preferences, so a
+  // stale token cannot produce notifications after the switch is turned off.
+  useEffect(() => {
+    if (!user?.id) return;
+    let mounted = true;
+
+    if (!pushNotifications) {
+      setExpoPushToken('');
+      void deactivateAllTokens(user.id);
+      return () => {
+        mounted = false;
+      };
+    }
 
     const setupNotifications = async () => {
       try {
         const Notifications = await import('expo-notifications');
         if (!mounted) return;
-
-        try {
-          Notifications.setNotificationHandler({
-            handleNotification: async () => ({
-              shouldShowAlert: true,
-              shouldPlaySound: true,
-              shouldSetBadge: true,
-              shouldShowBanner: true,
-              shouldShowList: true,
-            }),
-          });
-
-          // Listen for incoming notifications
-          notificationListener.current = Notifications.addNotificationReceivedListener(
-            (receivedNotification) => {
-              if (!mounted) return;
-              setNotification(receivedNotification);
-              void Notifications.setBadgeCountAsync(
-                (receivedNotification.request.content.badge as number) || 0
-              ).catch(() => {});
-            }
-          );
-
-          // Listen for notification taps
-          responseListener.current = Notifications.addNotificationResponseReceivedListener(
-            (response) => {
-              const data = response.notification.request.content.data;
-              if (data?.chatId) {
-                router.push(`/chat/${data.chatId}`);
-              }
-            }
-          );
-        } catch (listenerError) {
-          if (__DEV__) console.warn('[PushNotifications] Native listeners unavailable:', listenerError);
-        }
 
         const token = await registerForPushNotificationsAsync(Notifications);
         if (mounted && token) {
@@ -78,56 +157,32 @@ export function usePushNotifications() {
 
     return () => {
       mounted = false;
-      if (notificationListener.current) {
-        notificationListener.current.remove();
-        notificationListener.current = null;
-      }
-      if (responseListener.current) {
-        responseListener.current.remove();
-        responseListener.current = null;
-      }
     };
-  }, [user?.id]);
+  }, [user?.id, pushNotifications]);
 
   // Save push token to server
   const saveTokenToServer = async (token: string) => {
     if (!user) return;
 
     try {
-      // Check if token already exists
-      const { data: existingToken } = await supabase
-        .from('push_tokens')
-        .select('token')
-        .eq('user_id', user.id)
-        .eq('token', token)
-        .single();
-
-      if (existingToken) {
-        // Update existing token
-        await supabase
-          .from('push_tokens')
-          .update({
-            is_active: true,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('user_id', user.id)
-          .eq('token', token);
-      } else {
-        // Insert new token
-        await supabase.from('push_tokens').insert({
+      const { error } = await supabase.from('push_tokens').upsert(
+        {
           user_id: user.id,
           token,
           platform: Platform.OS,
           is_active: true,
-        });
-      }
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id,token' }
+      );
+      if (error) throw error;
     } catch (error) {
       console.error('[PushNotifications] Failed to save token:', error);
     }
   };
 
   // Send push notification to chat participants.
-  // Deployed send-notification requires messageId for type=message.
+  // send-notification requires messageId for type=message.
   const sendPushNotification = async (
     chatId: string,
     messageText: string,
@@ -221,7 +276,7 @@ async function registerForPushNotificationsAsync(
     try {
       const projectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID || 'messenger-app';
       token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
-      console.log('Expo Push Token:', token);
+      if (__DEV__) console.log('[PushNotifications] Expo push token received');
     } catch (e) {
       console.error('Failed to get push token:', e);
     }

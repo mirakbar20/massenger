@@ -28,7 +28,7 @@ interface CallState {
 
   // Actions
   startCall: (chatId: string, type: CallType) => Promise<string>;
-  acceptCall: (callId: string) => Promise<void>;
+  acceptCall: (callId: string) => Promise<Call | null>;
   rejectCall: (callId: string) => Promise<void>;
   endCall: (callId: string) => Promise<void>;
   fetchCallHistory: (chatId: string) => Promise<void>;
@@ -36,10 +36,34 @@ interface CallState {
   unsubscribeFromCalls: () => void;
 }
 
+function mapCallRow(row: any): Call {
+  return {
+    id: row.id,
+    chatId: row.chat_id,
+    callerId: row.caller_id,
+    type: row.type,
+    status: row.status,
+    roomName: row.room_name,
+    startedAt: row.started_at || undefined,
+    endedAt: row.ended_at || undefined,
+    duration: row.duration || 0,
+    createdAt: row.created_at,
+  };
+}
+
 let callsChannel: any = null;
 // Guard against double-taps: a second startCall() while the first is still in
 // flight reuses the same row instead of creating a duplicate call.
 let pendingStartCall: Promise<string> | null = null;
+// Ringing calls older than this are leftovers from a killed app / lost network.
+// They must not reappear as ghost incoming calls after a restart.
+const RINGING_CALL_TTL_MS = 90_000;
+
+function isFreshRingingCall(createdAt: string | undefined): boolean {
+  if (!createdAt) return false;
+  const timestamp = Date.parse(createdAt);
+  return Number.isFinite(timestamp) && timestamp >= Date.now() - RINGING_CALL_TTL_MS;
+}
 
 export const useCallStore = create<CallState>()((set, get) => ({
   activeCall: null,
@@ -50,8 +74,34 @@ export const useCallStore = create<CallState>()((set, get) => ({
   startCall: (chatId, type) => {
     if (pendingStartCall) return pendingStartCall;
     pendingStartCall = (async () => {
-    const { data: userData } = await supabase.auth.getUser();
-    if (!userData.user) throw new Error('Not authenticated');
+    const { data: { session } } = await supabase.auth.getSession();
+    const user = session?.user ?? (await supabase.auth.getUser()).data.user;
+    if (!user) throw new Error('Not authenticated');
+
+    // Don't start a second call while this chat already has a live one. Stale
+    // ringing rows are ignored so a crashed old call cannot block the chat.
+    const { data: existingCalls, error: existingError } = await supabase
+      .from('calls')
+      .select('id, status, created_at')
+      .eq('chat_id', chatId)
+      .in('status', ['ringing', 'active'])
+      .order('created_at', { ascending: false })
+      .limit(5);
+
+    if (existingError) throw existingError;
+
+    const blockingCall = (existingCalls || []).find(
+      (call) =>
+        call.status === 'active' ||
+        (call.status === 'ringing' && isFreshRingingCall(call.created_at))
+    );
+    if (blockingCall) {
+      throw new Error(
+        blockingCall.status === 'active'
+          ? 'В этом чате уже идёт звонок.'
+          : 'В этом чате уже есть входящий звонок.'
+      );
+    }
 
     const roomName = `call-${Date.now()}`;
 
@@ -59,7 +109,7 @@ export const useCallStore = create<CallState>()((set, get) => ({
       .from('calls')
       .insert({
         chat_id: chatId,
-        caller_id: userData.user.id,
+        caller_id: user.id,
         type,
         status: 'ringing',
         room_name: roomName,
@@ -69,25 +119,45 @@ export const useCallStore = create<CallState>()((set, get) => ({
 
     if (error) throw error;
 
-    // Add caller as participant
-    await supabase.from('call_participants').insert({
-      call_id: data.id,
-      user_id: userData.user.id,
-      is_video_enabled: type === 'video',
-    });
+    // Add caller as participant (idempotent for retries).
+    const { error: participantError } = await supabase
+      .from('call_participants')
+      .upsert(
+        {
+          call_id: data.id,
+          user_id: user.id,
+          is_video_enabled: type === 'video',
+        },
+        { onConflict: 'call_id,user_id' }
+      );
+    if (participantError && __DEV__) {
+      console.warn('[CallStore] Failed to add caller participant:', participantError.message);
+    }
 
-    const call: Call = {
-      id: data.id,
-      chatId: data.chat_id,
-      callerId: data.caller_id,
-      type: data.type,
-      status: data.status,
-      roomName: data.room_name,
-      duration: 0,
-      createdAt: data.created_at,
-    };
-
+    const call = mapCallRow(data);
     set({ activeCall: call });
+
+    // Tell the other participants about the call. Push is best-effort: a
+    // failure must not prevent the caller from entering the room.
+    void supabase.functions
+      .invoke('send-notification', {
+        body: {
+          chatId,
+          senderId: user.id,
+          messageText: type === 'video' ? 'Входящий видеозвонок' : 'Входящий звонок',
+          type: 'call',
+          callId: data.id,
+        },
+      })
+      .then(({ error: pushError }) => {
+        if (pushError && __DEV__) {
+          console.warn('[CallStore] Call push failed:', pushError.message);
+        }
+      })
+      .catch((pushError) => {
+        if (__DEV__) console.warn('[CallStore] Call push failed:', pushError);
+      });
+
     return data.id;
     })().finally(() => {
       pendingStartCall = null;
@@ -96,34 +166,61 @@ export const useCallStore = create<CallState>()((set, get) => ({
   },
 
   acceptCall: async (callId) => {
-    const { data: userData } = await supabase.auth.getUser();
-    if (!userData.user) throw new Error('Not authenticated');
+    const { data: { session } } = await supabase.auth.getSession();
+    const user = session?.user ?? (await supabase.auth.getUser()).data.user;
+    if (!user) throw new Error('Not authenticated');
 
-    const { error } = await supabase
+    const { data: currentCall, error: currentError } = await supabase
       .from('calls')
-      .update({
-        status: 'active',
-        started_at: new Date().toISOString(),
-      })
-      .eq('id', callId);
+      .select('*')
+      .eq('id', callId)
+      .maybeSingle();
 
-    if (error) throw error;
-
-    // Add participant
-    await supabase.from('call_participants').insert({
-      call_id: callId,
-      user_id: userData.user.id,
-    });
-
-    // Update state
-    const { incomingCalls } = get();
-    const call = incomingCalls.find((c) => c.id === callId);
-    if (call) {
-      set({
-        activeCall: { ...call, status: 'active', startedAt: new Date().toISOString() },
-        incomingCalls: incomingCalls.filter((c) => c.id !== callId),
-      });
+    if (currentError) throw currentError;
+    if (!currentCall) throw new Error('Звонок не найден.');
+    if (currentCall.status !== 'ringing' && currentCall.status !== 'active') {
+      throw new Error('Звонок уже завершён.');
     }
+
+    let callRow = currentCall;
+    if (currentCall.status === 'ringing') {
+      const { data: updated, error: updateError } = await supabase
+        .from('calls')
+        .update({
+          status: 'active',
+          started_at: new Date().toISOString(),
+        })
+        .eq('id', callId)
+        .eq('status', 'ringing')
+        .select()
+        .maybeSingle();
+
+      if (updateError) throw updateError;
+      if (!updated) {
+        // The caller cancelled between our read and update.
+        throw new Error('Звонок уже завершён.');
+      }
+      callRow = updated;
+    }
+
+    // Add participant (primary key call_id+user_id makes this retry-safe).
+    const { error: participantError } = await supabase
+      .from('call_participants')
+      .upsert(
+        {
+          call_id: callId,
+          user_id: user.id,
+        },
+        { onConflict: 'call_id,user_id' }
+      );
+    if (participantError) throw participantError;
+
+    const call = mapCallRow(callRow);
+    set((state) => ({
+      activeCall: call,
+      incomingCalls: state.incomingCalls.filter((c) => c.id !== callId),
+    }));
+    return call;
   },
 
   rejectCall: async (callId) => {
@@ -145,11 +242,13 @@ export const useCallStore = create<CallState>()((set, get) => ({
 
     const startedAt = activeCall.startedAt ? new Date(activeCall.startedAt) : new Date();
     const duration = Math.floor((Date.now() - startedAt.getTime()) / 1000);
+    // A call that was never accepted is "missed", not "ended".
+    const finalStatus = activeCall.status === 'ringing' ? 'missed' : 'ended';
 
     const { error } = await supabase
       .from('calls')
       .update({
-        status: 'ended',
+        status: finalStatus,
         ended_at: new Date().toISOString(),
         duration,
       })
@@ -173,18 +272,7 @@ export const useCallStore = create<CallState>()((set, get) => ({
 
       if (error) throw error;
 
-      const calls: Call[] = (data || []).map((c) => ({
-        id: c.id,
-        chatId: c.chat_id,
-        callerId: c.caller_id,
-        type: c.type,
-        status: c.status,
-        roomName: c.room_name,
-        startedAt: c.started_at,
-        endedAt: c.ended_at,
-        duration: c.duration || 0,
-        createdAt: c.created_at,
-      }));
+      const calls: Call[] = (data || []).map(mapCallRow);
 
       set({ callHistory: calls, isLoading: false });
     } catch (error) {
@@ -196,9 +284,37 @@ export const useCallStore = create<CallState>()((set, get) => ({
   subscribeToCalls: () => {
     if (callsChannel) return;
 
-    const user = useAuthStore.getState().user;
-    // Note: getUser is async, but we can set up the subscription
-    // and filter in the callback
+    const currentUserId = useAuthStore.getState().user?.id;
+
+    const loadRingingCalls = async () => {
+      const userId = useAuthStore.getState().user?.id;
+      if (!userId) return;
+
+      const { data: memberships } = await supabase
+        .from('chat_participants')
+        .select('chat_id')
+        .eq('user_id', userId);
+      const chatIds = (memberships || []).map((m) => m.chat_id);
+      if (chatIds.length === 0) return;
+
+      const { data: ringing, error } = await supabase
+        .from('calls')
+        .select('*')
+        .in('chat_id', chatIds)
+        .eq('status', 'ringing')
+        .neq('caller_id', userId)
+        .gte('created_at', new Date(Date.now() - RINGING_CALL_TTL_MS).toISOString())
+        .order('created_at', { ascending: false })
+        .limit(10);
+
+      if (error || !ringing?.length) return;
+
+      set((state) => {
+        const byId = new Map(state.incomingCalls.map((call) => [call.id, call]));
+        for (const row of ringing) byId.set(row.id, mapCallRow(row));
+        return { incomingCalls: [...byId.values()] };
+      });
+    };
 
     callsChannel = supabase
       .channel('calls')
@@ -207,35 +323,24 @@ export const useCallStore = create<CallState>()((set, get) => ({
         { event: 'INSERT', schema: 'public', table: 'calls' },
         async (payload) => {
           const newCall = payload.new as any;
+          const userId = useAuthStore.getState().user?.id;
+          if (!userId || newCall.caller_id === userId) return;
 
-          // Check if this call is for the current user
-          const { data: { user } } = await supabase.auth.getUser();
-          if (!user) return;
-
-          // If user is a participant in the chat, show as incoming
-          const { data: participants } = await supabase
+          // If the user is a participant in the chat, show as incoming.
+          const { data: membership } = await supabase
             .from('chat_participants')
             .select('user_id')
             .eq('chat_id', newCall.chat_id)
-            .eq('user_id', user.id)
-            .single();
+            .eq('user_id', userId)
+            .maybeSingle();
 
-          if (participants && newCall.caller_id !== user.id) {
-            const incomingCall: Call = {
-              id: newCall.id,
-              chatId: newCall.chat_id,
-              callerId: newCall.caller_id,
-              type: newCall.type,
-              status: 'ringing',
-              roomName: newCall.room_name,
-              duration: 0,
-              createdAt: newCall.created_at,
-            };
+          if (!membership) return;
 
-            set((state) => ({
-              incomingCalls: [...state.incomingCalls, incomingCall],
-            }));
-          }
+          const incomingCall = mapCallRow(newCall);
+          set((state) => {
+            if (state.incomingCalls.some((call) => call.id === incomingCall.id)) return state;
+            return { incomingCalls: [...state.incomingCalls, incomingCall] };
+          });
         }
       )
       .on(
@@ -244,7 +349,7 @@ export const useCallStore = create<CallState>()((set, get) => ({
         (payload) => {
           const updatedCall = payload.new as any;
 
-          // If call is no longer ringing, remove it from incoming calls
+          // If call is no longer ringing, remove it from incoming calls.
           if (updatedCall.status !== 'ringing') {
             set((state) => ({
               incomingCalls: state.incomingCalls.filter((c) => c.id !== updatedCall.id),
@@ -254,8 +359,11 @@ export const useCallStore = create<CallState>()((set, get) => ({
           // Update active call if it's the same one
           set((state) => {
             if (state.activeCall && state.activeCall.id === updatedCall.id) {
-              // If call status changed to ended/rejected, we might also want to set it to null
-              if (updatedCall.status === 'ended' || updatedCall.status === 'rejected' || updatedCall.status === 'missed') {
+              if (
+                updatedCall.status === 'ended' ||
+                updatedCall.status === 'rejected' ||
+                updatedCall.status === 'missed'
+              ) {
                 return { activeCall: null };
               }
               return {
@@ -272,6 +380,10 @@ export const useCallStore = create<CallState>()((set, get) => ({
         }
       )
       .subscribe();
+
+    // Realtime only delivers events created after subscribing. Catch any call
+    // that started while the app was closed or the socket was reconnecting.
+    if (currentUserId) void loadRingingCalls();
   },
 
   unsubscribeFromCalls: () => {

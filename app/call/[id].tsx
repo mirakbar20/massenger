@@ -8,6 +8,7 @@ import {
   Text,
   StyleSheet,
   Platform,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -45,6 +46,9 @@ export default function ActiveCallScreen() {
   const { endCall: endCallStore } = useCallStore();
   const activeCall = useCallStore((state) => state.activeCall);
 
+  const targetRoomName = (roomName as string) || (callId as string) || `call-${id}`;
+  const enableVideo = isVideo === 'true';
+
   const [callDuration, setCallDuration] = useState(0);
 
   // Monitor activeCall status to automatically end screen when cancelled/rejected/hung up.
@@ -67,15 +71,41 @@ export default function ActiveCallScreen() {
 
   // Connect to LiveKit room on mount
   useEffect(() => {
-    const targetRoomName = (roomName as string) || (callId as string) || `call-${id}`;
-    const enableVideo = isVideo === 'true';
-
     connect(targetRoomName, enableVideo);
 
     return () => {
       disconnect();
     };
   }, [id, callId, isVideo, roomName]);
+
+  // If the user leaves the call screen (gesture, browser back, Android back)
+  // without pressing the red button, close the call row so the other side
+  // stops ringing instead of being left in a ghost call.
+  useEffect(() => {
+    return () => {
+      const currentCallId = typeof callId === 'string' ? callId : undefined;
+      if (!currentCallId) return;
+      const active = useCallStore.getState().activeCall;
+      if (active?.id === currentCallId) {
+        void useCallStore.getState().endCall(currentCallId).catch(() => {});
+      }
+    };
+  }, [callId]);
+
+  // Nobody answered: close a ringing call after a minute so the caller is not
+  // stuck in an empty LiveKit room and the callee does not get a ghost call.
+  useEffect(() => {
+    if (!callId || activeCall?.status !== 'ringing') return;
+    const timer = setTimeout(() => {
+      const current = useCallStore.getState().activeCall;
+      if (current?.id === callId && current.status === 'ringing') {
+        void useCallStore.getState().endCall(callId).catch(() => {});
+        if (router.canGoBack()) router.back();
+        else router.replace('/(tabs)/calls');
+      }
+    }, 60_000);
+    return () => clearTimeout(timer);
+  }, [activeCall?.status, callId]);
 
   // Call timer
   useEffect(() => {
@@ -128,8 +158,26 @@ export default function ActiveCallScreen() {
           <Ionicons name="warning-outline" size={48} color="#EF4444" />
           <Text style={styles.errorText}>{error}</Text>
           <Text style={styles.errorHint}>
-            Убедитесь, что EXPO_PUBLIC_LIVEKIT_URL добавлен в .env
+            Проверьте разрешения микрофона и камеры, а также настройки LiveKit.
           </Text>
+          <View style={styles.errorActions}>
+            <Pressable
+              style={[styles.errorButton, { backgroundColor: 'rgba(255,255,255,0.14)' }]}
+              onPress={() => {
+                void connect(targetRoomName, enableVideo);
+              }}
+            >
+              <Ionicons name="refresh" size={18} color="#FFFFFF" />
+              <Text style={styles.errorButtonText}>Повторить</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.errorButton, { backgroundColor: '#EF4444' }]}
+              onPress={handleEndCall}
+            >
+              <Ionicons name="call" size={18} color="#FFFFFF" />
+              <Text style={styles.errorButtonText}>Завершить</Text>
+            </Pressable>
+          </View>
         </View>
       </SafeAreaView>
     );
@@ -273,5 +321,25 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: 'center',
     marginTop: 8,
+  },
+  errorActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 24,
+  },
+  errorButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 12,
+    minWidth: 130,
+  },
+  errorButtonText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '600',
   },
 });

@@ -40,9 +40,13 @@ export interface VoiceRoomState {
 
 const LIVEKIT_URL = process.env.EXPO_PUBLIC_LIVEKIT_URL || '';
 
-async function fetchToken(roomName: string, participantName: string): Promise<string> {
+async function fetchToken(
+  roomName: string,
+  participantName: string,
+  accessCode?: string
+): Promise<string> {
   const { data, error } = await supabase.functions.invoke('livekit-token', {
-    body: { roomName, participantName },
+    body: { roomName, participantName, accessCode },
   });
   if (error) throw new Error(`Token fetch failed: ${error.message}`);
   if (!data?.token) throw new Error('No token returned');
@@ -111,7 +115,7 @@ export function useLiveKitRoom() {
     }));
   }, [buildParticipants]);
 
-  const connect = useCallback(async (roomName: string, enableCamera = false) => {
+  const connect = useCallback(async (roomName: string, enableCamera = false, accessCode?: string) => {
     const attempt = ++connectionAttemptRef.current;
     if (!LIVEKIT_URL) {
       setState((prev) => ({
@@ -133,7 +137,7 @@ export function useLiveKitRoom() {
         await roomRef.current.disconnect();
       }
 
-      const token = await fetchToken(roomName, participantName);
+      const token = await fetchToken(roomName, participantName, accessCode);
       if (attempt !== connectionAttemptRef.current) return;
 
       const room = new Room({
@@ -204,10 +208,18 @@ export function useLiveKitRoom() {
     } catch (err: any) {
       if (attempt !== connectionAttemptRef.current) return;
       console.error('[LiveKit] Connection error:', err);
+      const raw = String(err?.message || '');
+      const name = String(err?.name || '');
+      let message = raw || 'Не удалось подключиться';
+      if (name === 'NotAllowedError' || /permission denied|not allowed/i.test(raw)) {
+        message = 'Нет доступа к микрофону. Разрешите его в настройках браузера или устройства.';
+      } else if (name === 'NotFoundError' || /device not found|requested device/i.test(raw)) {
+        message = 'Микрофон или камера не найдены. Проверьте подключённые устройства.';
+      }
       setState((prev) => ({
         ...prev,
         isConnecting: false,
-        error: err.message || 'Не удалось подключиться',
+        error: message,
       }));
     }
   }, [participantName, buildParticipants, updateParticipants]);

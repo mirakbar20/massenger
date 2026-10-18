@@ -122,6 +122,20 @@ export const useSettingsStore = create<SettingsState>()(
           const themeName = value === 'auto' ? 'system' : (value as any);
           useThemeStore.getState().setTheme(themeName);
         }
+
+        // Mirror notification switches to the server so push delivery can
+        // honour them while the app is closed. Dynamic import avoids pulling
+        // Supabase into every settings screen at startup.
+        if (typeof value === 'boolean' && key !== 'theme') {
+          void import('@/lib/notificationPreferences').then(
+            ({ isNotificationPreferenceKey, syncNotificationPreferences }) => {
+              if (isNotificationPreferenceKey(key)) {
+                return syncNotificationPreferences({ [key]: value });
+              }
+              return undefined;
+            }
+          );
+        }
       },
 
       addFolder: (folder) => set((state) => ({

@@ -141,7 +141,7 @@ export default function VoiceRoomsScreen() {
     setNewRoomTopic('');
     setNewRoomCode('');
     try {
-      await joinRoom(roomId, roomName);
+      await joinRoom(roomId, roomName, isPrivate ? newRoomCode.trim() : undefined);
     } finally {
       setIsCreatingRoom(false);
     }
@@ -162,7 +162,7 @@ export default function VoiceRoomsScreen() {
     if (!pendingRoom) return;
     if (enteredCode.trim() === pendingRoom.access_code) {
       setShowCodeModal(false);
-      joinRoom(pendingRoom.id, pendingRoom.name);
+      joinRoom(pendingRoom.id, pendingRoom.name, enteredCode.trim());
       setPendingRoom(null);
       setEnteredCode('');
     } else {
@@ -171,9 +171,9 @@ export default function VoiceRoomsScreen() {
     }
   };
 
-  const joinRoom = async (roomId: string, roomName: string) => {
+  const joinRoom = async (roomId: string, roomName: string, accessCode?: string) => {
     setActiveRoomName(roomName);
-    await connect(roomId);
+    await connect(roomId, false, accessCode);
   };
 
   // ── Выйти из комнаты ───────────────────────────────────

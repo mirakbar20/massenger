@@ -1,6 +1,11 @@
 // ============================================================
 // Supabase Edge Function: Send Push Notification
 // Deploy: supabase functions deploy send-notification
+//
+// Contract:
+//   message: { chatId, senderId, messageId, messageText?, type: 'message' }
+//   call:    { chatId, senderId, callId, type: 'call' }
+// The sender is always taken from the verified JWT, never from the body.
 // ============================================================
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -15,7 +20,9 @@ const corsHeaders = {
 interface PushPayload {
   chatId: string;
   senderId: string;
-  messageText: string;
+  messageText?: string;
+  messageId?: string;
+  callId?: string;
   type?: "message" | "call" | "system";
 }
 
@@ -23,15 +30,26 @@ interface ExpoPushMessage {
   to: string;
   title: string;
   body: string;
-  data: Record<string, any>;
+  data: Record<string, unknown>;
   sound?: string;
-  badge?: number;
+  priority?: "default" | "normal" | "high";
+}
+
+function fail(message: string, status = 400): never {
+  const error = new Error(message) as Error & { status?: number };
+  error.status = status;
+  throw error;
 }
 
 serve(async (req: Request) => {
-  // Handle CORS preflight requests
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
+  }
+  if (req.method !== "POST") {
+    return new Response(JSON.stringify({ error: "Method not allowed" }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      status: 405,
+    });
   }
 
   try {
@@ -39,38 +57,42 @@ serve(async (req: Request) => {
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
     const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 
-    // Create Supabase client with service role key for admin access
-    const supabase = createClient(supabaseUrl, supabaseServiceKey);
-
-    // Get the authorization header
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
-      throw new Error("Missing authorization header");
+    if (!supabaseUrl || !supabaseServiceKey || !supabaseAnonKey) {
+      return new Response(JSON.stringify({ error: "Server is not configured" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 500,
+      });
     }
 
-    // Verify the user
+    const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader) fail("Missing authorization header", 401);
+
     const supabaseUser = createClient(supabaseUrl, supabaseAnonKey, {
-      global: { headers: { Authorization: authHeader } },
+      global: { headers: { Authorization: authHeader! } },
+      auth: { persistSession: false, autoRefreshToken: false },
     });
 
     const {
       data: { user },
       error: authError,
     } = await supabaseUser.auth.getUser();
+    if (authError || !user) fail("Unauthorized", 401);
 
-    if (authError || !user) {
-      throw new Error("Unauthorized");
-    }
-
-    // Parse request body
     const payload: PushPayload = await req.json();
-    const { chatId, senderId, messageText, type = "message" } = payload;
+    const { chatId, senderId, type = "message" } = payload;
 
-    if (!chatId || !senderId || !messageText) {
-      throw new Error("Missing required fields: chatId, senderId, messageText");
+    if (!chatId || !senderId) {
+      fail("Missing required fields: chatId, senderId");
     }
     if (senderId !== user.id) {
-      throw new Error("senderId must match the authenticated user");
+      fail("senderId must match the authenticated user", 403);
+    }
+    if (!["message", "call", "system"].includes(type)) {
+      fail("Unsupported notification type");
     }
 
     const { data: senderMembership, error: membershipError } = await supabase
@@ -80,143 +102,205 @@ serve(async (req: Request) => {
       .eq("user_id", user.id)
       .maybeSingle();
     if (membershipError || !senderMembership) {
-      throw new Error("User is not a member of this chat");
+      fail("User is not a member of this chat", 403);
     }
 
-    // Get sender info
+    // Validate the event against the database instead of trusting the body.
+    let notificationText = (payload.messageText || "").trim();
+    let messageId: string | undefined;
+    let callId: string | undefined;
+    let isVideo = false;
+    let roomName: string | undefined;
+
+    if (type === "message") {
+      if (!payload.messageId) fail("messageId is required for message notifications");
+      const { data: message, error: messageError } = await supabase
+        .from("messages")
+        .select("id, chat_id, sender_id, content, type, deleted_at")
+        .eq("id", payload.messageId)
+        .maybeSingle();
+
+      if (messageError || !message) fail("Message not found", 404);
+      if (message.chat_id !== chatId) fail("Message does not belong to this chat");
+      if (message.sender_id !== senderId) fail("Message was not sent by this user", 403);
+      if (message.deleted_at) fail("Message was deleted", 410);
+
+      messageId = message.id;
+      const mediaTypes = ["image", "video", "file", "audio", "voice", "gif"];
+      notificationText = mediaTypes.includes(message.type)
+        ? "Вложение"
+        : (message.content || notificationText || "Новое сообщение").trim();
+    } else if (type === "call") {
+      if (!payload.callId) fail("callId is required for call notifications");
+      const { data: call, error: callError } = await supabase
+        .from("calls")
+        .select("id, chat_id, caller_id, type, status, room_name")
+        .eq("id", payload.callId)
+        .maybeSingle();
+
+      if (callError || !call) fail("Call not found", 404);
+      if (call.chat_id !== chatId) fail("Call does not belong to this chat");
+      if (call.caller_id !== senderId) fail("Call was not started by this user", 403);
+      if (call.status !== "ringing") fail("Call is not ringing", 409);
+
+      callId = call.id;
+      roomName = call.room_name;
+      isVideo = call.type === "video";
+      notificationText = isVideo ? "Входящий видеозвонок" : "Входящий звонок";
+    }
+
     const { data: senderProfile, error: senderError } = await supabase
       .from("profiles")
-      .select("username, avatar_url")
+      .select("full_name, username, avatar_url")
       .eq("id", senderId)
-      .single();
+      .maybeSingle();
+    if (senderError || !senderProfile) fail("Sender not found", 404);
 
-    if (senderError || !senderProfile) {
-      throw new Error("Sender not found");
-    }
-
-    // Get chat participants (except sender)
     const { data: participants, error: participantsError } = await supabase
       .from("chat_participants")
       .select("user_id")
       .eq("chat_id", chatId)
       .neq("user_id", senderId);
-
-    if (participantsError) {
-      throw new Error("Failed to fetch participants");
-    }
+    if (participantsError) fail("Failed to fetch participants", 500);
 
     if (!participants || participants.length === 0) {
       return new Response(
         JSON.stringify({ success: true, message: "No participants to notify" }),
-        {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-          status: 200,
-        }
+        { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 }
       );
     }
 
-    // Get push tokens for all participants
     const participantIds = participants.map((p) => p.user_id);
+
+    // Notification preferences are stored on the profile so the server can
+    // honour toggles even when the recipient app is not running.
+    const { data: profiles } = await supabase
+      .from("profiles")
+      .select("id, ui_preferences")
+      .in("id", participantIds);
+
+    const prefsById = new Map<string, Record<string, unknown>>();
+    for (const profile of profiles || []) {
+      const prefs = profile.ui_preferences;
+      prefsById.set(
+        profile.id,
+        prefs && typeof prefs === "object" && !Array.isArray(prefs)
+          ? (prefs as Record<string, unknown>)
+          : {}
+      );
+    }
+
     const { data: tokens, error: tokensError } = await supabase
       .from("push_tokens")
       .select("token, platform, user_id")
       .in("user_id", participantIds)
       .eq("is_active", true);
+    if (tokensError) fail("Failed to fetch push tokens", 500);
 
-    if (tokensError) {
-      throw new Error("Failed to fetch push tokens");
-    }
+    const eligibleTokens = (tokens || []).filter((token) => {
+      const prefs = prefsById.get(token.user_id) || {};
+      return prefs.pushNotifications !== false;
+    });
 
-    if (!tokens || tokens.length === 0) {
+    if (eligibleTokens.length === 0) {
       return new Response(
         JSON.stringify({ success: true, message: "No push tokens found" }),
-        {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-          status: 200,
-        }
+        { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 }
       );
     }
 
-    // Get chat name for notification
     const { data: chat } = await supabase
       .from("chats")
       .select("name, type")
       .eq("id", chatId)
-      .single();
+      .maybeSingle();
 
-    const chatName = chat?.type === "group" ? chat.name : senderProfile.username;
+    const senderName = senderProfile.full_name || senderProfile.username || "Пользователь";
+    const chatName = chat?.type === "group" && chat.name ? chat.name : senderName;
 
-    // Prepare Expo push messages
-    const messages: ExpoPushMessage[] = tokens.map((token) => ({
-      to: token.token,
-      title: chatName || "New Message",
-      body:
+    const messages: ExpoPushMessage[] = eligibleTokens.map((token) => {
+      const prefs = prefsById.get(token.user_id) || {};
+      const previewEnabled = prefs.messagePreview !== false;
+      const soundEnabled = prefs.messageSounds !== false;
+
+      const body =
         type === "call"
-          ? `${senderProfile.username} is calling you`
-          : messageText.length > 100
-          ? `${messageText.substring(0, 100)}...`
-          : messageText,
-      data: {
+          ? notificationText
+          : previewEnabled
+          ? notificationText.length > 100
+            ? `${notificationText.substring(0, 100)}...`
+            : notificationText
+          : "Новое сообщение";
+
+      const data: Record<string, unknown> = {
         chatId,
         senderId,
+        senderName,
         type,
-        senderName: senderProfile.username,
-      },
-      sound: "default",
-    }));
+      };
+      if (messageId) data.messageId = messageId;
+      if (callId) {
+        data.callId = callId;
+        data.roomName = roomName;
+        data.isVideo = isVideo;
+      }
 
-    // Send push notifications via Expo Push API
+      return {
+        to: token.token,
+        title: chatName,
+        body,
+        data,
+        sound: soundEnabled ? "default" : undefined,
+        priority: type === "call" ? "high" : "default",
+      };
+    });
+
     const abortController = new AbortController();
     const timeout = setTimeout(() => abortController.abort(), 10000);
     const expoResponse = await fetch("https://exp.host/--/api/v2/push/send", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(messages),
       signal: abortController.signal,
     });
     clearTimeout(timeout);
 
     const expoResult = await expoResponse.json();
+    const tickets = Array.isArray(expoResult?.data) ? expoResult.data : [];
+    const invalidTokens: string[] = [];
 
-    // Check for errors
-    if (expoResult.errors && expoResult.errors.length > 0) {
-      console.error("Expo push errors:", expoResult.errors);
-
-      // Deactivate invalid tokens
-      for (const error of expoResult.errors) {
-        if (error.message?.includes("InvalidCredentials") || 
-            error.message?.includes("DeviceNotRegistered")) {
-          const errorTokens = error.details?.tokens || [];
-          if (errorTokens.length > 0) {
-            await supabase
-              .from("push_tokens")
-              .update({ is_active: false })
-              .in("token", errorTokens);
-          }
-        }
+    tickets.forEach((ticket: any, index: number) => {
+      if (
+        ticket?.status === "error" &&
+        (ticket?.details?.error === "DeviceNotRegistered" ||
+          ticket?.details?.error === "InvalidCredentials")
+      ) {
+        invalidTokens.push(messages[index]?.to);
       }
+    });
+
+    if (invalidTokens.length > 0) {
+      await supabase
+        .from("push_tokens")
+        .update({ is_active: false })
+        .in("token", invalidTokens);
     }
 
     return new Response(
       JSON.stringify({
         success: true,
-        notificationsSent: messages.length,
-        tokensFound: tokens.length,
+        notificationsSent: messages.length - invalidTokens.length,
+        tokensFound: eligibleTokens.length,
       }),
-      {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-        status: 200,
-      }
+      { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 }
     );
-  } catch (error) {
-    console.error("Error in send-notification:", error);
+  } catch (error: any) {
+    console.error("Error in send-notification:", error?.message || error);
     return new Response(
-      JSON.stringify({ error: error.message || "Internal server error" }),
+      JSON.stringify({ error: error?.message || "Internal server error" }),
       {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
-        status: 400,
+        status: error?.status || 400,
       }
     );
   }
