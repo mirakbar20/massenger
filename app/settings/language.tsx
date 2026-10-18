@@ -96,7 +96,7 @@ const styles = StyleSheet.create({
   },
   card: {
     borderRadius: Layout.radius.lg,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
   languageRow: {

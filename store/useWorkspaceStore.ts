@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useWorkflowStore } from './useWorkflowStore';
+import { supabase } from '@/lib/supabase';
 
 export interface Room {
   id: string;
@@ -52,6 +52,10 @@ export interface FileItem {
   name: string;
   collaborators: number;
   type: string;
+  path?: string;
+  url?: string;
+  mimeType?: string;
+  sizeBytes?: number;
 }
 
 interface WorkspaceState {
@@ -93,8 +97,8 @@ interface WorkspaceState {
 
   // Transactions
   addTransaction: (roomId: string, to: string, amount: number, memo: string) => { success: boolean; error?: string };
-  toggleRoomWidget: (roomId: string, widgetKey: string) => void;
-  saveIntegrations: (chatId: string, integrations: string[]) => Promise<void>;
+  toggleRoomWidget: (roomId: string, widgetKey: string) => Promise<boolean>;
+  saveIntegrations: (chatId: string, integrations: string[]) => Promise<boolean>;
 }
 
 // No mock data — все данные загружаются из Supabase
@@ -231,53 +235,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           id: `feed-${Date.now()}`,
           time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
         };
-
-        // --- Workflow Engine: check active workflows for keyword triggers ---
-        const result: Partial<typeof state> = {
+        // Workflow triggers are executed by the Supabase Edge Function after
+        // the feed item is persisted. Keeping this cache action synchronous
+        // prevents duplicate local tasks and forged execution logs.
+        return {
           feedItems: {
             ...state.feedItems,
             [roomId]: [...currentFeeds, newFeed]
           }
         };
-
-        try {
-          // FIX #7: Direct import instead of fragile globalThis.__workflowStoreRef
-          const wfState = useWorkflowStore.getState();
-          const activeWorkflows = (wfState.workflows || []).filter((wf) => wf.enabled);
-          const messageText = (item.body || item.title || '').toLowerCase();
-
-          for (const wf of activeWorkflows) {
-            const triggerLower = wf.nodes[0]?.name.toLowerCase() || '';
-            // Check if the message matches a keyword trigger
-            if (
-              triggerLower.includes('keyword') ||
-              triggerLower.includes('message') ||
-              triggerLower.includes('новое сообщение')
-            ) {
-              // Auto-create task action
-              const hasTaskAction = wf.nodes.some(n => n.type === 'action' && (n.name.toLowerCase().includes('task') || n.name.toLowerCase().includes('задач')));
-              if (hasTaskAction) {
-                const currentTasks = state.tasks[roomId] || [];
-                const newTask: KanbanCard = {
-                  id: `task-wf-${Date.now()}`,
-                  label: `[Auto] ${item.body?.slice(0, 50) || 'Новая задача'}`,
-                  color: '#F59E0B',
-                  status: 'Kanban',
-                };
-                result.tasks = {
-                  ...state.tasks,
-                  [roomId]: [...currentTasks, newTask],
-                };
-              }
-              // Log execution
-              useWorkflowStore.getState().runWorkflow(wf.id);
-            }
-          }
-        } catch (e) {
-          console.warn('Workflow engine error:', e);
-        }
-
-        return result;
       }),
 
       deleteFeedItem: (roomId, id) => set((state) => {
@@ -323,38 +289,86 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         return { success: true };
       },
 
-      toggleRoomWidget: (roomId, widgetKey) => set((state) => {
-        const currentWidgets = state.roomWidgets[roomId] || [];
+      toggleRoomWidget: async (roomId, widgetKey) => {
+        if (!roomId) return false;
+        const currentWidgets = get().roomWidgets[roomId] || [];
         const nextWidgets = currentWidgets.includes(widgetKey)
-          ? currentWidgets.filter(w => w !== widgetKey)
+          ? currentWidgets.filter((widget) => widget !== widgetKey)
           : [...currentWidgets, widgetKey];
-        return {
+
+        set((state) => ({
           roomWidgets: {
             ...state.roomWidgets,
-            [roomId]: nextWidgets
-          }
-        };
-      }),
+            [roomId]: nextWidgets,
+          },
+        }));
+
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) {
+          set((state) => ({
+            roomWidgets: {
+              ...state.roomWidgets,
+              [roomId]: currentWidgets,
+            },
+          }));
+          return false;
+        }
+
+        const { error } = await supabase
+          .from('project_preferences')
+          .upsert(
+            {
+              project_id: roomId,
+              user_id: user.id,
+              widgets: nextWidgets,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'project_id,user_id' }
+          );
+
+        if (error) {
+          set((state) => ({
+            roomWidgets: {
+              ...state.roomWidgets,
+              [roomId]: currentWidgets,
+            },
+          }));
+          console.warn('[Workspace] Failed to toggle project widget:', error.message);
+          return false;
+        }
+        return true;
+      },
 
       saveIntegrations: async (chatId, integrations) => {
+        if (!chatId) return false;
+
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return false;
+
+        const { error } = await supabase
+          .from('project_preferences')
+          .upsert(
+            {
+              project_id: chatId,
+              user_id: user.id,
+              widgets: integrations,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'project_id,user_id' }
+          );
+
+        if (error) {
+          console.warn('[Workspace] Failed to save project preferences:', error.message);
+          return false;
+        }
+
         set((state) => ({
           roomWidgets: {
             ...state.roomWidgets,
             [chatId]: integrations
           }
         }));
-        
-        // Supabase async save
-        // Uncomment when Supabase table 'chats' exists
-        // try {
-        //   const { error } = await supabase
-        //     .from('chats')
-        //     .update({ active_integrations: integrations })
-        //     .eq('id', chatId);
-        //   if (error) throw error;
-        // } catch (err) {
-        //   console.error('Ошибка при сохранении интеграций в Supabase:', err);
-        // }
+        return true;
       },
     }),
     {

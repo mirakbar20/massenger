@@ -22,7 +22,7 @@ interface SettingsState {
   whoCanCallMe: 'everyone' | 'contacts' | 'nobody';
   appLock: boolean;
   biometricLock: boolean;
-  pinCode: string | null;
+  hasPinCode: boolean; // whether a PIN is set; the PIN hash lives in SecureStore (lib/pinStorage)
 
   // Storage & Data
   autoDownloadWiFi: boolean;
@@ -78,7 +78,7 @@ export const useSettingsStore = create<SettingsState>()(
       whoCanCallMe: 'everyone',
       appLock: false,
       biometricLock: false,
-      pinCode: null,
+      hasPinCode: false,
 
       // Storage
       autoDownloadWiFi: true,
@@ -135,6 +135,21 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: 'messenger-settings',
       storage: createJSONStorage(() => AsyncStorage),
+      version: 1,
+      migrate: (persisted: any, version: number) => {
+        // v0 → v1: pinCode was stored as plaintext in AsyncStorage.
+        // Move it to SecureStore (hashed) and keep only a boolean flag.
+        if (version === 0 && persisted?.pinCode) {
+          const plainPin: string = persisted.pinCode;
+          persisted.hasPinCode = true;
+          delete persisted.pinCode;
+          // Fire-and-forget: hash + store the old PIN so the user keeps their lock.
+          import('@/lib/pinStorage')
+            .then(({ savePin }) => savePin(plainPin))
+            .catch(() => {});
+        }
+        return persisted;
+      },
     }
   )
 );

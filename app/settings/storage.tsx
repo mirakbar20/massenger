@@ -1,19 +1,36 @@
-import React from 'react';
-import { View, Text, StyleSheet, Switch, ScrollView, Pressable } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, Switch, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
 import { Stack } from 'expo-router';
+import { Image } from 'expo-image';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { Layout } from '@/constants/Layout';
 import { Ionicons } from '@expo/vector-icons';
+import { platformAlert } from '@/lib/platformAlert';
 
 export default function StorageSettings() {
   const { colors } = useAppTheme();
+  const [isClearingCache, setIsClearingCache] = useState(false);
   const { 
     autoDownloadWiFi,
     autoDownloadCellular,
     dataSaver,
     setSetting 
   } = useSettingsStore();
+
+  const handleClearCache = async () => {
+    if (isClearingCache) return;
+    setIsClearingCache(true);
+    try {
+      await Promise.all([Image.clearDiskCache(), Image.clearMemoryCache()]);
+      platformAlert('Готово', 'Кэш изображений очищен. Сообщения и аккаунт не затронуты.');
+    } catch (error) {
+      if (__DEV__) console.warn('[Storage] Failed to clear image cache:', error);
+      platformAlert('Ошибка', 'Не удалось полностью очистить кэш. Попробуйте ещё раз.');
+    } finally {
+      setIsClearingCache(false);
+    }
+  };
 
   const renderSwitchRow = (title: string, desc: string, value: boolean, key: any) => (
     <View style={[styles.row, { borderBottomColor: colors.border }]}>
@@ -49,9 +66,10 @@ export default function StorageSettings() {
         </View>
 
         <View style={[styles.section, { backgroundColor: colors.surface, marginTop: Layout.spacing.xl }]}>
-          <Pressable style={styles.actionRow}>
+          <Pressable style={styles.actionRow} onPress={handleClearCache} disabled={isClearingCache}>
             <Ionicons name="trash-outline" size={20} color="#FF3B30" />
-            <Text style={[styles.title, { color: '#FF3B30', marginLeft: 12 }]}>Очистить кэш (1.2 ГБ)</Text>
+            <Text style={[styles.title, { color: '#FF3B30', marginLeft: 12, flex: 1 }]}>Очистить кэш изображений</Text>
+            {isClearingCache && <ActivityIndicator size="small" color="#FF3B30" />}
           </Pressable>
         </View>
       </ScrollView>

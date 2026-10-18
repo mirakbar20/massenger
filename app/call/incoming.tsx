@@ -1,5 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView, Platform } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Platform,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import Animated, {
@@ -49,14 +56,27 @@ export default function IncomingCallScreen() {
     fetchProfile();
   }, [callerId]);
 
-  // Go back if the call is no longer ringing (e.g. caller cancelled)
+  // Go back if the call is no longer ringing (e.g. caller cancelled).
+  // The grace period matters: right after a push the list can still be empty,
+  // and kicking the user out immediately would kill legit incoming calls.
+  const callSeenRef = useRef(false);
   useEffect(() => {
-    if (callId) {
-      const activeIncoming = incomingCalls.find(c => c.id === callId);
-      if (!activeIncoming) {
-        router.back();
-      }
+    if (!callId) return;
+    const activeIncoming = incomingCalls.find(c => c.id === callId);
+    if (activeIncoming) {
+      callSeenRef.current = true;
+      return;
     }
+    const navigateAway = () => {
+      if (router.canGoBack()) router.back();
+      else router.replace('/(tabs)/calls');
+    };
+    if (callSeenRef.current) {
+      navigateAway();
+      return;
+    }
+    const timer = setTimeout(navigateAway, 2500);
+    return () => clearTimeout(timer);
   }, [incomingCalls, callId]);
 
   // Pulsing animation for the background rings
@@ -112,36 +132,46 @@ export default function IncomingCallScreen() {
     opacity: 1 - (pulse3.value - 1) * 2,
   }));
 
+  // Защита от двойного тапа: повторный accept/reject создавал бы дубли
+  // записей в call_participants и повторную навигацию.
+  const handlingCallRef = useRef(false);
+  const [isHandling, setIsHandling] = useState(false);
+
   const handleAccept = async () => {
-    if (callId) {
-      try {
-        await acceptCall(callId as string);
-        const targetRoomName = incomingCalls.find(c => c.id === callId)?.roomName || `call-${callId}`;
-        router.replace({
-          pathname: '/call/[id]',
-          params: {
-            id: callerId as string,
-            callerName,
-            isVideo,
-            callId: callId as string,
-            roomName: targetRoomName,
-          },
-        });
-      } catch (err) {
-        console.error('[CallIncoming] Accept call error:', err);
-      }
+    if (!callId || handlingCallRef.current) return;
+    handlingCallRef.current = true;
+    setIsHandling(true);
+    try {
+      await acceptCall(callId as string);
+      const targetRoomName = incomingCalls.find(c => c.id === callId)?.roomName || `call-${callId}`;
+      router.replace({
+        pathname: '/call/[id]',
+        params: {
+          id: callerId as string,
+          callerName,
+          isVideo,
+          callId: callId as string,
+          roomName: targetRoomName,
+        },
+      });
+    } catch (err) {
+      console.error('[CallIncoming] Accept call error:', err);
+      handlingCallRef.current = false;
+      setIsHandling(false);
     }
   };
 
   const handleReject = async () => {
-    if (callId) {
-      try {
-        await rejectCall(callId as string);
-      } catch (err) {
-        console.error('[CallIncoming] Reject call error:', err);
-      }
+    if (!callId || handlingCallRef.current) return;
+    handlingCallRef.current = true;
+    setIsHandling(true);
+    try {
+      await rejectCall(callId as string);
+    } catch (err) {
+      console.error('[CallIncoming] Reject call error:', err);
     }
-    router.back();
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/calls');
   };
 
   return (
@@ -167,7 +197,8 @@ export default function IncomingCallScreen() {
       <View style={styles.bottomSection}>
         <View style={styles.controlsRow}>
           <TouchableOpacity 
-            style={[styles.actionButton, { backgroundColor: colors.badge }]} 
+            style={[styles.actionButton, { backgroundColor: colors.badge, opacity: isHandling ? 0.5 : 1 }]} 
+            disabled={isHandling}
             onPress={handleReject}
             activeOpacity={0.8}
           >
@@ -175,7 +206,8 @@ export default function IncomingCallScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity 
-            style={[styles.actionButton, { backgroundColor: colors.success, transform: [{ scale: 1.1 }] }]} 
+            style={[styles.actionButton, { backgroundColor: colors.success, opacity: isHandling ? 0.5 : 1, transform: [{ scale: 1.1 }] }]} 
+            disabled={isHandling}
             onPress={handleAccept}
             activeOpacity={0.8}
           >
@@ -194,7 +226,7 @@ const styles = StyleSheet.create({
   },
   topSection: {
     alignItems: 'center',
-    paddingTop: Platform.OS === 'android' ? 60 : 40,
+    paddingTop: 16,
   },
   statusText: {
     fontSize: 16,
@@ -202,7 +234,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   nameText: {
-    fontSize: 32,
+    fontSize: 28,
     fontWeight: 'bold',
   },
   avatarContainer: {
@@ -222,8 +254,8 @@ const styles = StyleSheet.create({
     borderWidth: 2,
   },
   bottomSection: {
-    paddingBottom: Platform.OS === 'ios' ? 50 : 40,
-    paddingHorizontal: 40,
+    paddingBottom: 24,
+    paddingHorizontal: 32,
   },
   controlsRow: {
     flexDirection: 'row',

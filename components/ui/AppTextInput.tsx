@@ -128,8 +128,9 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    fontSize: Layout.fontSize.md,
-    minHeight: 52,
+    fontSize: 15,
+    paddingVertical: 0,
+    minHeight: 48,
   },
   eyeButton: {
     padding: Layout.spacing.xs,

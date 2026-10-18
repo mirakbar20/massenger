@@ -7,11 +7,12 @@ import {
   Pressable,
   Platform,
   ActivityIndicator,
-  Image,
   Dimensions,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useImageUpload } from '@/hooks/useImageUpload';
@@ -20,10 +21,9 @@ import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '@/lib/supabase';
 import { platformAlert } from '@/lib/platformAlert';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
 export default function EditProfileScreen() {
   const { colors } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const { profile, updateProfile, user } = useAuthStore();
   const { uploadImage, isUploading } = useImageUpload();
 
@@ -189,13 +189,13 @@ export default function EditProfileScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Header */}
-      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border, paddingTop: insets.top + 8 }]}>
+        <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={12}>
           <Ionicons name="chevron-back" size={28} color={colors.primary} />
           <Text style={[styles.backText, { color: colors.primary }]}>Отмена</Text>
         </Pressable>
         <Text style={[styles.title, { color: colors.text }]}>Информация</Text>
-        <Pressable onPress={handleSave} disabled={saving} style={styles.saveBtn}>
+        <Pressable onPress={handleSave} disabled={saving} style={styles.saveBtn} hitSlop={12}>
           {saving ? (
             <ActivityIndicator size="small" color={colors.primary} />
           ) : (
@@ -208,7 +208,7 @@ export default function EditProfileScreen() {
         {/* Cover Photo Section */}
         <Pressable style={styles.coverSection} onPress={handlePickCover}>
           {coverUrl ? (
-            <Image source={{ uri: coverUrl }} style={styles.coverImage} />
+            <Image source={{ uri: coverUrl }} style={styles.coverImage} contentFit="cover" cachePolicy="memory-disk" />
           ) : (
             <View style={[styles.coverPlaceholder, { backgroundColor: colors.surfaceSecondary }]}>
               <Ionicons name="image-outline" size={32} color={colors.textTertiary} />
@@ -315,7 +315,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: Platform.OS === 'ios' ? 50 : 40,
     paddingBottom: 12,
     paddingHorizontal: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,

@@ -16,6 +16,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { BlurView } from 'expo-blur';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
+import { verifyPin } from '@/lib/pinStorage';
 import { Ionicons } from '@expo/vector-icons';
 
 interface AppLockProps {
@@ -75,20 +76,29 @@ export function AppLock({ children }: AppLockProps) {
   const [isCheckingBio, setIsCheckingBio] = useState(false);
 
   const session = useAuthStore((state) => state.session);
-  const { appLock, pinCode, biometricLock } = useSettingsStore();
+  const { appLock, hasPinCode, biometricLock } = useSettingsStore();
+  const shouldLock = session !== null && appLock && hasPinCode;
 
   // Check if device has biometric hardware
   useEffect(() => {
+    if (!shouldLock || Platform.OS === 'web') return;
+    let mounted = true;
     (async () => {
-      if (Platform.OS === 'web') return;
-      const has = await LocalAuthentication.hasHardwareAsync();
-      const enrolled = await LocalAuthentication.isEnrolledAsync();
-      setHasBiometric(has && enrolled);
+      try {
+        const has = await LocalAuthentication.hasHardwareAsync();
+        const enrolled = await LocalAuthentication.isEnrolledAsync();
+        if (mounted) setHasBiometric(has && enrolled);
+      } catch (error) {
+        // Biometrics are optional. A broken/unavailable native provider must
+        // fall back to the PIN screen instead of crashing the app at launch.
+        if (__DEV__) console.warn('[AppLock] Biometric check failed:', error);
+        if (mounted) setHasBiometric(false);
+      }
     })();
-  }, []);
-
-  // Should we show the lock at all?
-  const shouldLock = session !== null && appLock && pinCode !== null;
+    return () => {
+      mounted = false;
+    };
+  }, [shouldLock]);
 
   const unlock = useCallback(() => {
     setIsUnlocked(true);
@@ -146,8 +156,9 @@ export function AppLock({ children }: AppLockProps) {
     setPin(next);
     if (next.length === 4) {
       // Check after short delay so user sees 4 dots filled
-      setTimeout(() => {
-        if (next === pinCode) {
+      setTimeout(async () => {
+        const ok = await verifyPin(next);
+        if (ok) {
           unlock();
         } else {
           Vibration.vibrate(300);

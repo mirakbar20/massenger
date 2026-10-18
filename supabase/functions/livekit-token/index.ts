@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { AccessToken } from 'https://esm.sh/livekit-server-sdk@1.2.4';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
 
 serve(async (req) => {
@@ -9,6 +10,27 @@ serve(async (req) => {
   }
 
   try {
+    const authHeader = req.headers.get('Authorization');
+    const supabaseUrl = Deno.env.get('SUPABASE_URL');
+    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY');
+    if (!authHeader || !supabaseUrl || !supabaseAnonKey) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 401,
+      });
+    }
+
+    const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+      global: { headers: { Authorization: authHeader } },
+    });
+    const { data: { user }, error: authError } = await userClient.auth.getUser();
+    if (authError || !user) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 401,
+      });
+    }
+
     const { roomName, participantName } = await req.json();
 
     if (!roomName || !participantName) {
@@ -16,6 +38,12 @@ serve(async (req) => {
         JSON.stringify({ error: 'roomName and participantName are required' }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
       );
+    }
+    if (typeof roomName !== 'string' || roomName.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(roomName)) {
+      return new Response(JSON.stringify({ error: 'Invalid roomName' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 400,
+      });
     }
 
     const apiKey = Deno.env.get('LIVEKIT_API_KEY');
@@ -30,8 +58,9 @@ serve(async (req) => {
 
     // Создаем JWT токен доступа для пользователя
     const at = new AccessToken(apiKey, apiSecret, {
-      identity: participantName,
-      name: participantName,
+      // Stable, server-verified identity prevents name collisions and spoofing.
+      identity: user.id,
+      name: String(participantName).slice(0, 80),
     });
 
     // Выдаем права на подключение к конкретной комнате

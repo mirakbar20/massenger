@@ -21,5 +21,8 @@ export { IntegrationsModal } from './IntegrationsModal';
 export { GroupSettingsSheet } from './GroupSettingsSheet';
 export { GifPickerModal } from './GifPickerModal';
 export { VideoGrid } from './VideoGrid';
+export { VideoNoteRecorder } from './VideoNoteRecorder';
 export { CallControls } from './CallControls';
 export { UserProfileSheet } from './UserProfileSheet';
+export { ReactionPicker } from './ReactionPicker';
+export { GlassSurface } from './GlassSurface';

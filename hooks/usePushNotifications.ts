@@ -5,69 +5,89 @@
 import { useState, useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import * as Device from 'expo-device';
-import * as Notifications from 'expo-notifications';
+import type * as NotificationsTypes from 'expo-notifications';
 import { router } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 
-// Configure notification handler
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
-
 export function usePushNotifications() {
   const user = useAuthStore((state) => state.user);
   const [expoPushToken, setExpoPushToken] = useState('');
-  const [notification, setNotification] = useState<Notifications.Notification | false>(false);
-  const notificationListener = useRef<Notifications.EventSubscription | null>(null);
-  const responseListener = useRef<Notifications.EventSubscription | null>(null);
+  const [notification, setNotification] = useState<NotificationsTypes.Notification | false>(false);
+  const notificationListener = useRef<NotificationsTypes.EventSubscription | null>(null);
+  const responseListener = useRef<NotificationsTypes.EventSubscription | null>(null);
 
   useEffect(() => {
-    registerForPushNotificationsAsync().then((token) => {
-      if (token) {
-        setExpoPushToken(token);
-        // Save token to Supabase
-        saveTokenToServer(token);
-      }
-    });
+    // Push registration is optional and must never prevent the app from
+    // starting. Load the native module only after a user is authenticated.
+    if (!user) return;
+    let mounted = true;
 
-    // Listen for incoming notifications
-    notificationListener.current = Notifications.addNotificationReceivedListener(
-      (notification) => {
-        setNotification(notification);
-        // Update badge count
-        Notifications.setBadgeCountAsync(
-          (notification.request.content.badge as number) || 0
-        );
-      }
-    );
+    const setupNotifications = async () => {
+      try {
+        const Notifications = await import('expo-notifications');
+        if (!mounted) return;
 
-    // Listen for notification taps (touched to trigger Metro rebuild)
-    responseListener.current = Notifications.addNotificationResponseReceivedListener(
-      (response) => {
-        const data = response.notification.request.content.data;
-        // Navigate to the chat if chatId is present
-        if (data?.chatId) {
-          router.push(`/chat/${data.chatId}`);
+        try {
+          Notifications.setNotificationHandler({
+            handleNotification: async () => ({
+              shouldShowAlert: true,
+              shouldPlaySound: true,
+              shouldSetBadge: true,
+              shouldShowBanner: true,
+              shouldShowList: true,
+            }),
+          });
+
+          // Listen for incoming notifications
+          notificationListener.current = Notifications.addNotificationReceivedListener(
+            (receivedNotification) => {
+              if (!mounted) return;
+              setNotification(receivedNotification);
+              void Notifications.setBadgeCountAsync(
+                (receivedNotification.request.content.badge as number) || 0
+              ).catch(() => {});
+            }
+          );
+
+          // Listen for notification taps
+          responseListener.current = Notifications.addNotificationResponseReceivedListener(
+            (response) => {
+              const data = response.notification.request.content.data;
+              if (data?.chatId) {
+                router.push(`/chat/${data.chatId}`);
+              }
+            }
+          );
+        } catch (listenerError) {
+          if (__DEV__) console.warn('[PushNotifications] Native listeners unavailable:', listenerError);
         }
+
+        const token = await registerForPushNotificationsAsync(Notifications);
+        if (mounted && token) {
+          setExpoPushToken(token);
+          await saveTokenToServer(token);
+        }
+      } catch (error) {
+        // Missing/unsupported notification services must not crash release APKs.
+        if (__DEV__) console.warn('[PushNotifications] Setup skipped:', error);
       }
-    );
+    };
+
+    void setupNotifications();
 
     return () => {
+      mounted = false;
       if (notificationListener.current) {
         notificationListener.current.remove();
+        notificationListener.current = null;
       }
       if (responseListener.current) {
         responseListener.current.remove();
+        responseListener.current = null;
       }
     };
-  }, []);
+  }, [user?.id]);
 
   // Save push token to server
   const saveTokenToServer = async (token: string) => {
@@ -130,7 +150,12 @@ export function usePushNotifications() {
 
   // Clear badge count
   const clearBadge = async () => {
-    await Notifications.setBadgeCountAsync(0);
+    try {
+      const Notifications = await import('expo-notifications');
+      await Notifications.setBadgeCountAsync(0);
+    } catch (error) {
+      if (__DEV__) console.warn('[PushNotifications] Could not clear badge:', error);
+    }
   };
 
   // Remove token from server (on logout)
@@ -158,7 +183,9 @@ export function usePushNotifications() {
 }
 
 // Register for push notifications
-async function registerForPushNotificationsAsync(): Promise<string | undefined> {
+async function registerForPushNotificationsAsync(
+  Notifications: typeof import('expo-notifications')
+): Promise<string | undefined> {
   if (Platform.OS === 'web') {
     return;
   }

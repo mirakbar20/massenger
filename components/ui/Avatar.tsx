@@ -3,7 +3,8 @@
 // ============================================================
 
 import React, { useState } from 'react';
-import { View, Image, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import { Colors } from '@/constants/Colors';
 import { Layout } from '@/constants/Layout';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -54,6 +55,10 @@ export function Avatar({
                 borderRadius: dimension / 2,
               },
             ]}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            recyclingKey={uri}
+            transition={0}
             onError={() => setHasError(true)}
            />
       ) : (

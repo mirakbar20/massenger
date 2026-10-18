@@ -1,12 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   Modal,
   Pressable,
-  Image,
-  Dimensions,
+  useWindowDimensions,
   ActivityIndicator,
   Platform,
   TextInput,
@@ -23,10 +22,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useAppTheme } from '@/hooks/useAppTheme';
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+import ViewShot, { captureRef } from 'react-native-view-shot';
+import { platformAlert } from '@/lib/platformAlert';
 
 interface StickerMakerModalProps {
   visible: boolean;
@@ -38,12 +38,15 @@ type Step = 'IDLE' | 'PROCESSING' | 'EDITING';
 
 export function StickerMakerModal({ visible, onClose, onStickerCreated }: StickerMakerModalProps) {
   const { colors } = useAppTheme();
+  const { width } = useWindowDimensions();
   const [step, setStep] = useState<Step>('IDLE');
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   
   // Editor state
   const [overlayText, setOverlayText] = useState('🔥 WOW');
   const [isEditingText, setIsEditingText] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const canvasRef = useRef<any>(null);
 
   // Reanimated values for scanner
   const scannerY = useSharedValue(0);
@@ -60,7 +63,7 @@ export function StickerMakerModal({ visible, onClose, onStickerCreated }: Sticke
   useEffect(() => {
     if (step === 'PROCESSING') {
       scannerY.value = withRepeat(
-        withTiming(SCREEN_WIDTH - 60, { duration: 1500, easing: Easing.linear }),
+        withTiming(Math.min(width - 60, 320), { duration: 1500, easing: Easing.linear }),
         -1,
         true
       );
@@ -70,7 +73,7 @@ export function StickerMakerModal({ visible, onClose, onStickerCreated }: Sticke
       }, 3000);
       return () => clearTimeout(timer);
     }
-  }, [step]);
+  }, [step, width]);
 
   const pickImage = async (useCamera: boolean = false) => {
     const options: ImagePicker.ImagePickerOptions = {
@@ -84,14 +87,14 @@ export function StickerMakerModal({ visible, onClose, onStickerCreated }: Sticke
     if (useCamera) {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       if (status !== 'granted') {
-        alert('Нужен доступ к камере для селфи!');
+        platformAlert('Нужен доступ к камере для селфи!');
         return;
       }
       result = await ImagePicker.launchCameraAsync(options);
     } else {
       const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (status !== 'granted') {
-        alert('Нужен доступ к галерее!');
+        platformAlert('Нужен доступ к галерее!');
         return;
       }
       result = await ImagePicker.launchImageLibraryAsync(options);
@@ -103,17 +106,31 @@ export function StickerMakerModal({ visible, onClose, onStickerCreated }: Sticke
     }
   };
 
-  const handleFinish = () => {
-    if (selectedImage) {
-      // In a real app, we'd capture the combined view or upload the cut-out image + metadata
-      // For now, we mock returning the "sticker"
+  const handleFinish = async () => {
+    if (!selectedImage || !canvasRef.current || isSaving) return;
+    setIsSaving(true);
+    try {
+      // Capture the composed canvas so image, text, scale and position are
+      // included in the exported sticker.
+      const stickerUri = await captureRef(canvasRef, {
+        format: 'png',
+        quality: 0.92,
+        result: 'tmpfile',
+      });
+      onStickerCreated(stickerUri);
+    } catch (error) {
+      if (__DEV__) console.error('Failed to capture sticker:', error);
+      // Safe fallback for runtimes without native snapshot support.
       onStickerCreated(selectedImage);
+    } finally {
+      setIsSaving(false);
     }
   };
 
   const handleClose = () => {
     setStep('IDLE');
     setSelectedImage(null);
+    setIsSaving(false);
     onClose();
   };
 
@@ -161,8 +178,8 @@ export function StickerMakerModal({ visible, onClose, onStickerCreated }: Sticke
           </Pressable>
           <Text style={[styles.title, { color: colors.text }]}>Sticker Maker</Text>
           {step === 'EDITING' ? (
-            <Pressable onPress={handleFinish} style={[styles.saveBtn, { backgroundColor: colors.primary }]}>
-              <Text style={styles.saveBtnText}>Готово</Text>
+            <Pressable onPress={handleFinish} disabled={isSaving} style={[styles.saveBtn, { backgroundColor: colors.primary, opacity: isSaving ? 0.7 : 1 }]}>
+              <Text style={styles.saveBtnText}>{isSaving ? 'Сохраняем…' : 'Готово'}</Text>
             </Pressable>
           ) : <View style={{ width: 60 }} />}
         </View>
@@ -173,7 +190,7 @@ export function StickerMakerModal({ visible, onClose, onStickerCreated }: Sticke
             <View style={styles.placeholderBox}>
               <Ionicons name="images-outline" size={64} color={colors.textTertiary} />
               <Text style={[styles.placeholderText, { color: colors.textSecondary }]}>
-                Сделайте селфи или выберите фото, чтобы вырезать стикер с помощью ИИ
+                Сделайте селфи или выберите фото, чтобы собрать стикер с надписью
               </Text>
             </View>
             
@@ -193,8 +210,8 @@ export function StickerMakerModal({ visible, onClose, onStickerCreated }: Sticke
 
         {step === 'PROCESSING' && selectedImage && (
           <View style={styles.processingContainer}>
-            <View style={styles.imageWrapper}>
-              <Image source={{ uri: selectedImage }} style={styles.previewImage} />
+            <View style={[styles.imageWrapper, { width: Math.min(width - 60, 320), height: Math.min(width - 60, 320) }]}>
+              <Image source={{ uri: selectedImage }} style={styles.previewImage} contentFit="cover" cachePolicy="memory-disk" />
               <View style={styles.scannerOverlay}>
                 <Animated.View style={[styles.scannerLine, { backgroundColor: colors.primary }, scannerStyle]} />
               </View>
@@ -202,7 +219,7 @@ export function StickerMakerModal({ visible, onClose, onStickerCreated }: Sticke
             <View style={styles.processingTextContainer}>
               <ActivityIndicator size="small" color={colors.primary} />
               <Text style={[styles.processingText, { color: colors.text }]}>
-                ИИ удаляет фон...
+                Подготавливаем фото для стикера...
               </Text>
             </View>
           </View>
@@ -210,10 +227,12 @@ export function StickerMakerModal({ visible, onClose, onStickerCreated }: Sticke
 
         {step === 'EDITING' && selectedImage && (
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.editingContainer}>
-            <View style={styles.canvasArea}>
-              <Image 
-                source={{ uri: selectedImage }} 
-                style={[styles.previewImage, { opacity: 0.9 }]} // Slight opacity to mock cut-out feel 
+            <ViewShot ref={canvasRef} style={[styles.canvasArea, { width: width, height: width }]}>
+              <Image
+                source={{ uri: selectedImage }}
+                style={[styles.previewImage, { opacity: 0.9 }]}
+                contentFit="cover"
+                cachePolicy="memory-disk"
               />
               <GestureDetector gesture={composedGestures}>
                 <Animated.View style={[styles.textOverlayContainer, overlayStyle]}>
@@ -232,7 +251,7 @@ export function StickerMakerModal({ visible, onClose, onStickerCreated }: Sticke
                   )}
                 </Animated.View>
               </GestureDetector>
-            </View>
+            </ViewShot>
 
             <View style={styles.toolsArea}>
               <Text style={[styles.hintText, { color: colors.textSecondary }]}>
@@ -319,16 +338,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   imageWrapper: {
-    width: SCREEN_WIDTH - 60,
-    height: SCREEN_WIDTH - 60,
-    borderRadius: 24,
+    borderRadius: 16,
     overflow: 'hidden',
     backgroundColor: '#000',
   },
   previewImage: {
     width: '100%',
     height: '100%',
-    resizeMode: 'cover',
   },
   scannerOverlay: {
     ...StyleSheet.absoluteFill,
@@ -357,9 +373,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   canvasArea: {
-    width: SCREEN_WIDTH,
-    height: SCREEN_WIDTH,
-    backgroundColor: '#E5E5EA', // Chequered background ideally, but solid for now
+    backgroundColor: '#E5E5EA',
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden',

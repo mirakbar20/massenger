@@ -2,8 +2,14 @@
 // Active Call Screen — Video/Voice call with LiveKit
 // ============================================================
 
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, Platform, Dimensions } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Platform,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -13,11 +19,10 @@ import { CallControls } from '@/components/ui/CallControls';
 import { useLiveKitRoom } from '@/hooks/useLiveKitRoom';
 import { useCallStore } from '@/store/useCallStore';
 
-const { width } = Dimensions.get('window');
-
 export default function ActiveCallScreen() {
   const { colors } = useAppTheme();
-  const { id, callerName = 'Неизвестный', isVideo = 'false', callId, roomName } = useLocalSearchParams();
+  const insets = useSafeAreaInsets();
+  const { id, callerName = 'Неизвестный', isVideo = 'false', callId, roomName, screenShare = 'false' } = useLocalSearchParams();
 
   // LiveKit room hook
   const {
@@ -42,17 +47,23 @@ export default function ActiveCallScreen() {
 
   const [callDuration, setCallDuration] = useState(0);
 
-  // Monitor activeCall status to automatically end screen when cancelled/rejected/hung up
+  // Monitor activeCall status to automatically end screen when cancelled/rejected/hung up.
+  // The guard keeps the first render from bouncing straight back out of the call
+  // screen while the store/room is still starting up (deep links, slow devices).
+  const callSeenRef = useRef(false);
   useEffect(() => {
-    if (!isConnecting && !activeCall) {
-      disconnect();
-      if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.replace('/(tabs)/chats');
-      }
+    if (activeCall || isConnecting || isConnected) {
+      callSeenRef.current = true;
     }
-  }, [activeCall, isConnecting]);
+    if (!callSeenRef.current || isConnecting || activeCall) return;
+
+    disconnect();
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(tabs)/chats');
+    }
+  }, [activeCall, isConnecting, isConnected]);
 
   // Connect to LiveKit room on mount
   useEffect(() => {
@@ -77,15 +88,29 @@ export default function ActiveCallScreen() {
     return () => clearInterval(timer);
   }, [isConnected]);
 
+  useEffect(() => {
+    if (isConnected && screenShare === 'true' && !isScreenSharing) {
+      toggleScreenShare();
+    }
+  }, [isConnected, screenShare, isScreenSharing, toggleScreenShare]);
+
   const formatDuration = (seconds: number) => {
     const m = Math.floor(seconds / 60);
     const s = seconds % 60;
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
+  // Не даём завершить звонок дважды по двойному тапу
+  const endingRef = useRef(false);
   const handleEndCall = async () => {
-    if (callId) {
-      await endCallStore(callId as string);
+    if (endingRef.current) return;
+    endingRef.current = true;
+    try {
+      if (callId) {
+        await endCallStore(callId as string);
+      }
+    } catch (err) {
+      console.warn('[Call] endCall failed:', err);
     }
     disconnect();
     if (router.canGoBack()) {
@@ -139,7 +164,7 @@ export default function ActiveCallScreen() {
       </View>
 
       {/* Call Info Overlay */}
-      <View style={styles.callInfoOverlay}>
+      <View style={[styles.callInfoOverlay, { top: insets.top + 16 }]}>
         <Text style={styles.callerName}>{callerName}</Text>
         <Text style={styles.callDuration}>{formatDuration(callDuration)}</Text>
         {isConnected && (

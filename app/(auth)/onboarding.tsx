@@ -1,14 +1,9 @@
-// ============================================================
-// Onboarding — Premium welcome screen with animated slides
-// ============================================================
-
 import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
-  Dimensions,
+  useWindowDimensions,
   FlatList,
   Animated,
   Platform,
@@ -16,6 +11,7 @@ import {
   type NativeScrollEvent,
   type ListRenderItemInfo,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -23,8 +19,6 @@ import { Layout } from '@/constants/Layout';
 import { Colors } from '@/constants/Colors';
 import { AppButton } from '@/components/ui';
 import { useAuthStore } from '@/store/useAuthStore';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 interface OnboardingSlide {
   id: string;
@@ -62,6 +56,7 @@ const slides: OnboardingSlide[] = [
 ];
 
 export default function OnboardingScreen() {
+  const { width: screenWidth } = useWindowDimensions();
   const { colors, isDark } = useAppTheme();
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef<FlatList<OnboardingSlide>>(null);
@@ -73,7 +68,7 @@ export default function OnboardingScreen() {
   );
 
   const handleMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const index = Math.round(e.nativeEvent.contentOffset.x / SCREEN_WIDTH);
+    const index = Math.round(e.nativeEvent.contentOffset.x / screenWidth);
     setActiveIndex(index);
   };
 
@@ -94,7 +89,7 @@ export default function OnboardingScreen() {
   };
 
   const renderSlide = ({ item }: ListRenderItemInfo<OnboardingSlide>) => (
-    <View style={[styles.slide, { width: SCREEN_WIDTH }]}>
+    <View style={[styles.slide, { width: screenWidth }]}>
       {/* Icon circle */}
       <View
         style={[
@@ -155,9 +150,9 @@ export default function OnboardingScreen() {
         <View style={styles.dots}>
           {slides.map((_, index) => {
             const inputRange = [
-              (index - 1) * SCREEN_WIDTH,
-              index * SCREEN_WIDTH,
-              (index + 1) * SCREEN_WIDTH,
+              (index - 1) * screenWidth,
+              index * screenWidth,
+              (index + 1) * screenWidth,
             ];
 
             const dotWidth = scrollX.interpolate({
@@ -253,17 +248,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
     marginBottom: Layout.spacing.lg,
-    ...Platform.select({
-      web: { maxWidth: 400 },
-    }),
+    maxWidth: 400,
   },
   subtitle: {
     fontSize: Layout.fontSize.md,
     textAlign: 'center',
     lineHeight: 24,
-    ...Platform.select({
-      web: { maxWidth: 440 },
-    }),
+    maxWidth: 440,
   },
   bottomSection: {
     paddingHorizontal: Layout.spacing['2xl'],
@@ -282,12 +273,8 @@ const styles = StyleSheet.create({
   },
   buttonContainer: {
     gap: Layout.spacing.md,
-    ...Platform.select({
-      web: {
-        maxWidth: 400,
-        alignSelf: 'center' as const,
-        width: '100%',
-      },
-    }),
+    maxWidth: 400,
+    alignSelf: 'center' as const,
+    width: '100%',
   },
 });

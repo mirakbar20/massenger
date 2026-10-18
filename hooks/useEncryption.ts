@@ -45,7 +45,7 @@ export function useEncryption() {
     error: null,
   });
 
-  // Check if user has keys on mount
+  // Check if user has keys on mount, generate if missing
   useEffect(() => {
     async function checkKeys() {
       if (!user) {
@@ -54,7 +54,16 @@ export function useEncryption() {
       }
 
       try {
-        const keysExist = await hasKeys(user.id);
+        let keysExist = await hasKeys(user.id);
+        
+        // Auto-generate keys on first login
+        if (!keysExist) {
+          const keyPair = await generateKeyPair();
+          await initializeUserKeys(user.id, keyPair);
+          keysExist = true;
+          if (__DEV__) console.log('[Encryption] Keys auto-generated for user');
+        }
+        
         setState((prev) => ({ ...prev, hasKeys: keysExist, isLoading: false }));
       } catch (error) {
         setState((prev) => ({

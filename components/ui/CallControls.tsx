@@ -5,6 +5,7 @@
 import React from 'react';
 import { View, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 
@@ -30,9 +31,10 @@ export function CallControls({
   onEndCall,
 }: CallControlsProps) {
   const { colors } = useAppTheme();
+  const insets = useSafeAreaInsets();
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingBottom: Platform.OS === 'ios' ? 50 : Math.max(30, insets.bottom + 8) }]}>
       <View style={styles.controlsRow}>
         {/* Mute Button */}
         <TouchableOpacity
@@ -107,21 +109,24 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    paddingBottom: Platform.OS === 'ios' ? 50 : 30,
     paddingTop: 30,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     backgroundColor: 'rgba(0,0,0,0.5)',
   },
   controlsRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 20,
+    // На узких экранах (320–360) пять кнопок не влезают в один ряд —
+    // переносим, а не обрезаем.
+    flexWrap: 'wrap',
+    rowGap: 12,
+    gap: 14,
   },
   controlButton: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     justifyContent: 'center',
     alignItems: 'center',
   },

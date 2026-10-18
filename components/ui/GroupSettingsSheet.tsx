@@ -3,7 +3,7 @@
 // ============================================================
 
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Switch, TextInput, ScrollView, Share, Alert } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Switch, TextInput, ScrollView, Share } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheetModal, BottomSheetView, BottomSheetBackdrop } from '@gorhom/bottom-sheet';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -11,6 +11,7 @@ import { Layout } from '@/constants/Layout';
 import { Avatar } from './Avatar';
 import type { User, UserRole } from '@/types';
 import * as Clipboard from 'expo-clipboard';
+import { platformAlert } from '@/lib/platformAlert';
 
 interface GroupSettingsSheetProps {
   visible: boolean;
@@ -31,6 +32,8 @@ interface GroupSettingsSheetProps {
   onDemoteMember: (userId: string) => void;
   onLeaveGroup: () => void;
   onInviteMember: () => void;
+  inviteLink?: string;
+  initialOnlyAdminsCanSend?: boolean;
 }
 
 export function GroupSettingsSheet({
@@ -48,6 +51,8 @@ export function GroupSettingsSheet({
   onDemoteMember,
   onLeaveGroup,
   onInviteMember,
+  inviteLink,
+  initialOnlyAdminsCanSend = false,
 }: GroupSettingsSheetProps) {
   const { colors } = useAppTheme();
   const bottomSheetModalRef = React.useRef<BottomSheetModal>(null);
@@ -55,21 +60,27 @@ export function GroupSettingsSheet({
   const [editName, setEditName] = useState(groupName);
   const [editDescription, setEditDescription] = useState(description || '');
   const [onlyAdminsCanSend, setOnlyAdminsCanSend] = useState(false);
+  const resolvedInviteLink = inviteLink || `messengerapp://join/group`;
 
   React.useEffect(() => {
     if (visible) {
+      setEditName(groupName);
+      setEditDescription(description || '');
+      setOnlyAdminsCanSend(initialOnlyAdminsCanSend);
       bottomSheetModalRef.current?.present();
     } else {
       bottomSheetModalRef.current?.dismiss();
     }
-  }, [visible]);
+  }, [visible, groupName, description, initialOnlyAdminsCanSend]);
 
   const handleSave = () => {
-    onUpdateSettings({
-      name: editName !== groupName ? editName : undefined,
-      description: editDescription !== description ? editDescription : undefined,
-      onlyAdminsCanSend,
-    });
+    if (isCurrentUserAdmin) {
+      onUpdateSettings({
+        name: editName !== groupName ? editName : undefined,
+        description: editDescription !== description ? editDescription : undefined,
+        onlyAdminsCanSend,
+      });
+    }
     onClose();
   };
 
@@ -159,16 +170,15 @@ export function GroupSettingsSheet({
             <View style={[styles.settingRow, { borderBottomColor: colors.border, paddingVertical: 12 }]}>
               <View style={{ flex: 1, marginRight: 12 }}>
                 <Text style={[styles.settingLabel, { color: colors.text, fontSize: 14 }]} numberOfLines={1}>
-                  {`https://nexus-app.link/join/${groupName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'group'}`}
+                  {resolvedInviteLink}
                 </Text>
               </View>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <Pressable
                   style={{ padding: 6, backgroundColor: colors.surfaceSecondary, borderRadius: 8 }}
                   onPress={async () => {
-                    const link = `https://nexus-app.link/join/${groupName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'group'}`;
-                    await Clipboard.setStringAsync(link);
-                    Alert.alert('Скопировано', 'Ссылка приглашения скопирована в буфер обмена');
+                    await Clipboard.setStringAsync(resolvedInviteLink);
+                    platformAlert('Скопировано', 'Ссылка приглашения скопирована в буфер обмена');
                   }}
                 >
                   <Ionicons name="copy-outline" size={18} color={colors.primary} />
@@ -176,8 +186,7 @@ export function GroupSettingsSheet({
                 <Pressable
                   style={{ padding: 6, backgroundColor: colors.surfaceSecondary, borderRadius: 8 }}
                   onPress={async () => {
-                    const link = `https://nexus-app.link/join/${groupName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'group'}`;
-                    await Share.share({ message: `Присоединяйтесь к нашей группе в Super-App: ${link}` });
+                    await Share.share({ message: `Присоединяйтесь к нашей группе в Messenger: ${resolvedInviteLink}` });
                   }}
                 >
                   <Ionicons name="share-social-outline" size={18} color={colors.primary} />
@@ -380,7 +389,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: Layout.spacing.md,
     borderRadius: 12,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     gap: Layout.spacing.sm,
   },
   leaveButtonText: {

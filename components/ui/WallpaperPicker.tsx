@@ -10,10 +10,10 @@ import {
   Modal,
   Pressable,
   ScrollView,
-  Image,
   ActivityIndicator,
   Dimensions,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { supabase } from '@/lib/supabase';
@@ -43,10 +43,10 @@ const CATEGORIES = [
   { key: 'dark', label: 'Тёмные' },
 ];
 
-const SCREEN_WIDTH = Dimensions.get('window').width;
+import { useWindowDimensions } from 'react-native';
+
 const GRID_COLUMNS = 2;
 const GRID_SPACING = 8;
-const GRID_ITEM_WIDTH = (SCREEN_WIDTH - 32 - GRID_SPACING * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
 
 export function WallpaperPicker({
   visible,
@@ -55,6 +55,8 @@ export function WallpaperPicker({
   currentWallpaper,
 }: WallpaperPickerProps) {
   const { colors } = useAppTheme();
+  const { width } = useWindowDimensions();
+  const gridItemWidth = Math.floor((width - 32 - GRID_SPACING * (GRID_COLUMNS - 1)) / GRID_COLUMNS);
   const [wallpapers, setWallpapers] = useState<Wallpaper[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState('all');
@@ -167,6 +169,8 @@ export function WallpaperPicker({
                 styles.wallpaperItem,
                 styles.noWallpaperItem,
                 {
+                  width: gridItemWidth,
+                  height: gridItemWidth * 1.2,
                   backgroundColor: colors.surfaceSecondary,
                   borderColor: selectedUrl === null ? colors.primary : 'transparent',
                   borderWidth: selectedUrl === null ? 3 : 0,
@@ -185,6 +189,8 @@ export function WallpaperPicker({
                 style={[
                   styles.wallpaperItem,
                   {
+                    width: gridItemWidth,
+                    height: gridItemWidth * 1.2,
                     borderColor: selectedUrl === wallpaper.url ? colors.primary : 'transparent',
                     borderWidth: selectedUrl === wallpaper.url ? 3 : 0,
                   },
@@ -194,7 +200,10 @@ export function WallpaperPicker({
                 <Image
                   source={{ uri: wallpaper.url }}
                   style={styles.wallpaperImage}
-                  resizeMode="cover"
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  recyclingKey={wallpaper.id}
+                  transition={0}
                 />
                 {wallpaper.is_premium && (
                   <View style={styles.premiumBadge}>
@@ -276,8 +285,6 @@ const styles = StyleSheet.create({
     gap: GRID_SPACING,
   },
   wallpaperItem: {
-    width: GRID_ITEM_WIDTH,
-    height: GRID_ITEM_WIDTH * 1.2,
     borderRadius: 12,
     overflow: 'hidden',
   },

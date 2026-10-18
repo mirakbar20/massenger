@@ -103,7 +103,7 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   section: {
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 8,
     overflow: 'hidden',
   },

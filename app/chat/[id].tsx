@@ -2,28 +2,30 @@
 // Chat Room Screen — Dynamic route for individual chats
 // ============================================================
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
   Platform,
   Pressable,
   KeyboardAvoidingView,
   useWindowDimensions,
   FlatList,
-  Image,
   TextInput,
   Modal,
   ScrollView,
+  ActivityIndicator,
 } from 'react-native';
+import { Image } from 'expo-image';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
+import * as Linking from 'expo-linking';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
-import { Avatar, MessageBubble, ChatInput, SmartReplies, WidgetsPanel, ChatListColumn, StickerMakerModal, GifPickerModal } from '@/components/ui';
+import { Avatar, MessageBubble, ChatInput, SmartReplies, WidgetsPanel, ChatListColumn, StickerMakerModal, GifPickerModal, ReactionPicker, GroupSettingsSheet, GlassSurface, VideoNoteRecorder } from '@/components/ui';
 import { ChronoMessageBubble } from '@/components/ui/ChronoMessageBubble';
 import type { Message } from '@/types';
 import { BottomSheetModal, BottomSheetView, BottomSheetBackdrop } from '@gorhom/bottom-sheet';
@@ -37,6 +39,7 @@ import * as Haptics from 'expo-haptics';
 import { useScreenshotProtection } from '@/hooks/useScreenshotProtection';
 import { platformAlert } from '@/lib/platformAlert';
 import { supabase } from '@/lib/supabase';
+import { translateText } from '@/utils/translation';
 import { WallpaperPicker } from '@/components/ui/WallpaperPicker';
 import { UserProfileSheet } from '@/components/ui/UserProfileSheet';
 
@@ -51,10 +54,21 @@ export default function ChatRoomScreen() {
   const chats = useChatStore((state) => state.chats);
   const messagesByChat = useChatStore((state) => state.messagesByChat);
   const setStoreMessages = useChatStore((state) => state.setMessages);
+  const setChats = useChatStore((state) => state.setChats);
   const addMessage = useChatStore((state) => state.addMessage);
   const deleteMessage = useChatStore((state) => state.deleteMessage);
   const sendMessage = useChatStore((state) => state.sendMessage);
+  const sendMediaMessage = useChatStore((state) => state.sendMediaMessage);
+  const retryMediaMessage = useChatStore((state) => state.retryMediaMessage);
+  const fetchChats = useChatStore((state) => state.fetchChats);
   const fetchMessages = useChatStore((state) => state.fetchMessages);
+  const isChatsLoading = useChatStore((state) => state.isChatsLoading);
+  const isMessagesLoading = useChatStore((state) =>
+    Boolean(id && state.messagesLoadingByChat[id as string])
+  );
+  const messagesError = useChatStore(
+    (state) => (id ? state.messagesErrorByChat[id as string] : null) ?? null
+  );
   const sendEncryptedMessage = useChatStore((state) => state.sendEncryptedMessage);
 
   // Encryption hook
@@ -68,14 +82,31 @@ export default function ChatRoomScreen() {
   const isOnline = chat?.isGroup ? false : otherUser?.isOnline;
 
   const flatListRef = useRef<FlatList<Message>>(null);
+  // Keeps the list pinned to the newest message only while the user is at the
+  // bottom, so reading history is never interrupted by an incoming message.
+  const listAtBottomRef = useRef(true);
+
+  const handleListScroll = (event: any) => {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const distanceFromBottom = contentSize.height - layoutMeasurement.height - contentOffset.y;
+    listAtBottomRef.current = distanceFromBottom <= 80;
+  };
+
+  const handleListContentChange = () => {
+    if (listAtBottomRef.current) {
+      flatListRef.current?.scrollToEnd({ animated: false });
+    }
+  };
   
   const [sentiment, setSentiment] = useState<ChatSentiment>('neutral');
   const [isMaskingEnabled, setIsMaskingEnabled] = useState(chat?.isSecret || false);
   const [isStickerMakerVisible, setIsStickerMakerVisible] = useState(false);
   const [isGifPickerVisible, setIsGifPickerVisible] = useState(false);
+  const [isVideoNoteVisible, setIsVideoNoteVisible] = useState(false);
   const [isWallpaperPickerVisible, setIsWallpaperPickerVisible] = useState(false);
   const [chatWallpaper, setChatWallpaper] = useState<string | null>(chat?.wallpaper || null);
   const [isProfileVisible, setIsProfileVisible] = useState(false);
+  const [isGroupSettingsVisible, setIsGroupSettingsVisible] = useState(false);
   const [contactName, setContactName] = useState<string | null>(null);
 
   // New features state
@@ -87,11 +118,18 @@ export default function ChatRoomScreen() {
   const [searchText, setSearchText] = useState('');
   const [forwardModalVisible, setForwardModalVisible] = useState(false);
   const [messageToForward, setMessageToForward] = useState<Message | null>(null);
+  const [reactionPickerFor, setReactionPickerFor] = useState<Message | null>(null);
+  const addReaction = useChatStore((state) => state.addReaction);
+  const removeReaction = useChatStore((state) => state.removeReaction);
   const contextMenuModalRef = useRef<BottomSheetModal>(null);
   const updateMessage = useChatStore((state) => state.updateMessage);
   const startCall = useCallStore((state) => state.startCall);
 
   const messages = messagesByChat[id as string] || [];
+  const currentParticipant = chat?.participants.find((participant) => participant.id === user?.id);
+  // If the persisted cache predates role hydration, let the server decide;
+  // a known non-admin is blocked immediately for a clearer UX.
+  const canSendToChat = !chat?.isGroup || !chat.onlyAdminsCanSend || !currentParticipant || currentParticipant.role === 'admin';
   const filteredMessages = searchText.trim()
     ? messages.filter(m => m.text?.toLowerCase().includes(searchText.toLowerCase()))
     : messages;
@@ -168,8 +206,30 @@ export default function ChatRoomScreen() {
     <BottomSheetBackdrop {...props} appearsOnIndex={0} disappearsOnIndex={-1} />
   );
 
-  // Smart replies - empty by default, can be populated by AI
-  const smartReplies: string[] = [];
+  // Подсказки ответов: локальные правила по последнему входящему тексту.
+  // Работают офлайн, без внешнего AI; раньше здесь всегда был пустой массив,
+  // и панель никогда не показывалась.
+  const smartReplies = useMemo(() => {
+    const lastIncoming = [...messages]
+      .reverse()
+      .find((m) => m.senderId !== user?.id && m.type === 'text' && m.text.trim().length > 0);
+    if (!lastIncoming) return [];
+
+    const text = lastIncoming.text.trim();
+    const lower = text.toLowerCase();
+    const has = (words: string[]) => words.some((w) => lower.includes(w));
+
+    if (text.endsWith('?')) return ['Да', 'Нет', 'Может быть'];
+    if (has(['привет', 'здравствуй', 'добрый день', 'добрый вечер', 'доброе утро', 'hello'])) {
+      return ['Привет!', 'Привет 👋', 'Как дела?'];
+    }
+    if (has(['спасибо', 'благодар', 'thanks'])) return ['Пожалуйста!', 'Рад помочь', 'Обращайся'];
+    if (has(['когда', 'во сколько', 'встрет', 'позвон', 'напиш', 'отправ'])) {
+      return ['Сейчас', 'Через час', 'Давай завтра'];
+    }
+    if (has(['го ', 'пойдём', 'пойдем', 'собираемся', 'куда'])) return ['Да, го', 'Давай', 'Договорились'];
+    return ['Ок', 'Понял', 'Спасибо 👍'];
+  }, [messages, user?.id]);
 
   // Initialize messages — always refresh to get latest from server
   useEffect(() => {
@@ -180,121 +240,305 @@ export default function ChatRoomScreen() {
 
   const handleSend = (text: string) => {
     if (!user) return;
+    if (!canSendToChat) {
+      platformAlert('Сообщения ограничены', 'В этой группе писать могут только администраторы.');
+      return;
+    }
 
     // Use encrypted sending if chat is encrypted
     if (chat?.isEncrypted && hasEncryptionKeys) {
-      sendEncryptedMessage(id as string, text);
+      sendEncryptedMessage(id as string, text, replyingToMessage?.id);
     } else {
       sendMessage(id as string, text, replyingToMessage?.id);
     }
 
     // Scroll to bottom
     setTimeout(() => {
-      flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+      flatListRef.current?.scrollToEnd({ animated: true });
     }, 100);
     
     setReplyingToMessage(null);
   };
 
-  const handleSendImage = async (uri: string) => {
-    if (!user) return;
-    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const newMessage: Message = {
-      id: tempId,
-      chatId: id as string,
-      senderId: user.id,
-      type: 'image',
-      text: uri,
-      createdAt: new Date().toISOString(),
-      status: 'sent',
-    };
+  const callChatAssistant = async (prompt: string) => {
+    const { data, error } = await supabase.functions.invoke('ai-chat', {
+      body: { prompt },
+    });
+    if (error) throw error;
+    return data?.text || null;
+  };
 
-    addMessage(id as string, newMessage);
-    setIsStickerMakerVisible(false);
+  const handleChatSummary = async () => {
+    const textMessages = messages.filter((message) => message.type === 'text' && message.text?.trim()).slice(-40);
+    if (textMessages.length === 0) {
+      platformAlert('Сводка чата', 'В чате пока нет текстовых сообщений.');
+      bottomSheetModalRef.current?.dismiss();
+      return;
+    }
 
-    // Persist to Supabase
     try {
-      const { data, error } = await supabase
-        .from('messages')
-        .insert({
-          chat_id: id as string,
-          sender_id: user.id,
-          content: uri,
-          type: 'image',
-        })
-        .select()
-        .single();
+      const transcript = textMessages.map((message) => `${message.senderId === user?.id ? 'Я' : 'Собеседник'}: ${message.text}`).join('\n');
+      const aiSummary = await callChatAssistant(
+        `Ты помощник мессенджера. Кратко на русском суммируй переписку ниже: главные темы, решения и следующие шаги. Не выдумывай факты.\n\n${transcript}`
+      );
+      const localSummary = `Сообщений: ${textMessages.length}. Последнее: ${textMessages[textMessages.length - 1].text}`;
+      platformAlert('Сводка чата', aiSummary || localSummary);
+    } catch (error: any) {
+      if (__DEV__) console.warn('Chat summary failed:', error);
+      platformAlert('Сводка чата', `Не удалось подключить AI.\n\nЛокальная сводка:\nСообщений: ${textMessages.length}\nПоследнее: ${textMessages[textMessages.length - 1].text}`);
+    } finally {
+      bottomSheetModalRef.current?.dismiss();
+    }
+  };
 
-      if (!error && data) {
-        setStoreMessages(id as string,
-          (messages || []).map(m => m.id === tempId ? { ...m, id: data.id } : m)
-        );
-      }
-    } catch (err) {
-      if (__DEV__) console.error('Failed to send image:', err);
+  const handleTranslateLatest = async () => {
+    const latestIncoming = [...messages].reverse().find((message) => message.senderId !== user?.id && message.type === 'text' && message.text?.trim());
+    if (!latestIncoming) {
+      platformAlert('Перевод', 'Нет входящего текстового сообщения для перевода.');
+      bottomSheetModalRef.current?.dismiss();
+      return;
+    }
+    try {
+      const translated = await translateText(latestIncoming.text, 'en');
+      updateMessage(id as string, latestIncoming.id, { translatedText: translated });
+      platformAlert('Перевод готов', translated);
+    } catch (error: any) {
+      platformAlert('Перевод недоступен', error?.message || 'Проверьте Edge Function ai-chat и server-side AI key.');
+    } finally {
+      bottomSheetModalRef.current?.dismiss();
+    }
+  };
+
+  const handleImproveLatest = async () => {
+    const latestOwn = [...messages].reverse().find((message) => message.senderId === user?.id && message.type === 'text' && message.text?.trim());
+    if (!latestOwn) {
+      platformAlert('Улучшение текста', 'Нет отправленного текстового сообщения для улучшения.');
+      bottomSheetModalRef.current?.dismiss();
+      return;
+    }
+    try {
+      const improved = await callChatAssistant(
+        `Улучши стиль, ясность и пунктуацию текста ниже, сохранив смысл. Верни только готовый вариант на русском языке:\n\n${latestOwn.text}`
+      );
+      if (!improved) throw new Error('AI не вернул результат.');
+      await Clipboard.setStringAsync(improved);
+      platformAlert('Текст улучшен', 'Готовый вариант скопирован в буфер обмена.');
+    } catch (error: any) {
+      platformAlert('Улучшение недоступно', error?.message || 'Проверьте Edge Function ai-chat и server-side AI key.');
+    } finally {
+      bottomSheetModalRef.current?.dismiss();
+    }
+  };
+
+  const handleSendImage = async (uri: string, messageType: 'image' | 'sticker' = 'image') => {
+    if (!user) return;
+    if (!canSendToChat) {
+      platformAlert('Сообщения ограничены', 'В этой группе отправлять вложения могут только администраторы.');
+      return;
+    }
+    const replyTo = replyingToMessage?.id;
+    setIsStickerMakerVisible(false);
+    setReplyingToMessage(null);
+
+    const result = await sendMediaMessage({
+      chatId: id as string,
+      uri,
+      fileName: `${messageType}_${Date.now()}.png`,
+      mimeType: 'image/png',
+      type: messageType,
+      metadata: replyTo ? { replyTo } : {},
+    });
+    if (result.status === 'failed') {
+      platformAlert('Ошибка отправки', result.error || 'Не удалось отправить изображение.');
+    } else if (result.status === 'queued') {
+      platformAlert('Ожидает сети', 'Изображение добавлено в очередь и отправится автоматически после восстановления соединения.');
     }
 
     setTimeout(() => {
-      flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+      flatListRef.current?.scrollToEnd({ animated: true });
     }, 100);
+  };
+
+  const handleSendSticker = (uri: string) => handleSendImage(uri, 'sticker');
+
+  const handleSendFile = async (uri: string, name: string, mimeType?: string, size?: number) => {
+    if (!user) return;
+    if (!canSendToChat) {
+      platformAlert('Сообщения ограничены', 'В этой группе отправлять файлы могут только администраторы.');
+      return;
+    }
+
+    const replyTo = replyingToMessage?.id;
+    const metadata = { name, mimeType: mimeType || 'application/octet-stream', size: size || 0, ...(replyTo ? { replyTo } : {}) };
+    setReplyingToMessage(null);
+
+    const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100) || `file_${Date.now()}`;
+    const result = await sendMediaMessage({
+      chatId: id as string,
+      uri,
+      fileName: `${Date.now()}_${safeName}`,
+      mimeType: metadata.mimeType,
+      type: 'file',
+      metadata,
+    });
+    if (result.status === 'failed') {
+      platformAlert('Ошибка отправки файла', result.error || 'Проверьте соединение и разрешения к хранилищу.');
+    } else if (result.status === 'queued') {
+      platformAlert('Ожидает сети', 'Файл добавлен в очередь и отправится автоматически после восстановления соединения.');
+    }
+  };
+
+  const handleSendAudio = async (uri: string, duration: number) => {
+    if (!user) return;
+    if (!canSendToChat) {
+      platformAlert('Сообщения ограничены', 'В этой группе отправлять голосовые могут только администраторы.');
+      return;
+    }
+    const replyTo = replyingToMessage?.id;
+    setReplyingToMessage(null);
+
+    // Browser MediaRecorder returns a blob URL without an extension, so use
+    // the platform to preserve the actual WebM container and MIME type.
+    const isWebRecording = Platform.OS === 'web' || uri.toLowerCase().includes('.webm');
+    const result = await sendMediaMessage({
+      chatId: id as string,
+      uri,
+      fileName: `voice_${Date.now()}${isWebRecording ? '.webm' : '.m4a'}`,
+      mimeType: isWebRecording ? 'audio/webm' : 'audio/mp4',
+      type: 'voice',
+      metadata: { duration, ...(replyTo ? { replyTo } : {}) },
+    });
+    if (result.status === 'failed') {
+      platformAlert('Ошибка отправки', result.error || 'Не удалось отправить голосовое сообщение. Проверьте соединение и попробуйте ещё раз.');
+    } else if (result.status === 'queued') {
+      platformAlert('Ожидает сети', 'Голосовое добавлено в очередь и отправится автоматически после восстановления соединения.');
+    }
+
+    setTimeout(() => {
+      flatListRef.current?.scrollToEnd({ animated: true });
+    }, 100);
+  };
+
+  const handleSendVideoNote = async (uri: string, duration: number) => {
+    if (!user) return;
+    if (!canSendToChat) {
+      platformAlert('Сообщения ограничены', 'В этой группе отправлять видеосообщения могут только администраторы.');
+      return;
+    }
+
+    const replyTo = replyingToMessage?.id;
+    setReplyingToMessage(null);
+    const result = await sendMediaMessage({
+      chatId: id as string,
+      uri,
+      fileName: `video_note_${Date.now()}.mp4`,
+      mimeType: 'video/mp4',
+      type: 'video',
+      metadata: { duration, isVideoNote: true, ...(replyTo ? { replyTo } : {}) },
+    });
+    if (result.status === 'failed') {
+      platformAlert('Ошибка отправки', result.error || 'Не удалось отправить видеосообщение.');
+    } else if (result.status === 'queued') {
+      platformAlert('Ожидает сети', 'Видеосообщение добавлено в очередь и отправится после восстановления соединения.');
+    }
   };
 
   const handleSendGif = async (gifUrl: string) => {
     if (!user) return;
-    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const newMessage: Message = {
-      id: tempId,
+    if (!canSendToChat) {
+      platformAlert('Сообщения ограничены', 'В этой группе отправлять GIF могут только администраторы.');
+      return;
+    }
+    const replyTo = replyingToMessage?.id;
+    setIsGifPickerVisible(false);
+    setReplyingToMessage(null);
+
+    const result = await sendMediaMessage({
       chatId: id as string,
-      senderId: user.id,
+      uri: gifUrl,
+      fileName: `gif_${Date.now()}.gif`,
+      mimeType: 'image/gif',
       type: 'gif',
       text: gifUrl,
-      createdAt: new Date().toISOString(),
-      status: 'sent',
-    };
-
-    addMessage(id as string, newMessage);
-    setIsGifPickerVisible(false);
-
-    // Persist to Supabase
-    try {
-      const { data, error } = await supabase
-        .from('messages')
-        .insert({
-          chat_id: id as string,
-          sender_id: user.id,
-          content: gifUrl,
-          type: 'gif',
-        })
-        .select()
-        .single();
-
-      if (!error && data) {
-        setStoreMessages(id as string,
-          (messages || []).map(m => m.id === tempId ? { ...m, id: data.id } : m)
-        );
-      }
-    } catch (err) {
-      if (__DEV__) console.error('Failed to send gif:', err);
+      metadata: replyTo ? { replyTo } : {},
+    });
+    if (result.status === 'failed') {
+      platformAlert('Ошибка отправки GIF', result.error || 'Не удалось отправить GIF.');
+    } else if (result.status === 'queued') {
+      platformAlert('Ожидает сети', 'GIF добавлен в очередь и отправится автоматически после восстановления соединения.');
     }
 
     setTimeout(() => {
-      flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+      flatListRef.current?.scrollToEnd({ animated: true });
     }, 100);
   };
 
-  const handleSendChrono = (minutesFromNow: number) => {
+  const handleRetryMedia = async (message: Message) => {
+    const result = await retryMediaMessage(id as string, message.id);
+    if (result.status === 'failed') {
+      platformAlert('Повторная отправка не удалась', result.error || 'Локальный файл больше недоступен.');
+    } else if (result.status === 'queued') {
+      platformAlert('Ожидает сети', 'Вложение снова добавлено в очередь и отправится после восстановления соединения.');
+    }
+  };
+
+  const forwardMessageToChat = async (targetChatId: string, source: Message) => {
+    if (!user) return;
+    // Text messages use the normal queue-aware path. Attachments are copied
+    // by reference, preserving their type and metadata instead of flattening
+    // them into a misleading text prefix.
+    if (source.type === 'text') {
+      await sendMessage(targetChatId, source.text);
+      return;
+    }
+
+    const metadata = {
+      ...(source.metadata || {}),
+      forwardedFrom: source.senderId,
+    };
+    const { data, error } = await supabase
+      .from('messages')
+      .insert({
+        chat_id: targetChatId,
+        sender_id: user.id,
+        content: source.text,
+        type: source.type,
+        metadata,
+      })
+      .select()
+      .single();
+    if (error) throw error;
+
+    addMessage(targetChatId, {
+      id: data.id,
+      chatId: targetChatId,
+      senderId: user.id,
+      text: source.text,
+      type: source.type,
+      status: 'delivered',
+      createdAt: data.created_at,
+      metadata,
+    });
+  };
+
+  const handleSendChrono = async (minutesFromNow: number) => {
     if (!user || !pendingChronoText) return;
+    if (!canSendToChat) {
+      platformAlert('Сообщения ограничены', 'В этой группе отправлять капсулы могут только администраторы.');
+      chronoSheetModalRef.current?.dismiss();
+      return;
+    }
     
     const unlockAt = new Date(Date.now() + minutesFromNow * 60000).toISOString();
     
     const newMessage: Message = {
-      id: Date.now().toString(),
+      id: `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       chatId: id as string,
       senderId: user.id,
       type: 'text',
       text: pendingChronoText,
       createdAt: new Date().toISOString(),
-      status: 'sent',
+      status: 'pending',
       isLocked: true,
       unlockAt,
     };
@@ -302,9 +546,35 @@ export default function ChatRoomScreen() {
     addMessage(id as string, newMessage);
     chronoSheetModalRef.current?.dismiss();
     setPendingChronoText('');
+
+    try {
+      const { data, error } = await supabase
+        .from('messages')
+        .insert({
+          chat_id: id as string,
+          sender_id: user.id,
+          content: pendingChronoText,
+          type: 'text',
+          status: 'sent',
+          unlock_at: unlockAt,
+          is_locked: true,
+        })
+        .select()
+        .single();
+      if (error) throw error;
+      if (data) {
+        updateMessage(id as string, newMessage.id, {
+          id: data.id,
+          status: 'delivered',
+        });
+      }
+    } catch (error: any) {
+      deleteMessage(id as string, newMessage.id);
+      platformAlert('Ошибка', error?.message || 'Не удалось сохранить капсулу времени.');
+    }
     
     setTimeout(() => {
-      flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+      flatListRef.current?.scrollToEnd({ animated: true });
     }, 100);
   };
 
@@ -342,7 +612,126 @@ export default function ChatRoomScreen() {
     }
   };
 
+  const isCurrentUserGroupAdmin = Boolean(
+    chat?.isGroup && user?.id && chat.participants.some((participant) => participant.id === user.id && participant.role === 'admin')
+  );
+  const groupInviteLink = id ? Linking.createURL(`/join/${id}`) : undefined;
+
+  const handleUpdateGroupSettings = async (settings: { name?: string; description?: string; onlyAdminsCanSend: boolean }) => {
+    if (!chat || !user || !isCurrentUserGroupAdmin) return;
+    const updatePayload: Record<string, unknown> = {
+      settings: { onlyAdminsCanSend: settings.onlyAdminsCanSend },
+    };
+    if (settings.name !== undefined) updatePayload.name = settings.name.trim();
+    if (settings.description !== undefined) updatePayload.description = settings.description.trim() || null;
+
+    const { error } = await supabase.from('chats').update(updatePayload).eq('id', chat.id);
+    if (error) {
+      platformAlert('Ошибка', error.message || 'Не удалось сохранить настройки группы.');
+      return;
+    }
+    setChats(chats.map((item) => item.id === chat.id ? {
+      ...item,
+      groupName: settings.name !== undefined ? settings.name.trim() : item.groupName,
+      displayName: settings.name !== undefined ? settings.name.trim() : item.displayName,
+      groupDescription: settings.description !== undefined ? settings.description.trim() : item.groupDescription,
+      onlyAdminsCanSend: settings.onlyAdminsCanSend,
+    } : item));
+    platformAlert('Готово', 'Настройки группы сохранены.');
+  };
+
+  const handleChangeMemberRole = async (memberId: string, role: 'admin' | 'member') => {
+    if (!chat || !isCurrentUserGroupAdmin) return;
+    const { error } = await supabase
+      .from('chat_participants')
+      .update({ role })
+      .eq('chat_id', chat.id)
+      .eq('user_id', memberId);
+    if (error) {
+      platformAlert('Ошибка', 'Не удалось изменить роль участника.');
+      return;
+    }
+    await fetchChats();
+  };
+
+  const handleKickMember = async (memberId: string) => {
+    if (!chat || !isCurrentUserGroupAdmin) return;
+    const { error } = await supabase
+      .from('chat_participants')
+      .delete()
+      .eq('chat_id', chat.id)
+      .eq('user_id', memberId);
+    if (error) {
+      platformAlert('Ошибка', 'Не удалось удалить участника.');
+      return;
+    }
+    await fetchChats();
+  };
+
+  const handleLeaveGroup = async () => {
+    if (!chat || !user) return;
+    const { error } = await supabase
+      .from('chat_participants')
+      .delete()
+      .eq('chat_id', chat.id)
+      .eq('user_id', user.id);
+    if (error) {
+      platformAlert('Ошибка', 'Не удалось покинуть группу.');
+      return;
+    }
+    setIsGroupSettingsVisible(false);
+    await fetchChats();
+    router.replace('/(tabs)/chats');
+  };
+
+  const handleInviteMember = async () => {
+    if (!groupInviteLink) return;
+    await Clipboard.setStringAsync(groupInviteLink);
+    platformAlert('Ссылка скопирована', 'Отправьте её участнику, которого хотите пригласить в группу.');
+  };
+
   if (!chat) {
+    // Список чатов ещё грузится — не показываем «Чат не найден» слишком рано.
+    if (isChatsLoading) {
+      return (
+        <View style={[styles.container, { backgroundColor: isDark ? '#000000' : '#F5F5F5' }]}>
+          <SafeAreaView style={{ flex: 1 }}>
+            <View style={styles.header}>
+              <Pressable onPress={() => router.back()} style={styles.backButton}>
+                <Ionicons name="chevron-back" size={28} color={colors.primary} />
+              </Pressable>
+            </View>
+            <View style={styles.emptyContainer}>
+              <ActivityIndicator color={colors.primary} />
+              <Text style={{ color: colors.textSecondary, marginTop: 12 }}>Загружаем чат…</Text>
+            </View>
+          </SafeAreaView>
+        </View>
+      );
+    }
+    if (chats.length === 0) {
+      // Ни чатов, ни ошибки загрузки — чат действительно недоступен.
+      return (
+        <View style={[styles.container, { backgroundColor: isDark ? '#000000' : '#F5F5F5' }]}>
+          <SafeAreaView style={{ flex: 1 }}>
+            <View style={styles.header}>
+              <Pressable onPress={() => router.back()} style={styles.backButton}>
+                <Ionicons name="chevron-back" size={28} color={colors.primary} />
+              </Pressable>
+            </View>
+            <View style={styles.emptyContainer}>
+              <Text style={{ color: colors.text }}>Чат не найден</Text>
+              <Pressable
+                onPress={() => fetchChats()}
+                style={{ marginTop: 16, backgroundColor: colors.primary, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12 }}
+              >
+                <Text style={{ color: colors.onPrimary, fontWeight: '600' }}>Повторить</Text>
+              </Pressable>
+            </View>
+          </SafeAreaView>
+        </View>
+      );
+    }
     return (
       <View style={[styles.container, { backgroundColor: isDark ? '#000000' : '#F5F5F5' }]}>
         <SafeAreaView style={{ flex: 1 }}>
@@ -360,13 +749,14 @@ export default function ChatRoomScreen() {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: chatWallpaper ? 'transparent' : (isDark ? '#000000' : '#F5F5F5') }]}>
+    <View style={[styles.container, { backgroundColor: chatWallpaper ? 'transparent' : (isDark ? '#17212B' : '#F5F5F5') }]}>
       {/* Wallpaper Background */}
       {chatWallpaper && (
         <Image
           source={{ uri: chatWallpaper }}
           style={styles.wallpaperBackground}
-          resizeMode="cover"
+          contentFit="cover"
+          cachePolicy="memory-disk"
         />
       )}
       <SafeAreaView style={{ flex: 1 }}>
@@ -375,64 +765,66 @@ export default function ChatRoomScreen() {
         
         <KeyboardAvoidingView
           style={styles.keyboardView}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
         >
           {/* Header */}
-        <View style={[
+        <GlassSurface style={[
           styles.header, 
           { borderBottomColor: colors.border },
           chat.isSecret ? { backgroundColor: '#1A1A1A' } : { backgroundColor: colors.surface }
-        ]}>
+        ]} intensity={20}>
           <Pressable onPress={() => router.back()} style={styles.backButton} hitSlop={12}>
-            <Ionicons name="chevron-back" size={28} color={chat.isSecret ? '#FF3B30' : colors.primary} />
+            <Ionicons name="chevron-back" size={26} color={chat.isSecret ? '#FF3B30' : colors.primary} />
           </Pressable>
           
-          <Pressable style={styles.headerInfo} onPress={() => setIsProfileVisible(true)}>
+          <Pressable style={styles.headerInfo} onPress={() => chat.isGroup ? setIsGroupSettingsVisible(true) : setIsProfileVisible(true)}>
             <Avatar uri={avatar} name={name || ''} size="sm" />
             <View style={styles.headerTextContainer}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <View style={styles.headerNameRow}>
                 {(chat.isSecret || chat.isEncrypted) && <Ionicons name="lock-closed" size={12} color={chat.isSecret ? '#FF3B30' : '#22C55E'} />}
                 <Text style={[styles.headerName, { color: chat.isSecret ? '#FFF' : colors.text }]} numberOfLines={1}>
                   {contactName || name}
                 </Text>
-                {contactName && (
-                  <Text style={[styles.headerStatus, { color: colors.textSecondary, fontSize: 11 }]}>{name}</Text>
-                )}
                 {!chat.isGroup && otherUser?.isPremium && (
-                  <Ionicons name="star" size={14} color="#FFD700" style={{ marginTop: 2 }} />
+                  <Ionicons name="star" size={13} color="#FFD700" />
                 )}
               </View>
-              <Text style={[styles.headerStatus, { color: isOnline ? colors.primary : colors.textSecondary }]}>
-                {chat.isEncrypted ? '🔒 E2E Зашифровано' : isOnline ? 'В сети' : 'Был(а) недавно'}
-              </Text>
+              <View style={styles.headerStatusRow}>
+                {!chat.isGroup && !chat.isEncrypted && (
+                  <View style={[styles.onlineDot, { backgroundColor: isOnline ? colors.success : colors.textTertiary }]} />
+                )}
+                <Text style={[styles.headerStatus, { color: isOnline ? colors.primary : colors.textSecondary }]} numberOfLines={1}>
+                  {chat.isEncrypted ? '🔒 E2E Зашифровано' : chat.isGroup ? `${chat.participants.length} участников` : isOnline ? 'В сети' : 'Был(а) недавно'}
+                </Text>
+              </View>
             </View>
           </Pressable>
           
           <View style={styles.headerActions}>
-            <Pressable style={styles.headerActionButton} hitSlop={8} onPress={() => setIsSearchOpen(!isSearchOpen)}>
-              <Ionicons name="search-outline" size={22} color={colors.primary} />
+            <Pressable style={styles.headerActionButton} hitSlop={6} onPress={() => setIsSearchOpen(!isSearchOpen)}>
+              <Ionicons name="search-outline" size={21} color={colors.primary} />
             </Pressable>
             {chat.isSecret && (
-              <Pressable style={styles.headerActionButton} hitSlop={8} onPress={() => setIsMaskingEnabled(!isMaskingEnabled)}>
-                <Ionicons name={isMaskingEnabled ? "eye-off" : "eye"} size={24} color={isMaskingEnabled ? "#FF3B30" : colors.primary} />
+              <Pressable style={styles.headerActionButton} hitSlop={6} onPress={() => setIsMaskingEnabled(!isMaskingEnabled)}>
+                <Ionicons name={isMaskingEnabled ? "eye-off" : "eye"} size={21} color={isMaskingEnabled ? "#FF3B30" : colors.primary} />
               </Pressable>
             )}
-            <Pressable style={styles.headerActionButton} hitSlop={8} onPress={handlePresentModalPress}>
-              <Ionicons name="sparkles" size={24} color="#A855F7" />
+            <Pressable style={styles.headerActionButton} hitSlop={6} onPress={handlePresentModalPress}>
+              <Ionicons name="sparkles" size={21} color="#A855F7" />
             </Pressable>
-            <Pressable style={styles.headerActionButton} hitSlop={8} onPress={() => handleStartCall('voice')}>
-              <Ionicons name="call-outline" size={22} color={colors.primary} />
+            <Pressable style={styles.headerActionButton} hitSlop={6} onPress={() => handleStartCall('voice')}>
+              <Ionicons name="call-outline" size={21} color={colors.primary} />
             </Pressable>
-            <Pressable style={styles.headerActionButton} hitSlop={8} onPress={() => handleStartCall('video')}>
-              <Ionicons name="videocam-outline" size={22} color={colors.primary} />
+            <Pressable style={styles.headerActionButton} hitSlop={6} onPress={() => handleStartCall('video')}>
+              <Ionicons name="videocam-outline" size={21} color={colors.primary} />
             </Pressable>
           </View>
-        </View>
+        </GlassSurface>
 
         {/* Search Bar */}
         {isSearchOpen && (
-          <View style={[styles.searchBar, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+          <View style={[styles.searchBar, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Ionicons name="search" size={18} color={colors.textTertiary} />
             <TextInput
               style={[styles.searchInput, { color: colors.text }]}
@@ -442,7 +834,16 @@ export default function ChatRoomScreen() {
               onChangeText={setSearchText}
               autoFocus
             />
-            <Pressable onPress={() => { setIsSearchOpen(false); setSearchText(''); }}>
+            <Pressable
+              onPress={() => {
+                if (searchText) {
+                  setSearchText('');
+                } else {
+                  setIsSearchOpen(false);
+                }
+              }}
+              hitSlop={8}
+            >
               <Ionicons name="close" size={20} color={colors.textTertiary} />
             </Pressable>
           </View>
@@ -453,9 +854,11 @@ export default function ChatRoomScreen() {
           const pinned = messages.find(m => m.id === pinnedMessageId);
           if (!pinned) return null;
           return (
-            <Pressable style={[styles.pinnedBar, { backgroundColor: colors.surface, borderBottomColor: colors.border }]} onPress={() => {
-              const idx = messages.findIndex(m => m.id === pinnedMessageId);
-              if (idx >= 0) flatListRef.current?.scrollToIndex({ index: idx, animated: true });
+            <Pressable style={[styles.pinnedBar, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={() => {
+              const idx = filteredMessages.findIndex(m => m.id === pinnedMessageId);
+              if (idx >= 0 && idx < filteredMessages.length) {
+                flatListRef.current?.scrollToIndex({ index: idx, animated: true });
+              }
             }}>
               <Ionicons name="pin" size={16} color={colors.primary} />
               <View style={{ flex: 1, marginLeft: 8 }}>
@@ -474,17 +877,74 @@ export default function ChatRoomScreen() {
           ref={flatListRef}
           data={filteredMessages}
           keyExtractor={(item) => item.id}
-          inverted
           style={{ flex: 1 }}
+          scrollEventThrottle={16}
+          onScroll={handleListScroll}
+          onContentSizeChange={handleListContentChange}
+          onScrollToIndexFailed={(info) => {
+            setTimeout(() => {
+              flatListRef.current?.scrollToOffset({
+                offset: info.averageItemLength * info.index,
+                animated: true,
+              });
+            }, 100);
+          }}
           contentContainerStyle={styles.messageList}
           showsVerticalScrollIndicator={false}
           keyboardDismissMode="interactive"
           ListEmptyComponent={
-            <View style={[styles.emptyContainer, { backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 12, margin: 16 }]}>
-              <Text style={{ color: '#FFFFFF', fontSize: 14, textAlign: 'center' }}>
-                Нет сообщений{'\n'}Начните общение!
+            isMessagesLoading ? (
+              <View style={{ gap: 12, paddingTop: 8 }}>
+                {[0, 1, 2].map((i) => (
+                  <View
+                    key={i}
+                    style={{
+                      alignSelf: i % 2 === 0 ? 'flex-start' : 'flex-end',
+                      width: i % 2 === 0 ? '68%' : '54%',
+                      height: 46,
+                      borderRadius: 16,
+                      backgroundColor: colors.skeleton,
+                      opacity: 1 - i * 0.22,
+                    }}
+                  />
+                ))}
+                <Text style={{ color: colors.textTertiary, fontSize: 12, textAlign: 'center' }}>
+                  Загружаем сообщения…
+                </Text>
+              </View>
+            ) : messagesError ? (
+              <GlassSurface style={styles.emptyChatCard} intensity={24}>
+                <View style={styles.emptyChatIcon}>
+                  <Ionicons name="cloud-offline-outline" size={30} color={colors.error} />
+                </View>
+                <Text style={[styles.emptyChatTitle, { color: colors.text }]}>
+                  Не удалось загрузить сообщения
+                </Text>
+                <Text style={[styles.emptyChatText, { color: colors.textSecondary }]}>
+                  {messagesError}
+                </Text>
+                <Pressable
+                  onPress={() => fetchMessages(id as string)}
+                  style={{ marginTop: 16, backgroundColor: colors.primary, paddingHorizontal: 24, paddingVertical: 10, borderRadius: 12 }}
+                >
+                  <Text style={{ color: colors.onPrimary, fontWeight: '600' }}>Повторить</Text>
+                </Pressable>
+              </GlassSurface>
+            ) : (
+            <GlassSurface style={styles.emptyChatCard} intensity={24}>
+              <View style={styles.emptyChatIcon}>
+                <Ionicons name="chatbubble-ellipses-outline" size={30} color={colors.primary} />
+              </View>
+              <Text style={[styles.emptyChatTitle, { color: colors.text }]}>
+                {searchText.trim() ? 'Ничего не найдено' : 'Начните общение'}
               </Text>
-            </View>
+              <Text style={[styles.emptyChatText, { color: colors.textSecondary }]}>
+                {searchText.trim()
+                  ? 'Попробуйте изменить поисковый запрос'
+                  : 'Отправьте первое сообщение — текст, фото или голосовое'}
+              </Text>
+            </GlassSurface>
+            )
           }
           renderItem={({ item, index }) => {
             const isOwn = item.senderId === user?.id;
@@ -507,6 +967,9 @@ export default function ChatRoomScreen() {
                     // Update state to mark as unlocked
                     const updatedMessages = messages.map(m => m.id === msgId ? { ...m, isLocked: false } : m);
                     setStoreMessages(id as string, updatedMessages);
+                    supabase.from('messages').update({ is_locked: false }).eq('id', msgId).then(({ error }) => {
+                      if (error && __DEV__) console.warn('Failed to persist chrono unlock:', error);
+                    });
                   }}
                 />
               );
@@ -529,6 +992,7 @@ export default function ChatRoomScreen() {
                 onSwipeToReply={(msg) => {
                   setReplyingToMessage(msg);
                 }}
+                onRetry={handleRetryMedia}
               />
             );
           }}
@@ -542,16 +1006,20 @@ export default function ChatRoomScreen() {
           />
         )}
           <ChatInput
+            chatId={id as string}
             replyingToMessage={replyingToMessage}
             onCancelReply={() => setReplyingToMessage(null)}
             editingMessage={editingMessage}
             onCancelEdit={() => setEditingMessage(null)}
             onEditConfirm={async (msgId, newText) => {
-              updateMessage(id as string, msgId, { text: newText });
               try {
-                await supabase.from('messages').update({ content: newText }).eq('id', msgId);
-              } catch (err) {}
-              setEditingMessage(null);
+                const { error } = await supabase.from('messages').update({ content: newText }).eq('id', msgId);
+                if (error) throw error;
+                updateMessage(id as string, msgId, { text: newText });
+                setEditingMessage(null);
+              } catch (err: any) {
+                platformAlert('Ошибка', err?.message || 'Не удалось изменить сообщение.');
+              }
             }}
             onSend={(text, isImage) => {
               if (isImage) {
@@ -560,14 +1028,23 @@ export default function ChatRoomScreen() {
                 handleSend(text);
               }
             }}
+            onSendAudio={handleSendAudio}
+            onSendFile={handleSendFile}
             onLongPressSend={handleChronoLongPress}
             onOpenStickerMaker={() => setIsStickerMakerVisible(true)}
             onOpenGifPicker={() => setIsGifPickerVisible(true)}
+            onOpenVideoNote={() => setIsVideoNoteVisible(true)}
           />
         </KeyboardAvoidingView>
         
         {isDesktop && <WidgetsPanel chatId={id as string} onClose={() => {}} />}
       </View>
+
+      <VideoNoteRecorder
+        visible={isVideoNoteVisible}
+        onClose={() => setIsVideoNoteVisible(false)}
+        onRecorded={handleSendVideoNote}
+      />
 
       <BottomSheetModal
         ref={bottomSheetModalRef}
@@ -583,15 +1060,15 @@ export default function ChatRoomScreen() {
             Выберите действие для этого чата:
           </Text>
           <View style={{ marginTop: 24, gap: 12 }}>
-            <Pressable style={styles.aiActionButton} onPress={() => bottomSheetModalRef.current?.dismiss()}>
+            <Pressable style={styles.aiActionButton} onPress={handleChatSummary}>
               <Ionicons name="document-text-outline" size={24} color="#FFFFFF" />
               <Text style={styles.aiActionText}>Сделать Summary чата</Text>
             </Pressable>
-            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => bottomSheetModalRef.current?.dismiss()}>
+            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={handleTranslateLatest}>
               <Ionicons name="language-outline" size={24} color={colors.primary} />
               <Text style={[styles.aiActionText, { color: colors.primary }]}>Перевести на English</Text>
             </Pressable>
-            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => bottomSheetModalRef.current?.dismiss()}>
+            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={handleImproveLatest}>
               <Ionicons name="color-wand-outline" size={24} color={colors.primary} />
               <Text style={[styles.aiActionText, { color: colors.primary }]}>Улучшить текст</Text>
             </Pressable>
@@ -641,6 +1118,14 @@ export default function ChatRoomScreen() {
         <BottomSheetView style={styles.bottomSheetContent}>
           <Text style={[styles.summaryTitle, { color: colors.text }]}>Действия с сообщением</Text>
           <View style={{ marginTop: 16, gap: 10 }}>
+            {/* React */}
+            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
+              setReactionPickerFor(selectedMessage);
+              contextMenuModalRef.current?.dismiss();
+            }}>
+              <Ionicons name="happy-outline" size={22} color="#F59E0B" />
+              <Text style={[styles.aiActionText, { color: '#F59E0B' }]}>Поставить реакцию</Text>
+            </Pressable>
             {/* Reply */}
             <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => { setReplyingToMessage(selectedMessage); contextMenuModalRef.current?.dismiss(); }}>
               <Ionicons name="arrow-undo-outline" size={22} color={colors.primary} />
@@ -687,29 +1172,51 @@ export default function ChatRoomScreen() {
                 {pinnedMessageId === selectedMessage?.id ? 'Открепить' : 'Закрепить'}
               </Text>
             </Pressable>
-            {/* Delete */}
-            <Pressable style={[styles.aiActionButton, { backgroundColor: 'rgba(255,59,48,0.1)' }]} onPress={async () => { 
-                if (selectedMessage) {
-                  try {
-                    await supabase.from('messages').delete().eq('id', selectedMessage.id);
-                  } catch (err) {}
-                  deleteMessage(id as string, selectedMessage.id);
-                }
-                contextMenuModalRef.current?.dismiss();
-              }}>
-              <Ionicons name="trash-outline" size={22} color="#FF3B30" />
-              <Text style={[styles.aiActionText, { color: '#FF3B30' }]}>Удалить для всех</Text>
-            </Pressable>
+            {/* Delete — server policy permits deleting only own messages. */}
+            {selectedMessage?.senderId === user?.id && (
+              <Pressable style={[styles.aiActionButton, { backgroundColor: 'rgba(255,59,48,0.1)' }]} onPress={async () => {
+                  if (selectedMessage) {
+                    const { error } = await supabase.from('messages').delete().eq('id', selectedMessage.id);
+                    if (error) {
+                      platformAlert('Ошибка', 'Сообщение не удалено. Проверьте соединение и права доступа.');
+                    } else {
+                      deleteMessage(id as string, selectedMessage.id);
+                    }
+                  }
+                  contextMenuModalRef.current?.dismiss();
+                }}>
+                <Ionicons name="trash-outline" size={22} color="#FF3B30" />
+                <Text style={[styles.aiActionText, { color: '#FF3B30' }]}>Удалить для всех</Text>
+              </Pressable>
+            )}
           </View>
         </BottomSheetView>
       </BottomSheetModal>
 
+      {/* Reaction Picker Overlay */}
+      {reactionPickerFor && (
+        <ReactionPicker
+          onSelectReaction={(emoji) => {
+            if (!user) return;
+            const msg = reactionPickerFor;
+            const users = msg.reactions?.[emoji] || [];
+            if (users.includes(user.id)) {
+              removeReaction(id as string, msg.id, emoji, user.id);
+            } else {
+              addReaction(id as string, msg.id, emoji, user.id);
+            }
+            setReactionPickerFor(null);
+          }}
+          onDismiss={() => setReactionPickerFor(null)}
+        />
+      )}
+
       {/* Forward Modal */}
       <Modal visible={forwardModalVisible} transparent animationType="slide">
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' }}>
-          <View style={{ width: 320, maxHeight: 500, backgroundColor: colors.surface, borderRadius: 16, padding: 16 }}>
-            <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700', marginBottom: 12 }}>Переслать в...</Text>
-            <ScrollView style={{ maxHeight: 360 }}>
+          <View style={[styles.forwardModal, { backgroundColor: colors.surface }]}>
+            <Text style={{ color: colors.text, fontSize: 18, fontWeight: Layout.fontWeight.bold, marginBottom: Layout.spacing.md }}>Переслать в...</Text>
+            <ScrollView style={{ flexGrow: 0 }}>
               {chats.filter(c => c.id !== id).map((c) => {
                 const otherP = c.participants.find(p => p.id !== user?.id);
                 const chatName = c.isGroup ? c.groupName : otherP?.name;
@@ -717,23 +1224,27 @@ export default function ChatRoomScreen() {
                 return (
                   <Pressable
                     key={c.id}
-                    style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}
+                    style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: Layout.spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}
                     onPress={async () => {
-                      if (messageToForward) {
-                        await sendMessage(c.id, `➡️ Переслано: ${messageToForward.text}`);
+                      try {
+                        if (messageToForward) {
+                          await forwardMessageToChat(c.id, messageToForward);
+                        }
+                        setForwardModalVisible(false);
+                        setMessageToForward(null);
+                      } catch (error: any) {
+                        platformAlert('Ошибка', error?.message || 'Не удалось переслать сообщение.');
                       }
-                      setForwardModalVisible(false);
-                      setMessageToForward(null);
                     }}
                   >
                     <Avatar uri={chatAvatar} name={chatName || ''} size="sm" />
-                    <Text style={{ color: colors.text, marginLeft: 10, fontSize: 15, fontWeight: '600' }}>{chatName}</Text>
+                    <Text style={{ color: colors.text, marginLeft: Layout.spacing.md, fontSize: 15, fontWeight: Layout.fontWeight.semibold }}>{chatName}</Text>
                   </Pressable>
                 );
               })}
             </ScrollView>
-            <Pressable style={{ marginTop: 12, alignItems: 'center' }} onPress={() => { setForwardModalVisible(false); setMessageToForward(null); }}>
-              <Text style={{ color: colors.primary, fontWeight: '700' }}>Отмена</Text>
+            <Pressable style={{ marginTop: Layout.spacing.md, alignItems: 'center' }} onPress={() => { setForwardModalVisible(false); setMessageToForward(null); }}>
+              <Text style={{ color: colors.primary, fontWeight: Layout.fontWeight.bold }}>Отмена</Text>
             </Pressable>
           </View>
         </View>
@@ -742,7 +1253,7 @@ export default function ChatRoomScreen() {
       <StickerMakerModal
         visible={isStickerMakerVisible}
         onClose={() => setIsStickerMakerVisible(false)}
-        onStickerCreated={handleSendImage}
+        onStickerCreated={handleSendSticker}
       />
 
       <GifPickerModal
@@ -758,6 +1269,27 @@ export default function ChatRoomScreen() {
         currentWallpaper={chatWallpaper}
       />
 
+      {chat.isGroup && user && (
+        <GroupSettingsSheet
+          visible={isGroupSettingsVisible}
+          onClose={() => setIsGroupSettingsVisible(false)}
+          groupName={chat.groupName || 'Группа'}
+          groupAvatar={chat.groupAvatar}
+          description={chat.groupDescription}
+          participants={chat.participants}
+          currentUserId={user.id}
+          isCurrentUserAdmin={isCurrentUserGroupAdmin}
+          initialOnlyAdminsCanSend={chat.onlyAdminsCanSend}
+          inviteLink={groupInviteLink}
+          onUpdateSettings={handleUpdateGroupSettings}
+          onKickMember={handleKickMember}
+          onPromoteMember={(memberId) => handleChangeMemberRole(memberId, 'admin')}
+          onDemoteMember={(memberId) => handleChangeMemberRole(memberId, 'member')}
+          onLeaveGroup={handleLeaveGroup}
+          onInviteMember={handleInviteMember}
+        />
+      )}
+
       {!chat.isGroup && otherUser && (
         <UserProfileSheet
           visible={isProfileVisible}
@@ -765,6 +1297,8 @@ export default function ChatRoomScreen() {
           userId={otherUser.id}
           userName={otherUser.name}
           userAvatar={otherUser.avatar}
+          onStartCall={handleStartCall}
+          chatId={id as string}
         />
       )}
 
@@ -793,9 +1327,10 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: Layout.spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
+    minHeight: 52,
   },
   backButton: {
     padding: Layout.spacing.xs,
@@ -803,34 +1338,63 @@ const styles = StyleSheet.create({
   },
   headerInfo: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
   },
   headerTextContainer: {
     marginLeft: Layout.spacing.sm,
+    flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
   },
+  headerNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.xs,
+    flexShrink: 1,
+  },
   headerName: {
-    fontSize: Layout.fontSize.md,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: Layout.fontWeight.bold,
+    flexShrink: 1,
   },
   headerStatus: {
-    fontSize: Layout.fontSize.xs,
+    fontSize: 11,
+    marginTop: 1,
+  },
+  headerStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  onlineDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: Layout.spacing.xs,
+    marginLeft: Layout.spacing.xs,
   },
   headerActionButton: {
-    padding: Layout.spacing.xs,
-    marginLeft: Layout.spacing.md,
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.08)',
   },
   bottomSheetContent: {
     padding: Layout.spacing.lg,
   },
   summaryTitle: {
     fontSize: Layout.fontSize.xl,
-    fontWeight: 'bold',
+    fontWeight: Layout.fontWeight.bold,
     marginBottom: Layout.spacing.md,
   },
   summaryText: {
@@ -847,22 +1411,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#A855F7',
-    padding: 16,
-    borderRadius: 12,
-    gap: 12,
+    padding: Layout.spacing.lg,
+    borderRadius: Layout.radius.button,
+    gap: Layout.spacing.md,
+    ...Layout.shadow[2],
   },
   aiActionText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: Layout.fontWeight.semibold,
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 8,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: Layout.spacing.sm,
+    marginHorizontal: Layout.spacing.md,
+    marginTop: Layout.spacing.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 18,
+    gap: Layout.spacing.sm,
   },
   searchInput: {
     flex: 1,
@@ -872,8 +1440,50 @@ const styles = StyleSheet.create({
   pinnedBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: Layout.spacing.sm,
+    marginHorizontal: Layout.spacing.md,
+    marginTop: Layout.spacing.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16,
+  },
+  emptyChatCard: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    margin: Layout.spacing.md,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingVertical: Layout.spacing.xl,
+    borderRadius: Layout.radius.card,
+  },
+  emptyChatIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Layout.spacing.md,
+    backgroundColor: 'rgba(167, 139, 250, 0.14)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(167, 139, 250, 0.35)',
+  },
+  emptyChatTitle: {
+    fontSize: 18,
+    fontWeight: Layout.fontWeight.bold,
+    textAlign: 'center',
+    marginBottom: Layout.spacing.xs,
+  },
+  emptyChatText: {
+    maxWidth: 280,
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  forwardModal: {
+    width: '92%',
+    maxWidth: 420,
+    maxHeight: '70%',
+    borderRadius: Layout.radius.modal,
+    padding: Layout.spacing.lg,
+    ...Layout.shadow[4],
   },
 });

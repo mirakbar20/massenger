@@ -4,9 +4,35 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Session, User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { useChatStore } from '@/store/useChatStore';
+import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { deletePrivateKey } from '@/lib/keyStorage';
 
 import { User as AppUser } from '@/types';
+
+const clearWorkspaceCache = () => {
+  useWorkspaceStore.setState({
+    rooms: [],
+    activeRoomId: null,
+    tasks: {},
+    files: {},
+    transactions: {},
+    feedItems: {},
+    roomWidgets: {},
+  });
+};
+
+// The Supabase client owns the real session and stores it securely. Remove
+// legacy Zustand auth snapshots so old access/refresh tokens cannot be
+// rehydrated from AsyncStorage.
+const authStoreStorage = createJSONStorage(() => ({
+  getItem: async (name: string) => {
+    const legacy = await AsyncStorage.getItem(name);
+    if (legacy) await AsyncStorage.removeItem(name);
+    return null;
+  },
+  setItem: (name: string, value: string) => AsyncStorage.setItem(name, value),
+  removeItem: (name: string) => AsyncStorage.removeItem(name),
+}));
 
 interface AuthState {
   session: Session | null;
@@ -17,7 +43,6 @@ interface AuthState {
   setProfile: (profile: AppUser | null) => void;
   updateProfile: (updates: Partial<AppUser>) => Promise<void>;
   signOut: () => Promise<void>;
-  setDemoSession: () => void;
 }
 
 export const useAuthStore = create<AuthState>()(
@@ -28,6 +53,11 @@ export const useAuthStore = create<AuthState>()(
       profile: null,
       isInitialized: false,
   setSession: async (session) => {
+    const previousUserId = get().user?.id;
+    const nextUserId = session?.user?.id;
+    if (previousUserId !== nextUserId) {
+      clearWorkspaceCache();
+    }
     set({ session, user: session?.user || null, isInitialized: true });
     if (session?.user) {
       // Update last_seen timestamp
@@ -160,56 +190,14 @@ export const useAuthStore = create<AuthState>()(
     await supabase.auth.signOut();
     // Clear chat store to prevent data leak between accounts
     useChatStore.setState({ chats: [], messagesByChat: {} });
+    clearWorkspaceCache();
     set({ session: null, user: null, profile: null });
-  },
-  setDemoSession: () => {
-    const demoUser = {
-      id: 'demo-user-id',
-      email: 'demo@nexus.chat',
-      user_metadata: {
-        full_name: 'Демо Пользователь',
-        username: 'demouser',
-        avatar_url: 'https://ui-avatars.com/api/?name=Demo+User'
-      }
-    } as any;
-    
-    const demoSession = {
-      access_token: 'demo-token',
-      refresh_token: 'demo-token',
-      expires_in: 3600,
-      token_type: 'bearer',
-      user: demoUser,
-    } as any;
-
-    set({
-      session: demoSession,
-      user: demoUser,
-      profile: {
-        id: 'demo-user-id',
-        name: 'Демо Пользователь',
-        username: 'demouser',
-        email: 'demo@nexus.chat',
-        avatar: 'https://ui-avatars.com/api/?name=Demo+User',
-        phone: '+7 999 123 45 67',
-        isOnline: true,
-        privacySettings: {
-          lastSeen: 'contacts',
-          groupInvites: 'contacts',
-          readReceipts: true,
-        },
-      },
-      isInitialized: true
-    });
   },
 }),
     {
       name: 'auth-storage',
-      storage: createJSONStorage(() => AsyncStorage),
-      partialize: (state) => ({
-        profile: state.profile,
-        session: state.session,
-        user: state.user,
-      }),
+      storage: authStoreStorage,
+      partialize: () => ({}),
     }
   )
 );

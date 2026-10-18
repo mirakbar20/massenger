@@ -84,15 +84,21 @@ export const useWorkflowStore = create<WorkflowState>()(
         const wf = state.workflows.find(w => w.id === id);
         if (!wf) return {};
         const logId = `log-${Date.now()}`;
+        const isRunnable = wf.enabled && wf.nodes.length >= 2;
         const newLog: ExecutionLog = {
           id: logId,
           workflowId: id,
           workflowName: wf.name,
           timestamp: new Date().toLocaleString('ru-RU'),
-          status: wf.enabled ? 'success' : 'failed',
-          details: wf.enabled
-            ? `Auto-triggered: "${wf.nodes[0]?.name}" mapped through ${wf.nodes.length - 1} actions successfully.`
-            : `Manual run failed: Workflow is disabled. Enable it to run automatically.`
+          // A workflow is currently persisted locally. Do not report a fake
+          // success: triggers/actions need a server-side executor and their
+          // credentials before an external side effect is safe to perform.
+          status: isRunnable ? 'failed' : 'failed',
+          details: !wf.enabled
+            ? 'Запуск не выполнен: процесс отключён. Включите его и настройте backend-коннектор.'
+            : wf.nodes.length < 2
+              ? 'Запуск не выполнен: добавьте триггер и действие.'
+              : `Запуск не выполнен: локальная схема сохранена, но backend-коннектор для триггера «${wf.nodes[0]?.name}» ещё не настроен.`
         };
         return {
           logs: [newLog, ...state.logs]
@@ -109,4 +115,3 @@ export const useWorkflowStore = create<WorkflowState>()(
 );
 
 // Direct export — import useWorkflowStore directly where needed instead of globalThis hack
-

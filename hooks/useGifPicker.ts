@@ -3,9 +3,40 @@
 // ============================================================
 
 import { useState, useCallback } from 'react';
+import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 
 const GIPHY_API_KEY = process.env.EXPO_PUBLIC_GIPHY_API_KEY || '';
 const GIPHY_BASE_URL = 'https://api.giphy.com/v1';
+
+function getFallbackGifs(query = ''): GifResult[] {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return FALLBACK_GIFS;
+
+  const filtered = FALLBACK_GIFS.filter((gif) => gif.title.toLowerCase().includes(normalized));
+  return filtered.length > 0 ? filtered : FALLBACK_GIFS;
+}
+
+// The picker must remain useful while a project is being configured. These
+// CDN links do not require an API request and are also a graceful fallback if
+// a rotated/expired Giphy key returns 401.
+const FALLBACK_GIFS: GifResult[] = [
+  ['ICOgUNjpvO0PC', 'Танцы'],
+  ['111ebonMs90YLu', 'Удивление'],
+  ['5GoVLqeAOo6PK', 'Смех'],
+  ['26tOZ42Mg6pbTUPHW', 'Аплодисменты'],
+  ['xT9IgG50Fb7Mi0prBC', 'Реакция'],
+  ['14aUO0Mf7dWDXW', 'Праздник'],
+  ['l0HU20BZ6LbSEITza', 'Ого'],
+  ['9Y5BbDSkSTiY8', 'Круто'],
+].map(([id, title]) => ({
+  id,
+  title,
+  url: `https://media.giphy.com/media/${id}/giphy.gif`,
+  previewUrl: `https://media.giphy.com/media/${id}/200w.gif`,
+  width: 240,
+  height: 180,
+  duration: 0,
+}));
 
 export interface GifResult {
   id: string;
@@ -64,7 +95,14 @@ export function useGifPicker() {
   // Search GIFs
   const search = useCallback(async (query: string, loadMore = false) => {
     if (!GIPHY_API_KEY) {
-      setState((prev) => ({ ...prev, error: 'Giphy API key not configured' }));
+      const normalized = query.trim().toLowerCase();
+      setState((prev) => ({
+        ...prev,
+        results: getFallbackGifs(normalized),
+        isLoading: false,
+        error: null,
+        hasMore: false,
+      }));
       return;
     }
 
@@ -81,7 +119,7 @@ export function useGifPicker() {
         lang: 'en',
       });
 
-      const response = await fetch(`${GIPHY_BASE_URL}/gifs/search?${params}`);
+      const response = await fetchWithTimeout(`${GIPHY_BASE_URL}/gifs/search?${params}`);
       const data = await response.json();
 
       if (!response.ok) {
@@ -99,10 +137,13 @@ export function useGifPicker() {
 
       setOffset(currentOffset + results.length);
     } catch (error: any) {
+      const normalized = query.trim().toLowerCase();
       setState((prev) => ({
         ...prev,
+        results: getFallbackGifs(normalized),
         isLoading: false,
-        error: error.message || 'Failed to search GIFs',
+        error: null,
+        hasMore: false,
       }));
     }
   }, [offset]);
@@ -110,7 +151,7 @@ export function useGifPicker() {
   // Get trending GIFs
   const getTrending = useCallback(async (loadMore = false) => {
     if (!GIPHY_API_KEY) {
-      setState((prev) => ({ ...prev, error: 'Giphy API key not configured' }));
+      setState((prev) => ({ ...prev, trending: FALLBACK_GIFS, isLoading: false, error: null, hasMore: false }));
       return;
     }
 
@@ -125,7 +166,7 @@ export function useGifPicker() {
         rating: 'g',
       });
 
-      const response = await fetch(`${GIPHY_BASE_URL}/gifs/trending?${params}`);
+      const response = await fetchWithTimeout(`${GIPHY_BASE_URL}/gifs/trending?${params}`);
       const data = await response.json();
 
       if (!response.ok) {
@@ -143,11 +184,7 @@ export function useGifPicker() {
 
       setTrendingOffset(currentOffset + trending.length);
     } catch (error: any) {
-      setState((prev) => ({
-        ...prev,
-        isLoading: false,
-        error: error.message || 'Failed to get trending GIFs',
-      }));
+      setState((prev) => ({ ...prev, trending: FALLBACK_GIFS, isLoading: false, error: null, hasMore: false }));
     }
   }, [trendingOffset]);
 

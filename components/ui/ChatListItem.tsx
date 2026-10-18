@@ -14,32 +14,74 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { Avatar } from './Avatar';
 import { Badge } from './Badge';
-import { formatLastSeen } from '@/utils';
-import type { Chat } from '@/types';
+import { formatMessageTime } from '@/utils';
+import type { Chat, Message } from '@/types';
 import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import type { SharedValue } from 'react-native-reanimated';
+import * as Haptics from 'expo-haptics';
+import { useChatStore } from '@/store/useChatStore';
+import { useAuthStore } from '@/store/useAuthStore';
+import { platformAlert } from '@/lib/platformAlert';
+
+// Человекочитаемые подписи для вложений вместо сырых значений типа "[photo]".
+const ATTACHMENT_META: Partial<Record<Message['type'], { icon: any; label: string }>> = {
+  image: { icon: 'image-outline', label: 'Фото' },
+  video: { icon: 'videocam-outline', label: 'Видео' },
+  gif: { icon: 'film-outline', label: 'GIF' },
+  sticker: { icon: 'happy-outline', label: 'Стикер' },
+  voice: { icon: 'mic-outline', label: 'Голосовое сообщение' },
+  file: { icon: 'document-outline', label: 'Файл' },
+  poll: { icon: 'stats-chart-outline', label: 'Опрос' },
+  task: { icon: 'checkbox-outline', label: 'Задача' },
+  meeting: { icon: 'calendar-outline', label: 'Встреча' },
+  code: { icon: 'code-slash-outline', label: 'Код' },
+  link: { icon: 'link-outline', label: 'Ссылка' },
+};
 
 interface ChatListItemProps {
   chat: Chat;
   onPress: (chatId: string) => void;
+  onDelete?: (chatId: string) => void;
+  onPin?: (chatId: string, currentlyPinned: boolean) => void;
 }
 
-export const ChatListItem = React.memo(function ChatListItem({ chat, onPress }: ChatListItemProps) {
-  const { colors } = useAppTheme();
+export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, onDelete, onPin }: ChatListItemProps) {
+  const { colors, isDark } = useAppTheme();
+  const deleteMessage = useChatStore(state => state.deleteMessage);
+  const draft = useChatStore(state => state.drafts[chat.id]);
+  const currentUserId = useAuthStore(state => state.user?.id);
 
   const renderLeftActions = (prog: SharedValue<number>, drag: SharedValue<number>) => {
     return (
-      <View style={[styles.rightActionContainer, { backgroundColor: '#FF3B30' }]}>
+      <Pressable
+        style={[styles.rightActionContainer, { backgroundColor: '#FF3B30' }]}
+        onPress={() => {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+          onDelete?.(chat.id);
+        }}
+        hitSlop={12}
+        accessibilityRole="button"
+        accessibilityLabel="Удалить чат"
+      >
         <Ionicons name="trash-outline" size={24} color="#FFF" />
-      </View>
+      </Pressable>
     );
   };
 
   const renderRightActions = (prog: SharedValue<number>, drag: SharedValue<number>) => {
     return (
-      <View style={[styles.leftActionContainer, { backgroundColor: colors.primary }]}>
-        <Ionicons name="pin-outline" size={24} color="#FFF" />
-      </View>
+      <Pressable
+        style={[styles.leftActionContainer, { backgroundColor: colors.primary }]}
+        onPress={() => {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          onPin?.(chat.id, chat.isPinned || false);
+        }}
+        hitSlop={12}
+        accessibilityRole="button"
+        accessibilityLabel={chat.isPinned ? 'Открепить чат' : 'Закрепить чат'}
+      >
+        <Ionicons name={chat.isPinned ? 'pin-outline' : 'pin'} size={24} color="#FFF" />
+      </Pressable>
     );
   };
 
@@ -49,13 +91,44 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress }: 
   const avatar = chat.isGroup ? chat.groupAvatar : otherUser?.avatar;
   const isOnline = chat.isGroup ? false : otherUser?.isOnline || false;
 
-  const lastMessageText = chat.lastMessage
-    ? chat.lastMessage.type === 'text'
-      ? chat.lastMessage.text
-      : `[${chat.lastMessage.type}]`
-    : 'Нет сообщений';
+  const lastMessage = chat.lastMessage;
+  const isOwnLastMessage = Boolean(lastMessage && currentUserId && lastMessage.senderId === currentUserId);
+  // В группах всегда показываем, кто говорил (как в Telegram): «Вы: …» / «Имя: …»
+  const senderPrefix = chat.isGroup && lastMessage
+    ? isOwnLastMessage
+      ? 'Вы: '
+      : `${chat.participants.find(p => p.id === lastMessage.senderId)?.name || 'Участник'}: `
+    : '';
 
-  const timeText = chat.lastMessage ? formatLastSeen(chat.lastMessage.createdAt) : '';
+  let previewText = 'Нет сообщений';
+  let previewIcon: string | null = null;
+  let previewDraft = false;
+
+  if (draft) {
+    previewDraft = true;
+    previewIcon = 'create-outline';
+    previewText = draft.replace(/\s+/g, ' ').trim();
+  } else if (lastMessage) {
+    const meta = ATTACHMENT_META[lastMessage.type];
+    if (lastMessage.type === 'text') {
+      previewText = senderPrefix + lastMessage.text;
+    } else if (meta) {
+      previewIcon = meta.icon;
+      const body = lastMessage.text.trim();
+      previewText = senderPrefix + (body || meta.label);
+    } else {
+      previewText = senderPrefix + lastMessage.text;
+    }
+  }
+
+  // Время последнего сообщения: «14:30» сегодня, «Вчера», день недели, дата —
+  // как привыкли читать список в Telegram/WhatsApp.
+  const timeText = lastMessage ? formatMessageTime(lastMessage.createdAt) : '';
+
+  // Для замьюченных чатов счётчик серый — красный значок означает «важно».
+  const mutedBadgeColor = isDark ? '#5B6673' : '#6B7280';
+  const draftColor = isDark ? '#FF9E8A' : '#C2410C';
+  const hasUnread = chat.unreadCount > 0;
 
   return (
     <Swipeable
@@ -64,8 +137,17 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress }: 
       overshootFriction={8}
     >
       <Pressable
-        style={styles.container}
+        style={({ pressed }) => [
+          styles.container,
+          {
+            backgroundColor: hasUnread && !chat.isMuted ? colors.primary + '16' : colors.surface + '55',
+            borderColor: hasUnread && !chat.isMuted ? colors.primary + '42' : colors.border + '88',
+          },
+          pressed && styles.containerPressed,
+        ]}
         onPress={() => onPress(chat.id)}
+        accessibilityRole="button"
+        accessibilityLabel={`${name}. ${previewText}`}
       >
         <View style={styles.avatarContainer}>
           <Avatar uri={avatar} name={name} size="md" showOnline isOnline={isOnline} />
@@ -76,23 +158,39 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress }: 
             <Text style={[styles.nameText, { color: colors.text }]} numberOfLines={1}>
               {name}
             </Text>
-            <Text style={[styles.timeText, { color: colors.textTertiary }]}>
+            <Text style={[styles.timeText, { color: hasUnread && !chat.isMuted ? colors.primary : colors.textTertiary }]}>
               {timeText}
             </Text>
           </View>
 
           <View style={styles.messageRow}>
-            <Text
-              style={[
-                styles.messageText,
-                { color: chat.unreadCount > 0 ? colors.text : colors.textSecondary },
-                chat.unreadCount > 0 && styles.messageTextUnread,
-              ]}
-              numberOfLines={2}
-            >
-              {lastMessageText}
-            </Text>
-            
+            <View style={styles.previewContainer}>
+              {previewIcon && (
+                <Ionicons
+                  name={previewIcon as any}
+                  size={14}
+                  color={previewDraft ? draftColor : colors.textTertiary}
+                  style={styles.previewIcon}
+                />
+              )}
+              <Text
+                style={[
+                  styles.messageText,
+                  {
+                    color: previewDraft
+                      ? draftColor
+                      : hasUnread
+                        ? colors.text
+                        : colors.textSecondary,
+                  },
+                  hasUnread && !previewDraft && styles.messageTextUnread,
+                ]}
+                numberOfLines={2}
+              >
+                {previewText}
+              </Text>
+            </View>
+
             <View style={styles.metaContainer}>
               {chat.isSecret && (
                 <Ionicons
@@ -118,7 +216,13 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress }: 
                   style={styles.muteIcon}
                 />
               )}
-              {chat.unreadCount > 0 && <Badge count={chat.unreadCount} size="sm" />}
+              {hasUnread && (
+                <Badge
+                  count={chat.unreadCount}
+                  size="sm"
+                  color={chat.isMuted ? mutedBadgeColor : undefined}
+                />
+              )}
             </View>
           </View>
         </View>
@@ -140,49 +244,74 @@ const styles = StyleSheet.create({
   },
   container: {
     flexDirection: 'row',
-    paddingHorizontal: Layout.spacing.lg,
-    paddingVertical: Layout.spacing.md,
+    marginHorizontal: Layout.spacing.md,
+    marginVertical: 4,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: 10,
     alignItems: 'center',
+    // 22 → 14: строка чата в Telegram — почти прямая, «капля» с радиусом 22 выглядела толще.
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  containerPressed: {
+    opacity: 0.72,
   },
   avatarContainer: {
     marginRight: Layout.spacing.md,
   },
   contentContainer: {
     flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
   },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: Layout.spacing.xs,
   },
   nameText: {
-    fontSize: Layout.fontSize.lg,
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: Layout.fontWeight.semibold,
     flex: 1,
+    flexShrink: 1,
     marginRight: Layout.spacing.sm,
   },
   timeText: {
-    fontSize: Layout.fontSize.xs,
+    fontSize: 12,
+    fontWeight: Layout.fontWeight.regular,
+    flexShrink: 0,
   },
   messageRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  messageText: {
-    fontSize: Layout.fontSize.md,
+  previewContainer: {
     flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     marginRight: Layout.spacing.sm,
+  },
+  previewIcon: {
+    marginTop: 3,
+    marginRight: 4,
+  },
+  messageText: {
+    fontSize: 14,
+    fontWeight: Layout.fontWeight.regular,
+    flex: 1,
+    flexShrink: 1,
     lineHeight: 20,
   },
   messageTextUnread: {
-    fontWeight: '500',
+    fontWeight: Layout.fontWeight.medium,
   },
   metaContainer: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: Layout.spacing.xs,
   },
   secretIcon: {

@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { AppButton } from '@/components/ui';
+import { platformAlert } from '@/lib/platformAlert';
 
 export default function PremiumScreen() {
   const { colors } = useAppTheme();
@@ -53,13 +54,16 @@ export default function PremiumScreen() {
         <AppButton 
           title="Оформить за $4.99 / мес" 
           onPress={() => {
-            alert('Покупка Premium!');
-            router.back();
+            // Честный статус: платёжный провайдер не подключён, покупки нет.
+            platformAlert(
+              'Оплата пока не подключена',
+              'Подписка Premium не оформлена: интеграция с платёжным сервисом ещё не настроена. Мы не списываем деньги.'
+            );
           }} 
           style={styles.subscribeButton}
         />
         <Text style={styles.termsText}>
-          Отменить подписку можно в любой момент в настройках.
+          Оплата не производится: покупка подписки ещё не подключена.
         </Text>
       </ScrollView>
     </SafeAreaView>

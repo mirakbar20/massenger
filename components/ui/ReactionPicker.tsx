@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, StyleSheet, Pressable, Text } from 'react-native';
 import Animated, { 
   useSharedValue, 
@@ -13,6 +13,11 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+const ALL_REACTIONS = [
+  ...QUICK_REACTIONS,
+  '👏', '🎉', '🔥', '😍', '🤔', '🤯', '😎', '🥳', '😡', '💔', '✅', '❌',
+  '💯', '🙌', '👀', '💪', '🤝', '😴', '🤗', '😱', '😭', '🤦', '🤷', '🚀',
+];
 
 interface ReactionPickerProps {
   onSelectReaction: (emoji: string) => void;
@@ -22,6 +27,7 @@ interface ReactionPickerProps {
 export function ReactionPicker({ onSelectReaction, onDismiss }: ReactionPickerProps) {
   const scale = useSharedValue(0.5);
   const opacity = useSharedValue(0);
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -47,7 +53,7 @@ export function ReactionPicker({ onSelectReaction, onDismiss }: ReactionPickerPr
         
         <View style={styles.container}>
           <Animated.View style={[styles.pickerBox, animatedStyle]}>
-            {QUICK_REACTIONS.map((emoji, index) => (
+            {(expanded ? ALL_REACTIONS : QUICK_REACTIONS).map((emoji, index) => (
               <ReactionButton 
                 key={emoji} 
                 emoji={emoji} 
@@ -55,15 +61,16 @@ export function ReactionPicker({ onSelectReaction, onDismiss }: ReactionPickerPr
                 onPress={() => handleSelect(emoji)} 
               />
             ))}
-            <Pressable 
-              style={styles.moreButton} 
+            <Pressable
+              style={styles.moreButton}
               onPress={() => {
                 Haptics.selectionAsync();
-                // TODO: Open full emoji picker
-                onDismiss();
+                setExpanded((value) => !value);
               }}
+              accessibilityRole="button"
+              accessibilityLabel={expanded ? 'Свернуть реакции' : 'Показать больше реакций'}
             >
-              <Ionicons name="add" size={24} color="#FFF" />
+              <Ionicons name={expanded ? 'chevron-up' : 'add'} size={24} color="#FFF" />
             </Pressable>
           </Animated.View>
         </View>
@@ -106,6 +113,9 @@ const styles = StyleSheet.create({
   },
   pickerBox: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    maxWidth: 360,
     alignItems: 'center',
     backgroundColor: 'rgba(30, 30, 30, 0.85)',
     paddingHorizontal: 16,

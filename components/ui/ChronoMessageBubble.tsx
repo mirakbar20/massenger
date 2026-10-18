@@ -142,11 +142,11 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   lockedBubble: {
-    padding: 16,
-    borderRadius: 20,
+    padding: 12,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(0,0,0,0.05)',
   },
   icon: {

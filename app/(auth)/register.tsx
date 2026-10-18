@@ -4,17 +4,17 @@
 
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  SafeAreaView,
-  ScrollView,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  Alert,
-  ActivityIndicator,
+View,
+Text,
+StyleSheet,
+ScrollView,
+KeyboardAvoidingView,
+Platform,
+Pressable,
+Alert,
+ActivityIndicator,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -28,6 +28,9 @@ import {
 } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
+import { platformAlert } from '@/lib/platformAlert';
 
 export default function RegisterScreen() {
   const { colors } = useAppTheme();
@@ -37,6 +40,7 @@ export default function RegisterScreen() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [socialLoading, setSocialLoading] = useState<'google' | 'apple' | null>(null);
 
   // Username validation state
   const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
@@ -122,33 +126,65 @@ export default function RegisterScreen() {
       });
 
       if (error) {
-        Alert.alert('Ошибка регистрации', error.message);
+        platformAlert('Ошибка регистрации', error.message);
       } else if (data.session) {
         // Update profile with username & full name
         if (data.user) {
           await supabase.from('profiles').update({ username: username.toLowerCase(), full_name: name.trim() }).eq('id', data.user.id);
         }
-        Alert.alert('Успех', 'Регистрация прошла успешно!');
+        platformAlert('Успех', 'Регистрация прошла успешно!');
       } else if (data.user && !data.session) {
         // Update profile with username even if email confirmation needed
         await supabase.from('profiles').update({ username: username.toLowerCase(), full_name: name.trim() }).eq('id', data.user.id);
-        Alert.alert(
+        platformAlert(
           'Подтвердите email',
           'Аккаунт создан! Проверьте вашу почту для подтверждения email.',
           [{ text: 'OK', onPress: () => router.replace('/(auth)/login') }]
         );
       } else {
-        Alert.alert('Ошибка', 'Неизвестная ошибка при регистрации.');
+        platformAlert('Ошибка', 'Неизвестная ошибка при регистрации.');
       }
     } catch (err: any) {
-      Alert.alert('Ошибка', err?.message || 'Произошла непредвиденная ошибка.');
+      platformAlert('Ошибка', err?.message || 'Произошла непредвиденная ошибка.');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSocialRegister = (provider: string) => {
-    Alert.alert('Скоро', `Регистрация через ${provider} будет доступна в следующем обновлении.`);
+  const handleSocialRegister = async (provider: 'google' | 'apple') => {
+    setSocialLoading(provider);
+    try {
+      const redirectUrl = Linking.createURL('/');
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo: redirectUrl, skipBrowserRedirect: true },
+      });
+      if (error) throw error;
+      if (!data?.url) throw new Error('Не удалось получить ссылку авторизации.');
+
+      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectUrl);
+      if (result.type !== 'success') return;
+
+      const callbackUrl = new URL(result.url);
+      const hashParams = callbackUrl.hash
+        ? Object.fromEntries(new URLSearchParams(callbackUrl.hash.slice(1)))
+        : {};
+      if (hashParams.access_token) {
+        const { error: sessionError } = await supabase.auth.setSession({
+          access_token: hashParams.access_token,
+          refresh_token: hashParams.refresh_token || '',
+        });
+        if (sessionError) throw sessionError;
+      } else if (callbackUrl.searchParams.get('code')) {
+        const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(callbackUrl.searchParams.get('code')!);
+        if (exchangeError) throw exchangeError;
+      }
+    } catch (err: any) {
+      if (__DEV__) console.error(`[${provider} registration] Error:`, err);
+      platformAlert('Ошибка', err?.message || `Не удалось зарегистрироваться через ${provider}.`);
+    } finally {
+      setSocialLoading(null);
+    }
   };
 
   const getUsernameHint = () => {
@@ -325,10 +361,12 @@ export default function RegisterScreen() {
             <SocialButton
               provider="google"
               onPress={() => handleSocialRegister('google')}
+              loading={socialLoading === 'google'}
             />
             <SocialButton
               provider="apple"
               onPress={() => handleSocialRegister('apple')}
+              loading={socialLoading === 'apple'}
             />
           </View>
 
@@ -361,13 +399,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: Layout.spacing['2xl'],
     paddingTop: Platform.OS === 'android' ? Layout.spacing['4xl'] : Layout.spacing.lg,
     paddingBottom: Layout.spacing['3xl'],
-    ...Platform.select({
-      web: {
-        maxWidth: 460,
-        alignSelf: 'center' as const,
-        width: '100%',
-      },
-    }),
+    maxWidth: 460,
+    alignSelf: 'center' as const,
+    width: '100%',
   },
   backButton: {
     width: 40,

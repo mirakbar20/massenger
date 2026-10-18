@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Switch, ScrollView, Pressable, Alert } from 'react-native';
+import { View, Text, StyleSheet, Switch, ScrollView, Pressable, Alert, Platform } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -9,16 +10,21 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 import { Divider } from '@/components/ui';
 import { platformAlert } from '@/lib/platformAlert';
 import * as LocalAuthentication from 'expo-local-authentication';
+import { clearPin } from '@/lib/pinStorage';
+import * as Clipboard from 'expo-clipboard';
+import { supabase } from '@/lib/supabase';
 
 export default function PrivacySettingsScreen() {
   const { colors } = useAppTheme();
-  const { profile, updateProfile } = useAuthStore();
-  const { appLock, biometricLock, pinCode, setSetting } = useSettingsStore();
+  const insets = useSafeAreaInsets();
+  const { profile, user, updateProfile, signOut } = useAuthStore();
+  const { appLock, biometricLock, hasPinCode, setSetting } = useSettingsStore();
   
   const [readReceipts, setReadReceipts] = useState(profile?.privacySettings?.readReceipts ?? true);
   const [lastSeen, setLastSeen] = useState<'all' | 'contacts' | 'none'>(profile?.privacySettings?.lastSeen || 'all');
   const [groupInvites, setGroupInvites] = useState<'all' | 'contacts' | 'none'>(profile?.privacySettings?.groupInvites || 'all');
   const [hasBiometric, setHasBiometric] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -27,6 +33,76 @@ export default function PrivacySettingsScreen() {
       setHasBiometric(has && enrolled);
     })();
   }, []);
+
+  const handleExportData = async () => {
+    if (!user || isExporting) return;
+    setIsExporting(true);
+    try {
+      const [{ data: ownProfile, error: profileError }, { data: memberships, error: membershipError }] = await Promise.all([
+        supabase.from('profiles').select('id,username,full_name,avatar_url,phone,birthday,bio,created_at').eq('id', user.id).maybeSingle(),
+        supabase.from('chat_participants').select('chat_id').eq('user_id', user.id),
+      ]);
+      if (profileError) throw profileError;
+      if (membershipError) throw membershipError;
+
+      const chatIds = (memberships || []).map((item) => item.chat_id);
+      const [{ data: chats, error: chatsError }, { data: messages, error: messagesError }] = chatIds.length > 0
+        ? await Promise.all([
+            supabase.from('chats').select('id,type,name,username,created_at').in('id', chatIds),
+            supabase.from('messages').select('id,chat_id,sender_id,content,type,status,created_at,metadata').in('chat_id', chatIds).order('created_at', { ascending: true }),
+          ])
+        : [{ data: [], error: null }, { data: [], error: null }];
+      if (chatsError) throw chatsError;
+      if (messagesError) throw messagesError;
+
+      const json = JSON.stringify({
+        exportedAt: new Date().toISOString(),
+        account: { id: user.id, email: user.email || null },
+        profile: ownProfile,
+        chats: chats || [],
+        messages: messages || [],
+      }, null, 2);
+
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `messenger-export-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+      } else {
+        await Clipboard.setStringAsync(json);
+      }
+      platformAlert('Экспорт готов', Platform.OS === 'web' ? 'JSON-файл скачан.' : 'JSON скопирован в буфер обмена.');
+    } catch (error: any) {
+      platformAlert('Ошибка экспорта', error?.message || 'Не удалось собрать данные аккаунта.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleDeleteAccount = () => {
+    platformAlert('Удалить аккаунт?', 'Все ваши данные будут удалены навсегда. Действие нельзя отменить.', [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Удалить',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            const { error } = await supabase.functions.invoke('delete-account');
+            if (error) throw error;
+            await signOut();
+            platformAlert('Аккаунт удалён', 'Все серверные данные аккаунта удалены.');
+          } catch (error: any) {
+            platformAlert('Ошибка удаления', error?.message || 'Не удалось удалить аккаунт.');
+          }
+        },
+      },
+    ]);
+  };
 
   const handleToggleReadReceipts = async (value: boolean) => {
     setReadReceipts(value);
@@ -39,26 +115,78 @@ export default function PrivacySettingsScreen() {
     });
   };
 
-  const OptionRow = ({ title, value, options, onSelect }: any) => (
-    <Pressable style={styles.row}>
-      <Text style={[styles.rowTitle, { color: colors.text }]}>{title}</Text>
-      <View style={styles.rowRight}>
-        <Text style={[styles.rowValue, { color: colors.primary }]}>
-          {options[value]}
-        </Text>
-        <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+  const handleSelectLastSeen = async (value: 'all' | 'contacts' | 'none') => {
+    setLastSeen(value);
+    await updateProfile({
+      privacySettings: { lastSeen: value, groupInvites, readReceipts },
+    });
+  };
+
+  const handleSelectGroupInvites = async (value: 'all' | 'contacts' | 'none') => {
+    setGroupInvites(value);
+    await updateProfile({
+      privacySettings: { lastSeen, groupInvites: value, readReceipts },
+    });
+  };
+
+  // Expandable option row: tap to open the list of values, tap a value to save
+  const [expandedRow, setExpandedRow] = useState<string | null>(null);
+
+  const OptionRow = ({ title, value, options, onSelect }: {
+    title: string;
+    value: string;
+    options: Record<string, string>;
+    onSelect: (v: any) => void;
+  }) => {
+    const isExpanded = expandedRow === title;
+    return (
+      <View>
+        <Pressable
+          style={styles.row}
+          onPress={() => setExpandedRow(isExpanded ? null : title)}
+        >
+          <Text style={[styles.rowTitle, { color: colors.text }]}>{title}</Text>
+          <View style={styles.rowRight}>
+            <Text style={[styles.rowValue, { color: colors.primary }]}>
+              {options[value]}
+            </Text>
+            <Ionicons
+              name={isExpanded ? 'chevron-down' : 'chevron-forward'}
+              size={20}
+              color={colors.textSecondary}
+            />
+          </View>
+        </Pressable>
+        {isExpanded && Object.entries(options).map(([key, label]) => (
+          <Pressable
+            key={key}
+            style={[styles.optionChoice, key === value && { backgroundColor: colors.primary + '15' }]}
+            onPress={() => {
+              onSelect(key);
+              setExpandedRow(null);
+            }}
+          >
+            <Text style={[styles.optionChoiceText, { color: key === value ? colors.primary : colors.text }]}>
+              {label}
+            </Text>
+            {key === value && (
+              <Ionicons name="checkmark" size={20} color={colors.primary} />
+            )}
+          </Pressable>
+        ))}
       </View>
-    </Pressable>
-  );
+    );
+  };
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border, paddingTop: insets.top + 8 }]}>
+        <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={12}>
           <Ionicons name="chevron-back" size={28} color={colors.primary} />
-          <Text style={[styles.backText, { color: colors.primary }]}>Настройки</Text>
+          <Text style={[styles.backText, { color: colors.primary }]}>Назад</Text>
         </Pressable>
         <Text style={[styles.title, { color: colors.text }]}>Конфиденциальность</Text>
+        <View style={styles.headerRightPlaceholder} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
@@ -68,14 +196,14 @@ export default function PrivacySettingsScreen() {
             title="Последняя активность"
             value={lastSeen}
             options={{ 'all': 'Все', 'contacts': 'Мои контакты', 'none': 'Никто' }}
-            onSelect={setLastSeen}
+            onSelect={handleSelectLastSeen}
           />
           <Divider marginLeft={16} />
           <OptionRow
             title="Группы и каналы"
             value={groupInvites}
             options={{ 'all': 'Все', 'contacts': 'Мои контакты', 'none': 'Никто' }}
-            onSelect={setGroupInvites}
+            onSelect={handleSelectGroupInvites}
           />
         </View>
 
@@ -96,7 +224,7 @@ export default function PrivacySettingsScreen() {
 
         <Text style={[styles.sectionTitle, { color: colors.primary }]}>БЕЗОПАСНОСТЬ</Text>
         <View style={[styles.card, { backgroundColor: colors.surface }]}>
-          <Pressable style={styles.row} onPress={() => platformAlert('2FA', 'Будет доступно в следующем обновлении')}>
+          <Pressable style={styles.row} onPress={() => router.push('/settings/two-factor' as any)}>
             <View style={styles.switchInfo}>
               <Text style={[styles.rowTitle, { color: colors.text }]}>Двухфакторная аутентификация</Text>
               <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>Дополнительная защита аккаунта</Text>
@@ -106,7 +234,7 @@ export default function PrivacySettingsScreen() {
             </View>
           </Pressable>
           <Divider marginLeft={16} />
-          <Pressable style={styles.row} onPress={() => platformAlert('Заблокированные', 'Список пуст')}>
+          <Pressable style={styles.row} onPress={() => router.push('/settings/blocked' as any)}>
             <View style={styles.switchInfo}>
               <Text style={[styles.rowTitle, { color: colors.text }]}>Заблокированные пользователи</Text>
               <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>Управление блокировками</Text>
@@ -116,7 +244,7 @@ export default function PrivacySettingsScreen() {
             </View>
           </Pressable>
           <Divider marginLeft={16} />
-          <Pressable style={styles.row} onPress={() => platformAlert('Сессии', '1 активная сессия')}>
+          <Pressable style={styles.row} onPress={() => router.push('/settings/sessions' as any)}>
             <View style={styles.switchInfo}>
               <Text style={[styles.rowTitle, { color: colors.text }]}>Активные сессии</Text>
               <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>Устройства где вы вошли</Text>
@@ -134,25 +262,26 @@ export default function PrivacySettingsScreen() {
             <View style={styles.switchInfo}>
               <Text style={[styles.rowTitle, { color: colors.text }]}>Блокировка по PIN</Text>
               <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>
-                {pinCode ? 'Приложение будет запрашивать PIN при открытии' : 'Сначала установите PIN-код'}
+                {hasPinCode ? 'Приложение будет запрашивать PIN при открытии' : 'Сначала установите PIN-код'}
               </Text>
             </View>
             <Switch
               value={appLock}
               onValueChange={(val) => {
-                if (val && !pinCode) {
+                if (val && !hasPinCode) {
                   // No PIN set yet → go to set-pin screen
                   router.push('/settings/set-pin' as any);
                 } else if (!val) {
-                  Alert.alert(
+                  platformAlert(
                     'Отключить блокировку?',
                     'Приложение больше не будет запрашивать PIN.',
                     [
                       { text: 'Отмена', style: 'cancel' },
                       { text: 'Отключить', style: 'destructive', onPress: () => {
                         setSetting('appLock', false);
-                        setSetting('pinCode', null);
+                        setSetting('hasPinCode', false);
                         setSetting('biometricLock', false);
+                        clearPin();
                       }},
                     ]
                   );
@@ -165,7 +294,7 @@ export default function PrivacySettingsScreen() {
           </View>
 
           {/* Set / Change PIN */}
-          {appLock && pinCode && (
+          {appLock && hasPinCode && (
             <>
               <Divider marginLeft={16} />
               <Pressable style={styles.row} onPress={() => router.push('/settings/set-pin' as any)}>
@@ -178,7 +307,7 @@ export default function PrivacySettingsScreen() {
           )}
 
           {/* Biometrics — only show if device supports it and appLock is on */}
-          {appLock && pinCode && hasBiometric && (
+          {appLock && hasPinCode && hasBiometric && (
             <>
               <Divider marginLeft={16} />
               <View style={styles.switchRow}>
@@ -200,7 +329,7 @@ export default function PrivacySettingsScreen() {
 
         <Text style={[styles.sectionTitle, { color: colors.primary }]}>ДАННЫЕ</Text>
         <View style={[styles.card, { backgroundColor: colors.surface }]}>
-          <Pressable style={styles.row} onPress={() => platformAlert('Экспорт', 'Запрос отправлен на почту')}>
+          <Pressable style={styles.row} onPress={handleExportData} disabled={isExporting}>
             <View style={styles.switchInfo}>
               <Text style={[styles.rowTitle, { color: colors.text }]}>Экспорт данных</Text>
               <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>Скачать копию ваших данных</Text>
@@ -210,9 +339,7 @@ export default function PrivacySettingsScreen() {
             </View>
           </Pressable>
           <Divider marginLeft={16} />
-          <Pressable style={styles.row} onPress={() => {
-            platformAlert('Удалить аккаунт', 'Действие необратимо.');
-          }}>
+          <Pressable style={styles.row} onPress={handleDeleteAccount}>
             <View style={styles.switchInfo}>
               <Text style={[styles.rowTitle, { color: '#EF4444' }]}>Удалить аккаунт</Text>
               <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>Полное удаление аккаунта</Text>
@@ -232,26 +359,27 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingTop: 50,
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
     paddingBottom: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    position: 'absolute',
-    left: 8,
-    top: 50,
-    zIndex: 1,
+    gap: 4,
+    minWidth: 70,
   },
   backText: {
     fontSize: 16,
   },
   title: {
-    flex: 1,
-    textAlign: 'center',
     fontSize: 18,
     fontWeight: '600',
+    textAlign: 'center',
+  },
+  headerRightPlaceholder: {
+    minWidth: 70,
   },
   content: {
     padding: 16,
@@ -297,6 +425,16 @@ const styles = StyleSheet.create({
   rowDescription: {
     fontSize: 13,
     marginTop: 2,
+  },
+  optionChoice: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 32,
+  },
+  optionChoiceText: {
+    fontSize: 15,
   },
   footerText: {
     fontSize: 13,

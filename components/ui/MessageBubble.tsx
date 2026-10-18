@@ -3,8 +3,11 @@
 // ============================================================
 
 import React from 'react';
-import { View, Text, StyleSheet, Pressable, Platform } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Platform, ScrollView, Linking } from 'react-native';
+import { Image } from 'expo-image';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+
+const AnimatedImage = Animated.createAnimatedComponent(Image);
 import { Swipeable } from 'react-native-gesture-handler';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
@@ -16,6 +19,8 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 import { useChatStore } from '@/store/useChatStore';
 import { translateText } from '@/utils/translation';
 import { ActivityIndicator } from 'react-native';
+import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { useVideoPlayer, VideoView } from 'expo-video';
 
 interface MessageBubbleProps {
   message: Message;
@@ -28,6 +33,133 @@ interface MessageBubbleProps {
   repliedMessage?: Message;
   onLongPress?: (message: Message) => void;
   onSwipeToReply?: (message: Message) => void;
+  onRetry?: (message: Message) => void;
+}
+
+function formatAudioTime(seconds: number) {
+  const safeSeconds = Math.max(0, Math.floor(seconds || 0));
+  return `${Math.floor(safeSeconds / 60)}:${String(safeSeconds % 60).padStart(2, '0')}`;
+}
+
+// Палитра имён отправителей, как в Telegram: цвет определяется ником.
+const SENDER_COLORS_DARK = ['#E17076', '#7BC862', '#65AADD', '#A695E7', '#EE7AAE', '#FAA774'];
+const SENDER_COLORS_LIGHT = ['#D14D4D', '#3E9B47', '#3A82D6', '#7E5BC7', '#C0559D', '#C9713A'];
+function senderColorFor(name?: string, isDark = true) {
+  if (!name) return (isDark ? SENDER_COLORS_DARK : SENDER_COLORS_LIGHT)[0];
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  const palette = isDark ? SENDER_COLORS_DARK : SENDER_COLORS_LIGHT;
+  return palette[Math.abs(hash) % palette.length];
+}
+
+function VoiceMessage({ message, isOwn, colors }: { message: Message; isOwn: boolean; colors: any }) {
+  const player = useAudioPlayer(message.text || undefined, { updateInterval: 200 });
+  const status = useAudioPlayerStatus(player);
+  const fallbackDuration = Number(message.metadata?.duration) || 0;
+  const duration = status.duration || fallbackDuration;
+  const progress = duration > 0 ? Math.min(1, Math.max(0, status.currentTime / duration)) : 0;
+
+  const togglePlayback = async () => {
+    if (!message.text || !status.isLoaded) return;
+    try {
+      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+      if (status.playing) {
+        player.pause();
+      } else {
+        if (status.didJustFinish || (duration > 0 && status.currentTime >= duration)) {
+          await player.seekTo(0);
+        }
+        player.play();
+      }
+    } catch (error) {
+      if (__DEV__) console.warn('Unable to play voice message:', error);
+    }
+  };
+
+  return (
+    <Pressable
+      style={styles.voiceContainer}
+      onPress={togglePlayback}
+      accessibilityRole="button"
+      accessibilityLabel={status.playing ? 'Поставить голосовое сообщение на паузу' : 'Воспроизвести голосовое сообщение'}
+    >
+      <Ionicons
+        name={status.playing ? 'pause-circle' : status.isBuffering ? 'hourglass-outline' : 'play-circle'}
+        size={32}
+        color={isOwn ? '#FFFFFF' : colors.primary}
+      />
+      <View style={styles.voiceProgress}>
+        <View style={[styles.voiceProgressBar, { backgroundColor: isOwn ? 'rgba(255,255,255,0.3)' : colors.border }]}>
+          <View style={[styles.voiceProgressFill, { backgroundColor: isOwn ? '#FFFFFF' : colors.primary, width: `${progress * 100}%` }]} />
+        </View>
+        <Text style={[styles.voiceTime, { color: isOwn ? 'rgba(255,255,255,0.8)' : colors.textTertiary }]}>
+          {formatAudioTime(status.currentTime)} / {formatAudioTime(duration)}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+function FileMessage({ message, isOwn, colors }: { message: Message; isOwn: boolean; colors: any }) {
+  const fileName = message.metadata?.name || 'Файл';
+  const fileSize = Number(message.metadata?.size || 0);
+  const readableSize = fileSize > 1024 * 1024
+    ? `${(fileSize / (1024 * 1024)).toFixed(1)} МБ`
+    : fileSize > 1024 ? `${Math.ceil(fileSize / 1024)} КБ` : '';
+
+  return (
+    <Pressable
+      style={styles.fileContainer}
+      onPress={() => message.text && Linking.openURL(message.text).catch(() => undefined)}
+    >
+      <View style={[styles.fileIcon, { backgroundColor: isOwn ? 'rgba(255,255,255,0.18)' : colors.primary + '22' }]}>
+        <Ionicons name="document-text" size={25} color={isOwn ? '#FFFFFF' : colors.primary} />
+      </View>
+      <View style={styles.fileInfo}>
+        <Text style={[styles.fileName, { color: isOwn ? '#FFFFFF' : colors.text }]} numberOfLines={2}>{fileName}</Text>
+        {!!readableSize && <Text style={[styles.fileSize, { color: isOwn ? 'rgba(255,255,255,0.75)' : colors.textSecondary }]}>{readableSize}</Text>}
+      </View>
+      <Ionicons name="download-outline" size={21} color={isOwn ? '#FFFFFF' : colors.primary} />
+    </Pressable>
+  );
+}
+
+function VideoNoteMessage({ message, isOwn, colors }: { message: Message; isOwn: boolean; colors: any }) {
+  const player = useVideoPlayer(message.text || null, (videoPlayer) => {
+    videoPlayer.loop = false;
+  });
+  const [isPlaying, setIsPlaying] = React.useState(false);
+
+  const togglePlayback = () => {
+    if (!message.text) return;
+    if (isPlaying) {
+      player.pause();
+      setIsPlaying(false);
+    } else {
+      player.play();
+      setIsPlaying(true);
+    }
+  };
+
+  return (
+    <Pressable onPress={togglePlayback} style={styles.videoNoteContainer} accessibilityRole="button">
+      <VideoView
+        player={player}
+        style={styles.videoNote}
+        contentFit="cover"
+        nativeControls={false}
+      />
+      <View style={styles.videoNoteOverlay}>
+        {!isPlaying && <Ionicons name="play" size={32} color="#FFFFFF" />}
+        <View style={styles.videoNoteBadge}>
+          <Ionicons name="videocam" size={13} color={isOwn ? '#FFFFFF' : colors.primary} />
+          <Text style={[styles.videoNoteDuration, { color: isOwn ? '#FFFFFF' : colors.text }]}>
+            {formatAudioTime(Number(message.metadata?.duration) || 0)}
+          </Text>
+        </View>
+      </View>
+    </Pressable>
+  );
 }
 
 export const MessageBubble = React.memo(function MessageBubble({ 
@@ -41,6 +173,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   repliedMessage,
   onLongPress,
   onSwipeToReply,
+  onRetry,
 }: MessageBubbleProps) {
   const { colors, isDark } = useAppTheme();
   const [isRevealed, setIsRevealed] = React.useState(false);
@@ -71,17 +204,20 @@ export const MessageBubble = React.memo(function MessageBubble({
 
   const renderLeftActions = () => {
     return (
-      <View style={{ justifyContent: 'center', paddingLeft: 16 }}>
-        <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(0,0,0,0.1)', alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="arrow-undo" size={20} color={colors.textSecondary} />
+      <View style={styles.swipeReplyAction}>
+        <View style={[styles.swipeReplyIcon, { backgroundColor: colors.surfaceSecondary }]}>
+          <Ionicons name="arrow-undo" size={18} color={colors.primary} />
         </View>
       </View>
     );
   };
 
+  const displayText = message.translatedText && !showOriginal ? message.translatedText : (message.text || '');
+  const maskedText = displayText.replace(/./g, '█');
+
   return (
     <Animated.View
-      entering={FadeInDown.duration(300).springify()}
+      entering={FadeInDown.duration(200).springify()}
       style={[
         styles.container,
         isOwn ? styles.containerOwn : styles.containerOther,
@@ -90,20 +226,19 @@ export const MessageBubble = React.memo(function MessageBubble({
       {isGroup && !isOwn && (
         <View style={styles.groupAvatarContainer}>
           {showTail ? (
-            <Avatar uri={senderAvatar} name={senderName || 'User'} size="sm" />
+            <Avatar uri={senderAvatar} name={senderName || 'User'} size="md" />
           ) : (
-            <View style={{ width: 28 }} />
+            <View style={{ width: 44 }} />
           )}
         </View>
       )}
       
-      <View style={{ flex: 1, alignItems: isOwn ? 'flex-end' : 'flex-start' }}>
+      <View style={[styles.bubbleWrapper, isOwn ? styles.bubbleWrapperOwn : styles.bubbleWrapperOther]}>
         <Swipeable
           renderLeftActions={renderLeftActions}
           onSwipeableOpen={(direction) => {
             if (direction === 'left' && onSwipeToReply) {
               onSwipeToReply(message);
-              // Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); // Can add this later if needed
             }
           }}
           friction={2}
@@ -111,195 +246,239 @@ export const MessageBubble = React.memo(function MessageBubble({
         >
           <Pressable
             onLongPress={() => onLongPress?.(message)}
-        onPressIn={() => setIsRevealed(true)}
-        onPressOut={() => setIsRevealed(false)}
-        delayLongPress={500}
-        style={[
-          styles.bubble,
-          isOwn
-            ? [styles.bubbleOwn, { backgroundColor: colors.primary }]
-            : [styles.bubbleOther, { backgroundColor: colors.surfaceSecondary }],
-          showTail && (isOwn ? styles.tailOwn : { borderBottomLeftRadius: 0 }),
-        ]}
-      >
-        {/* Render tail for other user as a separate absolute view */}
-        {!isOwn && showTail && (
-          <View style={[styles.tailOtherView, { borderRightColor: colors.surfaceSecondary }]} />
-        )}
-        
-        {isGroup && !isOwn && showTail && (
-          <Text style={[styles.senderName, { color: colors.primary }]}>{senderName}</Text>
-        )}
-        
-        {repliedMessage && (
-          <View style={[styles.replyBubble, { borderLeftColor: colors.textSecondary }]}>
-            <Text style={[styles.replyName, { color: colors.textSecondary }]}>В ответ на сообщение</Text>
-            <Text style={[styles.replyText, { color: colors.textTertiary }]} numberOfLines={1}>
-              {repliedMessage.text || 'Вложение'}
-            </Text>
-          </View>
-        )}
-
-        {message.type === 'text' || !message.type ? (
-          <>
-            <Text
-              style={[
-                styles.messageText,
-                { color: isOwn ? '#FFFFFF' : colors.text },
-                isMasked && !isRevealed && { opacity: 0.8 },
-              ]}
-            >
-              {isMasked && !isRevealed 
-                ? (message.translatedText && !showOriginal ? message.translatedText : message.text).replace(/./g, '█') 
-                : (message.translatedText && !showOriginal ? message.translatedText : message.text)}
-            </Text>
-            {/* Translate Actions */}
-            {!isOwn && message.text && (
-              <View style={styles.translateContainer}>
-                {isTranslating ? (
-                  <ActivityIndicator size="small" color={colors.primary} />
-                ) : message.translatedText ? (
-                  <Pressable onPress={() => setShowOriginal(!showOriginal)}>
-                    <Text style={[styles.translateBtnText, { color: colors.primary }]}>
-                      {showOriginal ? 'Показать перевод' : 'Показать оригинал'}
-                    </Text>
-                  </Pressable>
-                ) : !autoTranslatePremium ? (
-                  <Pressable onPress={handleTranslate}>
-                    <Text style={[styles.translateBtnText, { color: colors.primary }]}>
-                      Aa Перевести ({nativeLanguage.toUpperCase()})
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            )}
-          </>
-          ) : message.type === 'image' ? (
-            <View style={styles.imageContainer}>
-              <Animated.Image 
-                source={{ uri: message.text }} 
-                style={[styles.messageImage, isMasked && !isRevealed && { opacity: 0.1 }]} 
-                sharedTransitionTag={`image-${message.id}`}
-              />
-              {isMasked && !isRevealed && (
-                 <View style={styles.maskedOverlay}>
-                   <Ionicons name="eye-off" size={24} color="#FFF" />
-                 </View>
-              )}
-            </View>
-          ) : message.type === 'voice' ? (
-            <View style={styles.voiceContainer}>
-              <Ionicons 
-                name="play-circle" 
-                size={32} 
-                color={isOwn ? '#FFFFFF' : colors.primary} 
-              />
-              <View style={styles.voiceProgress}>
-                <View style={[styles.voiceProgressBar, { backgroundColor: isOwn ? 'rgba(255,255,255,0.3)' : colors.border }]}>
-                  <View style={[styles.voiceProgressFill, { backgroundColor: isOwn ? '#FFFFFF' : colors.primary, width: '30%' }]} />
-                </View>
-                <Text style={[styles.voiceTime, { color: isOwn ? 'rgba(255,255,255,0.8)' : colors.textTertiary }]}>0:12</Text>
-              </View>
-            </View>
-          ) : message.type === 'poll' ? (
-            <View style={styles.pollContainer}>
-              <Text style={[styles.pollQuestion, { color: isOwn ? '#FFFFFF' : colors.text }]}>{message.text}</Text>
-              {message.metadata?.options?.map((option: any, index: number) => (
-                <View key={index} style={[styles.pollOption, { borderColor: isOwn ? 'rgba(255,255,255,0.3)' : colors.border }]}>
-                  <View style={[styles.pollOptionBar, { backgroundColor: isOwn ? 'rgba(255,255,255,0.2)' : colors.surface, width: `${option.percent || 0}%` }]} />
-                  <Text style={[styles.pollOptionText, { color: isOwn ? '#FFFFFF' : colors.text }]}>{option.text}</Text>
-                  <Text style={[styles.pollOptionPercent, { color: isOwn ? 'rgba(255,255,255,0.8)' : colors.textTertiary }]}>{option.percent || 0}%</Text>
-                </View>
-              ))}
-            </View>
-          ) : message.type === 'link' ? (
-            <View style={styles.linkContainer}>
-              <Text style={[styles.messageText, { color: isOwn ? '#FFFFFF' : colors.text, marginBottom: 8 }]}>{message.text}</Text>
-              <View style={[styles.linkPreview, { backgroundColor: isOwn ? 'rgba(0,0,0,0.1)' : colors.background }]}>
-                <View style={[styles.linkImagePlaceholder, { backgroundColor: isOwn ? 'rgba(0,0,0,0.2)' : colors.surfaceSecondary }]}>
-                  <Ionicons name={message.metadata?.siteName === 'Figma' ? 'logo-figma' : 'link'} size={24} color={isOwn ? '#FFFFFF' : colors.primary} />
-                </View>
-                <View style={styles.linkContent}>
-                  <Text style={[styles.linkTitle, { color: isOwn ? '#FFFFFF' : colors.text }]} numberOfLines={1}>{message.metadata?.title || 'Link Preview'}</Text>
-                  <Text style={[styles.linkDesc, { color: isOwn ? 'rgba(255,255,255,0.8)' : colors.textSecondary }]} numberOfLines={2}>{message.metadata?.description || 'No description available.'}</Text>
-                </View>
-              </View>
-            </View>
-          ) : message.type === 'task' ? (
-            <View style={styles.taskContainer}>
-              <View style={styles.taskHeader}>
-                <Ionicons name="checkbox" size={20} color="#3B82F6" />
-                <Text style={[styles.taskTitle, { color: isOwn ? '#FFFFFF' : colors.text }]}>{message.metadata?.title || 'Task'}</Text>
-              </View>
-              <View style={styles.taskBadges}>
-                <View style={[styles.taskBadge, { backgroundColor: '#2563EB' }]}>
-                  <Text style={styles.taskBadgeText}>{message.metadata?.status || 'In Progress'}</Text>
-                </View>
-                <View style={[styles.taskBadge, { backgroundColor: isOwn ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.05)' }]}>
-                  <Ionicons name="link" size={12} color={isOwn ? '#FFFFFF' : colors.textTertiary} />
-                  <Text style={[styles.taskBadgeText, { color: isOwn ? '#FFFFFF' : colors.textTertiary, marginLeft: 4 }]}>Linked</Text>
-                </View>
-              </View>
-              <Text style={[styles.taskTicket, { color: isOwn ? 'rgba(255,255,255,0.7)' : colors.textSecondary }]}>
-                {message.metadata?.ticket || 'Ticket - #00000'}
-              </Text>
-            </View>
-          ) : message.type === 'meeting' ? (
-            <View style={styles.meetingContainer}>
-              <Text style={[styles.meetingTitle, { color: isOwn ? '#FFFFFF' : colors.text }]}>{message.metadata?.title || 'Dynamic Meeting Invitation'}</Text>
-              <Text style={[styles.meetingDesc, { color: isOwn ? 'rgba(255,255,255,0.8)' : colors.textSecondary }]}>{message.metadata?.description || 'Accept to propose new time'}</Text>
-              <View style={styles.meetingActions}>
-                <Pressable style={[styles.meetingBtn, { backgroundColor: '#10B981', borderWidth: 0 }]}>
-                  <Text style={[styles.meetingBtnText, { color: '#FFF' }]}>Accept</Text>
-                </Pressable>
-                <Pressable style={[styles.meetingBtn, { borderColor: '#3B82F6' }]}>
-                  <Text style={[styles.meetingBtnText, { color: '#3B82F6' }]}>Propose New Time</Text>
-                </Pressable>
-                <Pressable style={[styles.meetingBtn, { borderColor: '#EF4444' }]}>
-                  <Text style={[styles.meetingBtnText, { color: '#EF4444' }]}>Decline</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : message.type === 'code' ? (
-            <View style={styles.codeContainer}>
-              <View style={styles.codeHeader}>
-                <Ionicons name="sparkles" size={14} color="#A855F7" />
-                <Text style={styles.codeHeaderText}>Refined by AI</Text>
-              </View>
-              <View style={styles.codeBlock}>
-                <Text style={styles.codeText}>{message.text}</Text>
-                <Ionicons name="copy-outline" size={16} color="#888" style={styles.copyIcon} />
-              </View>
-            </View>
-          ) : null}
-        <View style={styles.metaContainer}>
-          <Text
+            onPressIn={() => setIsRevealed(true)}
+            onPressOut={() => setIsRevealed(false)}
+            delayLongPress={400}
             style={[
-              styles.timeText,
-              { color: isOwn ? 'rgba(255,255,255,0.7)' : colors.textTertiary },
+              styles.bubble,
+              isOwn
+                ? [styles.bubbleOwn, { backgroundColor: colors.primary }]
+                : [styles.bubbleOther, { backgroundColor: colors.surfaceSecondary }],
+              showTail && (isOwn ? styles.tailOwn : styles.tailOther),
             ]}
           >
-            {formatMessageTime(message.createdAt)}
-          </Text>
-          {isOwn && (
-            <Ionicons
-              name={message.status === 'read' ? 'checkmark-done' : 'checkmark'}
-              size={14}
-              color={message.status === 'read' ? '#4ADE80' : 'rgba(255,255,255,0.7)'}
-              style={styles.statusIcon}
-            />
-          )}
-          {message.expiresIn && (
-            <Ionicons 
-              name="timer-outline" 
-              size={14} 
-              color={isOwn ? 'rgba(255,255,255,0.8)' : colors.textTertiary} 
-              style={{ marginLeft: 2 }} 
-            />
-          )}
-        </View>
-      </Pressable>
-      </Swipeable>
+            {isGroup && !isOwn && showTail && (
+              <Text style={[styles.senderName, { color: senderColorFor(senderName, isDark) }]}>{senderName}</Text>
+            )}
+
+            {repliedMessage && (
+              <View style={[styles.replyBubble, { borderLeftColor: isOwn ? 'rgba(255,255,255,0.7)' : colors.primary }]}>
+                <Text style={[styles.replyName, { color: isOwn ? 'rgba(255,255,255,0.9)' : colors.primary }]}>В ответ на сообщение</Text>
+                <Text style={[styles.replyText, { color: isOwn ? 'rgba(255,255,255,0.8)' : colors.textSecondary }]} numberOfLines={1}>
+                  {repliedMessage.text || 'Вложение'}
+                </Text>
+              </View>
+            )}
+
+            {message.type === 'text' || !message.type ? (
+              <>
+                <Text
+                  style={[
+                    styles.messageText,
+                    { color: isOwn ? '#FFFFFF' : colors.text },
+                    isMasked && !isRevealed && { opacity: 0.8 },
+                  ]}
+                >
+                  {isMasked && !isRevealed ? maskedText : displayText}
+                </Text>
+
+                {/* Translate Actions */}
+                {!isOwn && message.text && (
+                  <View style={[styles.translateContainer, { borderTopColor: colors.border }]}>
+                    {isTranslating ? (
+                      <ActivityIndicator size="small" color={colors.primary} />
+                    ) : message.translatedText ? (
+                      <Pressable onPress={() => setShowOriginal(!showOriginal)}>
+                        <Text style={[styles.translateBtnText, { color: colors.primary }]}>
+                          {showOriginal ? 'Показать перевод' : 'Показать оригинал'}
+                        </Text>
+                      </Pressable>
+                    ) : !autoTranslatePremium ? (
+                      <Pressable onPress={handleTranslate}>
+                        <Text style={[styles.translateBtnText, { color: colors.primary }]}>
+                          Aa Перевести ({nativeLanguage.toUpperCase()})
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                )}
+              </>
+            ) : message.type === 'video' ? (
+              <VideoNoteMessage message={message} isOwn={isOwn} colors={colors} />
+            ) : message.type === 'image' || message.type === 'sticker' || message.type === 'gif' ? (
+              <View style={styles.imageContainer}>
+                <AnimatedImage
+                  source={{ uri: message.text }}
+                  style={[styles.messageImage, isMasked && !isRevealed && { opacity: 0.1 }]}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  recyclingKey={message.id}
+                  transition={0}
+                  sharedTransitionTag={message.type === 'image' ? `image-${message.id}` : undefined}
+                />
+                {isMasked && !isRevealed && (
+                  <View style={styles.maskedOverlay}>
+                    <Ionicons name="eye-off" size={24} color="#FFF" />
+                  </View>
+                )}
+              </View>
+            ) : message.type === 'voice' ? (
+              <VoiceMessage message={message} isOwn={isOwn} colors={colors} />
+            ) : message.type === 'file' ? (
+              <FileMessage message={message} isOwn={isOwn} colors={colors} />
+            ) : message.type === 'poll' ? (
+              <View style={styles.pollContainer}>
+                <Text style={[styles.pollQuestion, { color: isOwn ? '#FFFFFF' : colors.text }]}>{message.text}</Text>
+                {message.metadata?.options?.map((option: any, index: number) => (
+                  <View key={index} style={[styles.pollOption, { backgroundColor: isOwn ? 'rgba(255,255,255,0.16)' : colors.surface }]}>
+                    <View style={[styles.pollOptionBar, { backgroundColor: isOwn ? 'rgba(255,255,255,0.2)' : colors.primary + '55', width: `${option.percent || 0}%` }]} />
+                    <Text
+                      style={[styles.pollOptionText, { color: isOwn ? '#FFFFFF' : colors.text }]}
+                      numberOfLines={1}
+                    >
+                      {option.text}
+                    </Text>
+                    <Text style={[styles.pollOptionPercent, { color: isOwn ? 'rgba(255,255,255,0.8)' : colors.textTertiary }]}>{option.percent || 0}%</Text>
+                  </View>
+                ))}
+              </View>
+            ) : message.type === 'link' ? (
+              <View style={styles.linkContainer}>
+                <Text style={[styles.messageText, { color: isOwn ? '#FFFFFF' : colors.text, marginBottom: 8 }]}>{message.text}</Text>
+                <View style={styles.linkPreview}>
+                  <View style={[styles.linkImagePlaceholder, { backgroundColor: isOwn ? 'rgba(0,0,0,0.2)' : 'rgba(255,255,255,0.06)' }]}>
+                    <Ionicons name={message.metadata?.siteName === 'Figma' ? 'logo-figma' : 'link'} size={24} color={isOwn ? '#FFFFFF' : colors.primary} />
+                  </View>
+                  <View style={styles.linkContent}>
+                    <Text style={[styles.linkTitle, { color: isOwn ? '#FFFFFF' : colors.text }]} numberOfLines={1}>{message.metadata?.title || 'Link Preview'}</Text>
+                    <Text style={[styles.linkDesc, { color: isOwn ? 'rgba(255,255,255,0.8)' : colors.textSecondary }]} numberOfLines={2}>{message.metadata?.description || 'No description available.'}</Text>
+                  </View>
+                </View>
+              </View>
+            ) : message.type === 'task' ? (
+              <View style={styles.taskContainer}>
+                <View style={styles.taskHeader}>
+                  <Ionicons name="checkbox" size={20} color="#3B82F6" />
+                  <Text style={[styles.taskTitle, { color: isOwn ? '#FFFFFF' : colors.text }]}>{message.metadata?.title || 'Task'}</Text>
+                </View>
+                <View style={styles.taskBadges}>
+                  <View style={[styles.taskBadge, { backgroundColor: '#2563EB' }]}>
+                    <Text style={styles.taskBadgeText}>{message.metadata?.status || 'In Progress'}</Text>
+                  </View>
+                  <View style={[styles.taskBadge, { backgroundColor: isOwn ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.05)' }]}>
+                    <Ionicons name="link" size={12} color={isOwn ? '#FFFFFF' : colors.textTertiary} />
+                    <Text style={[styles.taskBadgeText, { color: isOwn ? '#FFFFFF' : colors.textTertiary, marginLeft: 4 }]}>Linked</Text>
+                  </View>
+                </View>
+                <Text style={[styles.taskTicket, { color: isOwn ? 'rgba(255,255,255,0.7)' : colors.textSecondary }]}>
+                  {message.metadata?.ticket || 'Ticket - #00000'}
+                </Text>
+              </View>
+            ) : message.type === 'meeting' ? (
+              <View style={styles.meetingContainer}>
+                <Text style={[styles.meetingTitle, { color: isOwn ? '#FFFFFF' : colors.text }]}>{message.metadata?.title || 'Dynamic Meeting Invitation'}</Text>
+                <Text style={[styles.meetingDesc, { color: isOwn ? 'rgba(255,255,255,0.8)' : colors.textSecondary }]}>{message.metadata?.description || 'Accept to propose new time'}</Text>
+                <View style={styles.meetingActions}>
+                  <Pressable style={[styles.meetingBtn, { backgroundColor: '#10B981', borderWidth: 0 }]}>
+                    <Text style={[styles.meetingBtnText, { color: '#FFF' }]}>Accept</Text>
+                  </Pressable>
+                  <Pressable style={[styles.meetingBtn, { borderColor: '#3B82F6' }]}>
+                    <Text style={[styles.meetingBtnText, { color: '#3B82F6' }]}>Propose New Time</Text>
+                  </Pressable>
+                  <Pressable style={[styles.meetingBtn, { borderColor: '#EF4444' }]}>
+                    <Text style={[styles.meetingBtnText, { color: '#EF4444' }]}>Decline</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : message.type === 'code' ? (
+              <View style={styles.codeContainer}>
+                <View style={styles.codeHeader}>
+                  <Ionicons name="sparkles" size={14} color="#A855F7" />
+                  <Text style={styles.codeHeaderText}>Refined by AI</Text>
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.codeScrollView}>
+                  <View style={styles.codeBlock}>
+                    <Text style={styles.codeText}>{message.text}</Text>
+                  </View>
+                </ScrollView>
+              </View>
+            ) : null}
+
+            {/* Reactions — внутри пузыря, как в Telegram */}
+            {message.reactions && Object.keys(message.reactions).length > 0 && (
+              <View style={[styles.reactionsRow, isOwn && styles.reactionsRowOwn]}>
+                {Object.entries(message.reactions).map(([emoji, users]) => (
+                  <View key={emoji} style={[styles.reactionChip, { backgroundColor: isOwn ? 'rgba(0,0,0,0.25)' : colors.surface }]}>
+                    <Text style={styles.reactionEmoji}>{emoji}</Text>
+                    <Text style={[styles.reactionCount, { color: isOwn ? '#FFFFFF' : colors.textSecondary }]}>{users.length}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {/* Meta Row (Timestamp & Receipts) */}
+            <View style={styles.metaContainer}>
+              <Text
+                style={[
+                  styles.timeText,
+                  { color: isOwn ? 'rgba(255,255,255,0.75)' : colors.textTertiary },
+                ]}
+              >
+                {formatMessageTime(message.createdAt)}
+              </Text>
+              {isOwn && message.status === 'pending' && (
+                <>
+                  <Ionicons
+                    name="time-outline"
+                    size={13}
+                    color={isOwn ? 'rgba(255,255,255,0.6)' : colors.textTertiary}
+                    style={styles.statusIcon}
+                  />
+                  <Text style={[styles.pendingText, { color: isOwn ? 'rgba(255,255,255,0.6)' : colors.textTertiary }]}>
+                    Отправка...
+                  </Text>
+                </>
+              )}
+              {isOwn && message.status === 'failed' && (
+                <>
+                  <Ionicons
+                    name="alert-circle"
+                    size={14}
+                    color="#FF3B30"
+                    style={styles.statusIcon}
+                  />
+                  <View style={styles.failedStatus}>
+                    <Text style={[styles.pendingText, { color: '#FF3B30' }]} numberOfLines={2}>
+                      {message.metadata?.sendError || 'Не отправлено'}
+                    </Text>
+                    {!!onRetry && !!message.metadata?.__retryInput && (
+                      <Pressable style={styles.retryButton} onPress={() => onRetry(message)} hitSlop={6}>
+                        <Ionicons name="refresh" size={13} color="#FFB4AC" />
+                        <Text style={styles.retryButtonText}>Повторить</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                </>
+              )}
+              {isOwn && message.status !== 'pending' && message.status !== 'failed' && (
+                <Ionicons
+                  name={message.status === 'read' ? 'checkmark-done' : 'checkmark'}
+                  size={14}
+                  color={message.status === 'read' ? '#4ADE80' : 'rgba(255,255,255,0.75)'}
+                  style={styles.statusIcon}
+                />
+              )}
+              {message.expiresIn && (
+                <Ionicons
+                  name="timer-outline"
+                  size={13}
+                  color={isOwn ? 'rgba(255,255,255,0.8)' : colors.textTertiary}
+                  style={{ marginLeft: 2 }}
+                />
+              )}
+            </View>
+          </Pressable>
+        </Swipeable>
       </View>
     </Animated.View>
   );
@@ -309,8 +488,8 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     flexDirection: 'row',
-    marginBottom: 4,
-    paddingHorizontal: Layout.spacing.lg,
+    marginBottom: Layout.spacing.xs,
+    paddingHorizontal: Layout.spacing.md,
   },
   containerOwn: {
     justifyContent: 'flex-end',
@@ -318,59 +497,126 @@ const styles = StyleSheet.create({
   containerOther: {
     justifyContent: 'flex-start',
   },
-  bubble: {
-    maxWidth: '80%',
+  bubbleWrapper: {
+    maxWidth: '78%',
+  },
+  reactionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Layout.spacing.xs,
+    marginTop: 6,
+    marginBottom: 2,
+  },
+  reactionsRowOwn: {
+    justifyContent: 'flex-end',
+  },
+  reactionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  reactionEmoji: {
+    fontSize: 13,
+  },
+  reactionCount: {
+    fontSize: 11,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  bubbleWrapperOwn: {
+    alignItems: 'flex-end',
+  },
+  bubbleWrapperOther: {
+    alignItems: 'flex-start',
+  },
+  swipeReplyAction: {
+    justifyContent: 'center',
     paddingHorizontal: Layout.spacing.md,
-    paddingVertical: Layout.spacing.sm,
-    borderRadius: 20,
+  },
+  swipeReplyIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bubble: {
+    // Компактный пузырь как в Telegram: 10/6 и радиус 12 вместо 12/8 и 16.
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+    minWidth: 48,
+    ...Layout.shadow[1],
   },
   bubbleOwn: {
     borderBottomRightRadius: 4,
   },
   bubbleOther: {
+    // Без рамки, как в Telegram: плоский пузырь, видимый только за счёт заливки.
     borderBottomLeftRadius: 4,
   },
   tailOwn: {
-    borderBottomRightRadius: 0,
+    borderBottomRightRadius: Layout.radius.xs,
+  },
+  tailOther: {
+    borderBottomLeftRadius: Layout.radius.xs,
   },
   replyBubble: {
     borderLeftWidth: 3,
-    paddingLeft: 8,
-    paddingVertical: 2,
-    marginBottom: 6,
-    backgroundColor: 'rgba(0,0,0,0.05)',
-    borderRadius: 4,
+    paddingLeft: Layout.spacing.sm,
+    paddingVertical: Layout.spacing.xs,
+    marginBottom: Layout.spacing.sm,
+    backgroundColor: 'rgba(0,0,0,0.06)',
+    borderRadius: Layout.radius.xs,
   },
   replyName: {
     fontSize: 12,
-    fontWeight: 'bold',
+    fontWeight: Layout.fontWeight.bold,
   },
   replyText: {
     fontSize: 12,
-  },
-  tailOtherView: {
-    position: 'absolute',
-    bottom: 0,
-    left: -12,
-    width: 0,
-    height: 0,
-    borderBottomWidth: 16,
-    borderBottomColor: 'transparent',
-    borderRightWidth: 16,
+    fontWeight: Layout.fontWeight.regular,
   },
   imageContainer: {
-    borderRadius: 16,
+    borderRadius: Layout.radius.card,
     overflow: 'hidden',
-    marginTop: 4,
-    marginBottom: 4,
+    marginTop: Layout.spacing.xs,
+    marginBottom: Layout.spacing.xs,
     position: 'relative',
-    width: 200,
-    height: 200,
+    width: 220,
+    height: 220,
   },
+  videoNoteContainer: {
+    width: 214,
+    height: 214,
+    borderRadius: 107,
+    overflow: 'hidden',
+    backgroundColor: '#161622',
+  },
+  videoNote: { width: '100%', height: '100%' },
+  videoNoteOverlay: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoNoteBadge: {
+    position: 'absolute',
+    right: 14,
+    bottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  videoNoteDuration: { fontSize: 12, fontWeight: '600' },
   messageImage: {
     width: '100%',
     height: '100%',
-    resizeMode: 'cover',
   },
   maskedOverlay: {
     ...StyleSheet.absoluteFill,
@@ -381,12 +627,12 @@ const styles = StyleSheet.create({
   voiceContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    minWidth: 150,
+    gap: Layout.spacing.sm,
+    minWidth: 140,
   },
   voiceProgress: {
     flex: 1,
-    gap: 4,
+    gap: Layout.spacing.xs,
   },
   voiceProgressBar: {
     height: 4,
@@ -401,60 +647,111 @@ const styles = StyleSheet.create({
   voiceTime: {
     fontSize: 10,
   },
+  fileContainer: {
+    minWidth: 190,
+    maxWidth: 260,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  fileIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fileInfo: {
+    flex: 1,
+  },
+  fileName: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  fileSize: {
+    fontSize: 12,
+    marginTop: 3,
+  },
   messageText: {
     fontSize: Layout.fontSize.md,
-    lineHeight: 22,
+    lineHeight: 20,
+    fontWeight: Layout.fontWeight.regular,
   },
   translateContainer: {
-    marginTop: 6,
+    marginTop: Layout.spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(0,0,0,0.1)',
-    paddingTop: 4,
+    paddingTop: Layout.spacing.xs,
     alignItems: 'flex-start',
   },
   translateBtnText: {
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: Layout.fontWeight.semibold,
   },
   metaContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    marginTop: 2,
-    maxWidth: '75%',
+    marginTop: Layout.spacing.xs,
+    alignSelf: 'flex-end',
+    gap: Layout.spacing.xs,
   },
   groupAvatarContainer: {
-    marginRight: 8,
+    marginRight: Layout.spacing.sm,
     alignSelf: 'flex-end',
   },
   senderName: {
-    fontSize: 12,
-    fontWeight: '600',
-    marginBottom: 4,
+    // Имя отправителя в группе — цветное, как в Telegram.
+    fontSize: 13,
+    fontWeight: Layout.fontWeight.semibold,
+    marginBottom: 2,
   },
-  timeText: {
+timeText: {
     fontSize: 11,
+    marginTop: 2,
+  },
+  pendingText: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  failedStatus: {
+    flexShrink: 1,
+    alignItems: 'flex-end',
+    marginLeft: 3,
+  },
+  retryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginTop: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 59, 48, 0.16)',
+  },
+  retryButtonText: {
+    color: '#FFB4AC',
+    fontSize: 10,
+    fontWeight: '700',
   },
   statusIcon: {
-    marginLeft: 4,
+    marginLeft: 1,
   },
   pollContainer: {
-    minWidth: 200,
-    marginTop: 4,
+    width: '100%',
+    marginTop: Layout.spacing.xs,
   },
   pollQuestion: {
     fontSize: Layout.fontSize.md,
-    fontWeight: '600',
-    marginBottom: Layout.spacing.md,
+    fontWeight: Layout.fontWeight.semibold,
+    marginBottom: Layout.spacing.sm,
   },
   pollOption: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: Layout.spacing.sm,
     paddingVertical: Layout.spacing.sm,
-    borderWidth: 1,
-    borderRadius: 8,
-    marginBottom: 8,
+    borderRadius: Layout.radius.button,
+    marginBottom: Layout.spacing.sm,
     overflow: 'hidden',
   },
   pollOptionBar: {
@@ -462,28 +759,30 @@ const styles = StyleSheet.create({
     left: 0,
     top: 0,
     bottom: 0,
-    borderRadius: 8,
+    borderRadius: Layout.radius.button,
   },
   pollOptionText: {
     flex: 1,
-    fontSize: Layout.fontSize.sm,
-    fontWeight: '500',
+    // Длинный вариант не должен наезжать на процент справа.
+    marginRight: 8,
+    fontSize: 13,
+    fontWeight: Layout.fontWeight.medium,
     zIndex: 1,
   },
   pollOptionPercent: {
-    fontSize: Layout.fontSize.xs,
+    fontSize: 11,
+    marginLeft: 4,
     zIndex: 1,
   },
   linkContainer: {
-    minWidth: 220,
-    maxWidth: 260,
+    width: '100%',
   },
   linkPreview: {
-    borderRadius: 12,
+    borderRadius: Layout.radius.card,
     overflow: 'hidden',
   },
   linkImagePlaceholder: {
-    height: 100,
+    height: 80,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -491,107 +790,105 @@ const styles = StyleSheet.create({
     padding: Layout.spacing.sm,
   },
   linkTitle: {
-    fontSize: Layout.fontSize.sm,
-    fontWeight: 'bold',
-    marginBottom: 4,
+    fontSize: 13,
+    fontWeight: Layout.fontWeight.bold,
+    marginBottom: Layout.spacing.xs,
   },
   linkDesc: {
-    fontSize: Layout.fontSize.xs,
+    fontSize: 11,
   },
   taskContainer: {
-    minWidth: 240,
-    marginTop: 4,
+    width: '100%',
+    marginTop: Layout.spacing.xs,
   },
   taskHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 8,
+    gap: Layout.spacing.sm,
+    marginBottom: Layout.spacing.sm,
   },
   taskTitle: {
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: Layout.fontWeight.semibold,
   },
   taskBadges: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 8,
+    gap: Layout.spacing.sm,
+    marginBottom: Layout.spacing.sm,
   },
   taskBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
+    paddingHorizontal: Layout.spacing.sm,
+    paddingVertical: Layout.spacing.xs,
+    borderRadius: Layout.radius.chip,
   },
   taskBadgeText: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: Layout.fontWeight.semibold,
     color: '#FFF',
   },
   taskTicket: {
-    fontSize: 12,
+    fontSize: 11,
   },
   meetingContainer: {
-    minWidth: 260,
-    marginTop: 4,
+    width: '100%',
+    marginTop: Layout.spacing.xs,
   },
   meetingTitle: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    marginBottom: 4,
+    fontSize: 14,
+    fontWeight: Layout.fontWeight.bold,
+    marginBottom: Layout.spacing.xs,
   },
   meetingDesc: {
-    fontSize: 13,
-    marginBottom: 12,
+    fontSize: 12,
+    marginBottom: Layout.spacing.sm,
   },
   meetingActions: {
     flexDirection: 'row',
-    gap: 8,
+    flexWrap: 'wrap',
+    gap: Layout.spacing.sm,
   },
   meetingBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    borderWidth: 1,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: Layout.spacing.xs,
+    borderRadius: Layout.radius.button,
+    borderWidth: StyleSheet.hairlineWidth,
     backgroundColor: 'transparent',
   },
   meetingBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: Layout.fontWeight.semibold,
   },
   codeContainer: {
-    minWidth: 280,
-    marginTop: 4,
+    width: '100%',
+    marginTop: Layout.spacing.xs,
     backgroundColor: '#1E1E1E',
-    borderRadius: 8,
+    borderRadius: Layout.radius.card,
     overflow: 'hidden',
   },
   codeHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: 'rgba(0,0,0,0.2)',
+    gap: Layout.spacing.sm,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: Layout.spacing.sm,
+    backgroundColor: 'rgba(0,0,0,0.25)',
   },
   codeHeaderText: {
     color: '#A855F7',
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  codeScrollView: {
+    maxHeight: 200,
   },
   codeBlock: {
-    padding: 12,
-    position: 'relative',
+    padding: Layout.spacing.md,
   },
   codeText: {
     color: '#D4D4D8',
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    fontSize: 13,
-  },
-  copyIcon: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
+    fontSize: 12,
   },
 });

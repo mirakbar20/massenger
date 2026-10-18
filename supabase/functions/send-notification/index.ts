@@ -69,6 +69,19 @@ serve(async (req: Request) => {
     if (!chatId || !senderId || !messageText) {
       throw new Error("Missing required fields: chatId, senderId, messageText");
     }
+    if (senderId !== user.id) {
+      throw new Error("senderId must match the authenticated user");
+    }
+
+    const { data: senderMembership, error: membershipError } = await supabase
+      .from("chat_participants")
+      .select("user_id")
+      .eq("chat_id", chatId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (membershipError || !senderMembership) {
+      throw new Error("User is not a member of this chat");
+    }
 
     // Get sender info
     const { data: senderProfile, error: senderError } = await supabase
@@ -153,13 +166,17 @@ serve(async (req: Request) => {
     }));
 
     // Send push notifications via Expo Push API
+    const abortController = new AbortController();
+    const timeout = setTimeout(() => abortController.abort(), 10000);
     const expoResponse = await fetch("https://exp.host/--/api/v2/push/send", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(messages),
+      signal: abortController.signal,
     });
+    clearTimeout(timeout);
 
     const expoResult = await expoResponse.json();
 

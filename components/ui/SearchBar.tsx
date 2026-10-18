@@ -88,7 +88,8 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    fontSize: Layout.fontSize.md,
+    fontSize: 15,
+    paddingVertical: 0,
     height: '100%',
   },
   clearButton: {

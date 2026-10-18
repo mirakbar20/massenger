@@ -70,6 +70,8 @@ CREATE TABLE public.chats (
   name TEXT, 
   avatar_url TEXT,
   username TEXT UNIQUE, -- for global search
+  description TEXT,
+  settings JSONB DEFAULT '{}'::jsonb,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
@@ -81,6 +83,7 @@ CREATE TABLE public.chat_participants (
   chat_id UUID REFERENCES public.chats(id) ON DELETE CASCADE,
   user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
   role participant_role NOT NULL DEFAULT 'member',
+  is_muted BOOLEAN NOT NULL DEFAULT false,
   joined_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
   PRIMARY KEY (chat_id, user_id)
 );
@@ -93,8 +96,11 @@ CREATE TABLE public.messages (
   chat_id UUID REFERENCES public.chats(id) ON DELETE CASCADE NOT NULL,
   sender_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE NOT NULL,
   content TEXT,
-  type TEXT DEFAULT 'text', -- 'text', 'image', 'video', 'file'
+  type TEXT DEFAULT 'text', -- 'text', 'image', 'video', 'voice', 'file', 'gif'
   status TEXT DEFAULT 'sent',
+  metadata JSONB DEFAULT '{}'::jsonb,
+  unlock_at TIMESTAMP WITH TIME ZONE,
+  is_locked BOOLEAN DEFAULT false,
   reactions JSONB DEFAULT '{}'::jsonb,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
@@ -108,15 +114,19 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.chat_participants;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.profiles;
 
 -- ============================================================
--- 7. BASIC ROW LEVEL SECURITY (RLS)
--- Allow authenticated users full access for development
+-- 7. ROW LEVEL SECURITY (RLS)
+-- Enable RLS here; the actual hardened policies live in
+-- migrations/202607210001_fix_core_rls.sql. Run that migration
+-- immediately after this file on a fresh setup.
+--
+-- WARNING: do NOT add "USING (true)" ALL policies here. That lets any
+-- authenticated user read and modify every other user's chats and
+-- messages. Until the migration is applied the tables are locked down
+-- (RLS on, no permissive policy = deny), which is the safe default.
 -- ============================================================
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.chats ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.chat_participants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Allow all for authenticated users" ON public.profiles FOR ALL TO authenticated USING (true);
-CREATE POLICY "Allow all for authenticated users" ON public.chats FOR ALL TO authenticated USING (true);
-CREATE POLICY "Allow all for authenticated users" ON public.chat_participants FOR ALL TO authenticated USING (true);
-CREATE POLICY "Allow all for authenticated users" ON public.messages FOR ALL TO authenticated USING (true);
+-- >>> Next: run migrations/202607210001_fix_core_rls.sql <<<

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Messenger",
     "slug": "messenger-app",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "messengerapp",
@@ -13,6 +13,8 @@
     },
     "android": {
       "package": "com.messenger.app",
+      "versionCode": 2,
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#6C5CE7",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -44,10 +46,25 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Messenger to access your camera for video calls."
+          "cameraPermission": "Allow Messenger to access your camera for video calls and video messages.",
+          "microphonePermission": "Allow Messenger to access your microphone for voice and video messages.",
+          "recordAudioAndroid": true
         }
       ],
-      "expo-secure-store"
+      "expo-video",
+      "expo-secure-store",
+      [
+        "expo-image",
+        {
+          "disableMemoryCache": false,
+          "disableDiskCache": false
+        }
+      ],
+      "expo-audio",
+      "@config-plugins/react-native-webrtc",
+      "expo-status-bar",
+      "expo-web-browser",
+      "expo-asset",
     ],
     "experiments": {
       "typedRoutes": true

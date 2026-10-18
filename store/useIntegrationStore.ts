@@ -114,6 +114,55 @@ const INITIAL_INTEGRATIONS: Integration[] = [
   }
 ];
 
+const isSensitiveConfigKey = (key: string) =>
+  /token|secret|password|api[-_]?key|private/i.test(key);
+
+// Integration credentials must never be serialized into the default
+// AsyncStorage persistence layer. They remain available for the current
+// session, but a restart requires re-authentication instead of exposing a
+// long-lived token to any local storage reader.
+const redactPersistedIntegrations = (state: IntegrationState) => ({
+  integrations: state.integrations.map((item) => {
+    const config = Object.fromEntries(
+      Object.entries(item.config).map(([key, value]) => [
+        key,
+        isSensitiveConfigKey(key) ? '' : value,
+      ])
+    );
+    const hadSensitiveValue = Object.entries(item.config).some(
+      ([key, value]) => isSensitiveConfigKey(key) && Boolean(value)
+    );
+    return {
+      ...item,
+      config,
+      status: hadSensitiveValue ? 'Not connected' as const : item.status,
+    };
+  }),
+  roadmapItems: state.roadmapItems,
+});
+
+const integrationStorage = createJSONStorage(() => ({
+  getItem: async (name: string) => {
+    const raw = await AsyncStorage.getItem(name);
+    if (!raw) return null;
+    try {
+      const persisted = JSON.parse(raw);
+      if (persisted?.state?.integrations) {
+        const safeState = redactPersistedIntegrations(persisted.state as IntegrationState);
+        const safePayload = JSON.stringify({ ...persisted, state: safeState });
+        // Also scrub credentials written by versions before this fix.
+        if (safePayload !== raw) await AsyncStorage.setItem(name, safePayload);
+        return safePayload;
+      }
+    } catch {
+      // Let Zustand handle malformed persisted state as an empty store.
+    }
+    return raw;
+  },
+  setItem: (name: string, value: string) => AsyncStorage.setItem(name, value),
+  removeItem: (name: string) => AsyncStorage.removeItem(name),
+}));
+
 export const useIntegrationStore = create<IntegrationState>()(
   persist(
     (set) => ({
@@ -145,7 +194,8 @@ export const useIntegrationStore = create<IntegrationState>()(
     }),
     {
       name: 'integration-storage',
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: integrationStorage,
+      partialize: redactPersistedIntegrations,
     }
   )
 );

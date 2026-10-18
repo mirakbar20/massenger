@@ -17,9 +17,9 @@ import { Layout } from '@/constants/Layout';
 import { Avatar } from './Avatar';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useChatStore } from '@/store/useChatStore';
 import { router } from 'expo-router';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+import { platformAlert } from '@/lib/platformAlert';
 
 interface UserProfileProps {
   visible: boolean;
@@ -27,6 +27,8 @@ interface UserProfileProps {
   userId: string;
   userName?: string;
   userAvatar?: string;
+  onStartCall?: (type: 'voice' | 'video') => Promise<void>;
+  chatId?: string;
 }
 
 interface UserData {
@@ -41,9 +43,11 @@ interface UserData {
   last_seen: string;
 }
 
-export function UserProfileSheet({ visible, onClose, userId, userName, userAvatar }: UserProfileProps) {
+export function UserProfileSheet({ visible, onClose, userId, userName, userAvatar, onStartCall, chatId }: UserProfileProps) {
   const { colors, isDark } = useAppTheme();
   const currentUser = useAuthStore((state) => state.user);
+  const currentChat = useChatStore((state) => chatId ? state.chats.find((chat) => chat.id === chatId) : undefined);
+  const toggleMute = useChatStore((state) => state.toggleMute);
   const [userData, setUserData] = useState<UserData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showMoreActions, setShowMoreActions] = useState(false);
@@ -167,7 +171,7 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
     if (success) {
       checkContact();
       setShowEditContact(false);
-      Alert.alert('Контакт добавлен', customName ? `"${customName}" добавлен в контакты` : 'Пользователь добавлен в контакты');
+      platformAlert('Контакт добавлен', customName ? `"${customName}" добавлен в контакты` : 'Пользователь добавлен в контакты');
     }
   };
 
@@ -207,7 +211,7 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
 
   const handleDeleteContact = async () => {
     if (!currentUser) return;
-    Alert.alert('Удалить контакт', 'Удалить из контактов?', [
+    platformAlert('Удалить контакт', 'Удалить из контактов?', [
       { text: 'Отмена', style: 'cancel' },
       {
         text: 'Удалить', style: 'destructive', onPress: async () => {
@@ -230,7 +234,7 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
 
   const handleBlock = async () => {
     if (!currentUser) return;
-    Alert.alert('Заблокировать', 'Заблокированный пользователь не сможет писать вам', [
+    platformAlert('Заблокировать', 'Заблокированный пользователь не сможет писать вам', [
       { text: 'Отмена', style: 'cancel' },
       {
         text: 'Заблокировать', style: 'destructive', onPress: async () => {
@@ -269,7 +273,7 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
 
   const handleShareContact = () => {
     setShowMoreActions(false);
-    Alert.alert('Поделиться контактом', `Ссылка на профиль: @${userData?.username || userId.slice(0, 8)}`);
+    platformAlert('Поделиться контактом', `Ссылка на профиль: @${userData?.username || userId.slice(0, 8)}`);
   };
 
   const formatLastSeen = (lastSeen: string) => {
@@ -323,13 +327,29 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
                 </View>
                 <Text style={[styles.actionLabel, { color: colors.text }]}>Чат</Text>
               </Pressable>
-              <Pressable style={styles.actionBtn}>
+              <Pressable style={styles.actionBtn} onPress={async () => {
+                if (!chatId) {
+                  platformAlert('Недоступно', 'Настройка звука доступна из открытого чата.');
+                  return;
+                }
+                const saved = await toggleMute(chatId);
+                if (!saved) {
+                  platformAlert('Ошибка', 'Не удалось сохранить настройку звука.');
+                }
+              }}>
                 <View style={[styles.actionIcon, { backgroundColor: colors.surfaceSecondary }]}>
-                  <Ionicons name="notifications" size={22} color={colors.primary} />
+                  <Ionicons name={currentChat?.isMuted ? 'volume-mute' : 'notifications'} size={22} color={colors.primary} />
                 </View>
-                <Text style={[styles.actionLabel, { color: colors.text }]}>Звук</Text>
+                <Text style={[styles.actionLabel, { color: colors.text }]}>{currentChat?.isMuted ? 'Включить звук' : 'Звук'}</Text>
               </Pressable>
-              <Pressable style={styles.actionBtn} onPress={() => { onClose(); router.push({ pathname: `/call/[id]`, params: { id: userId, isVideo: 'true' } }); }}>
+              <Pressable style={styles.actionBtn} onPress={async () => {
+                onClose();
+                if (onStartCall) {
+                  await onStartCall('video');
+                } else {
+                  router.push({ pathname: `/call/[id]`, params: { id: userId, isVideo: 'true' } });
+                }
+              }}>
                 <View style={[styles.actionIcon, { backgroundColor: colors.surfaceSecondary }]}>
                   <Ionicons name="call" size={22} color={colors.primary} />
                 </View>
@@ -482,12 +502,12 @@ const styles = StyleSheet.create({
   mediaCount: { fontSize: 16, fontWeight: '500', marginRight: 6 },
   mediaLabel: { fontSize: 14 },
   moreOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center' },
-  moreMenu: { width: 280, borderRadius: 12, overflow: 'hidden' },
+  moreMenu: { width: '90%', maxWidth: 280, borderRadius: 12, overflow: 'hidden' },
   moreAction: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 14, borderBottomWidth: StyleSheet.hairlineWidth },
   moreActionText: { fontSize: 16 },
-  editModal: { width: 320, borderRadius: 16, padding: 24 },
+  editModal: { width: '92%', maxWidth: 360, borderRadius: 16, padding: 24 },
   editTitle: { fontSize: 18, fontWeight: '600', marginBottom: 16, textAlign: 'center' },
-  editInput: { borderWidth: 1, borderRadius: 12, padding: 14, fontSize: 16, marginBottom: 16 },
+  editInput: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, padding: 14, fontSize: 16, marginBottom: 16 },
   editActions: { flexDirection: 'row', gap: 12 },
   editBtn: { flex: 1, padding: 12, borderRadius: 10, alignItems: 'center' },
   editBtnText: { fontSize: 15, fontWeight: '600' },

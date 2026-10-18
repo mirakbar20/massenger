@@ -16,13 +16,14 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { useWorkflowStore } from '@/store/useWorkflowStore';
 import { useIntegrationStore } from '@/store/useIntegrationStore';
+import { platformAlert } from '@/lib/platformAlert';
 
 export default function AdvancedSettingsScreen() {
   const { colors, isDark } = useAppTheme();
   const settings = useSettingsStore();
 
   const handleResetOnboarding = () => {
-    Alert.alert(
+    platformAlert(
       'Сброс данных',
       'Вы уверены, что хотите сбросить все локальные данные и настройки приложения?',
       [
@@ -34,9 +35,9 @@ export default function AdvancedSettingsScreen() {
             // Clear all local storage
             try {
               await AsyncStorage.clear();
-              Alert.alert('Сброшено', 'Все настройки приложения сброшены. Перезапустите приложение.');
+              platformAlert('Сброшено', 'Все настройки приложения сброшены. Перезапустите приложение.');
             } catch (err) {
-              Alert.alert('Ошибка', 'Не удалось очистить данные');
+              platformAlert('Ошибка', 'Не удалось очистить данные');
             }
           }
         }
@@ -54,7 +55,7 @@ export default function AdvancedSettingsScreen() {
     };
 
     await Clipboard.setStringAsync(JSON.stringify(dataToExport, null, 2));
-    Alert.alert('Экспорт завершен', 'Конфигурация экспортирована в буфер обмена в формате JSON.');
+    platformAlert('Экспорт завершен', 'Конфигурация экспортирована в буфер обмена в формате JSON.');
   };
 
   const ToggleRow = ({
@@ -142,7 +143,7 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   section: {
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 8,
     overflow: 'hidden',
   },

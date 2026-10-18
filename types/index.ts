@@ -36,8 +36,8 @@ export interface User {
 }
 
 // --- Message ---
-export type MessageStatus = 'sent' | 'delivered' | 'read';
-export type MessageType = 'text' | 'image' | 'gif' | 'voice' | 'file' | 'poll' | 'link' | 'task' | 'meeting' | 'code';
+export type MessageStatus = 'sent' | 'delivered' | 'read' | 'pending' | 'failed';
+export type MessageType = 'text' | 'image' | 'video' | 'sticker' | 'gif' | 'voice' | 'file' | 'poll' | 'link' | 'task' | 'meeting' | 'code';
 
 export interface Message {
   id: string;
@@ -103,6 +103,8 @@ export interface Chat {
   isGroup: boolean;
   groupName?: string;
   groupAvatar?: string;
+  groupDescription?: string;
+  onlyAdminsCanSend?: boolean;
   username?: string;
   displayName?: string;
   isPinned: boolean;

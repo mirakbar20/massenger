@@ -4,26 +4,29 @@
 
 import React, { useState, useEffect } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  SafeAreaView,
-  Platform,
-  FlatList,
-  TouchableOpacity,
-  ActivityIndicator,
-  Pressable,
-  Modal,
-  ScrollView,
+View,
+Text,
+StyleSheet,
+Platform,
+TouchableOpacity,
+ActivityIndicator,
+Pressable,
+Modal,
+ScrollView,
 } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { randomUUID } from 'expo-crypto';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { Avatar } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
-import { formatLastSeen, formatDuration } from '@/utils';
+import { useCallStore } from '@/store/useCallStore';
+import { formatLastSeen, formatDuration, pluralRu } from '@/utils';
+import { platformAlert } from '@/lib/platformAlert';
 
 interface CallRecord {
   id: string;
@@ -47,7 +50,7 @@ interface Contact {
 
 type CallFilter = 'all' | 'missed' | 'incoming' | 'outgoing';
 
-function CallListItem({ call }: { call: CallRecord }) {
+function CallListItem({ call, onStartCall }: { call: CallRecord; onStartCall: (chatId: string, type: 'voice' | 'video', callerName: string) => void }) {
   const { colors } = useAppTheme();
   const user = useAuthStore((state) => state.user);
   
@@ -69,13 +72,6 @@ function CallListItem({ call }: { call: CallRecord }) {
     return isIncoming ? colors.primary : colors.success;
   };
 
-  const handleStartCall = () => {
-    router.push({
-      pathname: '/call/[id]',
-      params: { id: call.chat_id, callerName: call.caller_name, isVideo: call.type === 'video' ? 'true' : 'false' }
-    });
-  };
-
   return (
     <View style={styles.callItem}>
       <Avatar
@@ -89,14 +85,21 @@ function CallListItem({ call }: { call: CallRecord }) {
         </Text>
         <View style={styles.callMeta}>
           <Ionicons name={getStatusIcon()} size={14} color={getStatusColor()} style={styles.metaIcon} />
-          <Text style={[styles.timeText, { color: colors.textSecondary }]}>
+          <Text style={[styles.timeText, { color: isMissed ? colors.badge : colors.textSecondary }]}>
+            {/* Как в WhatsApp: пропущенный звонок подписан словом, не только цветом */}
+            {isMissed ? 'Пропущенный • ' : ''}
             {formatLastSeen(call.created_at)}
             {call.duration ? ` • ${formatDuration(call.duration)}` : ''}
           </Text>
         </View>
       </View>
       <View style={styles.actionButtons}>
-        <TouchableOpacity onPress={handleStartCall}>
+        <TouchableOpacity
+          onPress={() => onStartCall(call.chat_id, call.type, call.caller_name)}
+          hitSlop={12}
+          accessibilityRole="button"
+          accessibilityLabel={`Позвонить: ${call.caller_name}`}
+        >
           <Ionicons name={getIconName() as any} size={24} color={colors.primary} style={styles.actionIcon} />
         </TouchableOpacity>
       </View>
@@ -113,6 +116,7 @@ export default function CallsScreen() {
   const [showNewCallModal, setShowNewCallModal] = useState(false);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loadingContacts, setLoadingContacts] = useState(false);
+  const startCall = useCallStore((state) => state.startCall);
 
   useEffect(() => {
     fetchCalls();
@@ -186,12 +190,38 @@ export default function CallsScreen() {
     setShowNewCallModal(true);
   };
 
-  const handleStartCall = (contact: Contact, isVideo: boolean) => {
+  const openCallScreen = async (chatId: string, type: 'voice' | 'video', callerName: string) => {
+    try {
+      const callId = await startCall(chatId, type);
+      const call = useCallStore.getState().activeCall;
+      router.push({
+        pathname: '/call/[id]',
+        params: {
+          id: chatId,
+          callerName,
+          isVideo: type === 'video' ? 'true' : 'false',
+          callId,
+          roomName: call?.roomName || `call-${callId}`,
+        },
+      });
+    } catch (error: any) {
+      platformAlert('Ошибка', error?.message || 'Не удалось начать звонок.');
+    }
+  };
+
+  const handleStartCall = async (contact: Contact, isVideo: boolean) => {
     setShowNewCallModal(false);
-    router.push({
-      pathname: '/call/[id]',
-      params: { id: contact.id, callerName: contact.username, isVideo: isVideo ? 'true' : 'false' }
-    });
+    try {
+      const chatId = randomUUID();
+      const { data: createdChatId, error } = await supabase.rpc('create_dm_chat', {
+        p_chat_id: chatId,
+        p_recipient_id: contact.id,
+      });
+      if (error) throw error;
+      await openCallScreen(createdChatId || chatId, isVideo ? 'video' : 'voice', contact.username);
+    } catch (error: any) {
+      platformAlert('Ошибка', error?.message || 'Не удалось создать чат для звонка.');
+    }
   };
 
   const filteredCalls = calls.filter(call => {
@@ -201,6 +231,8 @@ export default function CallsScreen() {
     if (filter === 'outgoing') return call.caller_id === user?.id;
     return true;
   });
+
+  const missedCount = calls.filter(call => call.status === 'missed').length;
 
   const FILTERS: { key: CallFilter; label: string }[] = [
     { key: 'all', label: 'Все' },
@@ -225,11 +257,27 @@ export default function CallsScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
-        <Text style={[styles.title, { color: colors.text }]}>Звонки</Text>
+        <View>
+          <Text style={[styles.title, { color: colors.text }]}>Звонки</Text>
+          <Text style={[styles.subtitle, { color: missedCount > 0 ? colors.badge : colors.textSecondary }]}>
+            {calls.length === 0
+              ? 'История звонков пуста'
+              : missedCount > 0
+                ? `${missedCount} ${pluralRu(missedCount, ['пропущенный', 'пропущенных', 'пропущенных'])}`
+                : `${calls.length} ${pluralRu(calls.length, ['звонок', 'звонка', 'звонков'])}`}
+          </Text>
+        </View>
       </View>
 
       {/* Filters */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filtersContainer}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        // Без ограничения горизонтальный ScrollView растягивался на всю
+        // высоту колонки (344px), и чипсы висели посреди пустоты.
+        style={styles.filtersScroll}
+        contentContainerStyle={styles.filtersContainer}
+      >
         {FILTERS.map(f => (
           <Pressable
             key={f.key}
@@ -239,18 +287,18 @@ export default function CallsScreen() {
             ]}
             onPress={() => setFilter(f.key)}
           >
-            <Text style={{ color: filter === f.key ? '#000' : colors.text, fontWeight: '600', fontSize: 13 }}>{f.label}</Text>
+            <Text style={{ color: filter === f.key ? colors.onPrimary : colors.text, fontWeight: '600', fontSize: 13 }}>{f.label}</Text>
           </Pressable>
         ))}
       </ScrollView>
       
-      <FlatList
+      <FlashList
         data={filteredCalls}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <CallListItem call={item} />}
+        renderItem={({ item }) => <CallListItem call={item} onStartCall={openCallScreen} />}
         ListEmptyComponent={
           <View style={{ alignItems: 'center', marginTop: 100 }}>
-            <Ionicons name="call-outline" size={64} color={colors.textTertiary} />
+            <Ionicons name="call-outline" size={56} color={colors.textTertiary} />
             <Text style={{ color: colors.textSecondary, marginTop: 16 }}>Звонков пока нет</Text>
           </View>
         }
@@ -263,7 +311,7 @@ export default function CallsScreen() {
         style={[styles.fab, { backgroundColor: colors.primary }]}
         onPress={handleOpenNewCall}
       >
-        <Ionicons name="call" size={24} color="#000" />
+        <Ionicons name="call" size={24} color={colors.onPrimary} />
       </Pressable>
 
       {/* New Call Modal */}
@@ -312,49 +360,50 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: Platform.OS === 'android' ? 16 : Layout.spacing.lg,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingTop: Layout.spacing.xs,
     paddingBottom: Layout.spacing.md,
-    ...Platform.select({
-      web: {
-        maxWidth: 600,
-        alignSelf: 'center' as const,
-        width: '100%',
-      },
-    }),
+    maxWidth: 600,
+    alignSelf: 'center' as const,
+    width: '100%',
   },
   title: {
-    fontSize: Layout.fontSize['3xl'],
-    fontWeight: '700',
+    fontSize: Layout.fontSize['2xl'],
+    fontWeight: Layout.fontWeight.bold,
+  },
+  subtitle: {
+    fontSize: Layout.fontSize.sm,
+    marginTop: 2,
+  },
+  filtersScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+    maxHeight: 60,
   },
   filtersContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingBottom: 12,
-    gap: 8,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingBottom: Layout.spacing.md,
+    gap: Layout.spacing.sm,
   },
   filterChip: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
+    paddingHorizontal: Layout.spacing.xl,
+    paddingVertical: 7,
+    borderRadius: Layout.radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   listContent: {
     paddingBottom: Layout.spacing['2xl'],
-    ...Platform.select({
-      web: {
-        maxWidth: 600,
-        alignSelf: 'center' as const,
-        width: '100%',
-      },
-    }),
+    maxWidth: 600,
+    alignSelf: 'center' as const,
+    width: '100%',
   },
   callItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingVertical: Layout.spacing.md,
   },
   callContent: {
     flex: 1,
@@ -363,15 +412,15 @@ const styles = StyleSheet.create({
   },
   nameText: {
     fontSize: Layout.fontSize.lg,
-    fontWeight: '600',
-    marginBottom: 4,
+    fontWeight: Layout.fontWeight.semibold,
+    marginBottom: Layout.spacing.xs,
   },
   callMeta: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   metaIcon: {
-    marginRight: 4,
+    marginRight: Layout.spacing.xs,
   },
   timeText: {
     fontSize: Layout.fontSize.sm,
@@ -386,39 +435,36 @@ const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
     bottom: 90,
-    right: 20,
+    right: Layout.spacing['2xl'],
     width: 56,
     height: 56,
     borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
+    ...Layout.shadow[5],
   },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: Layout.spacing['2xl'],
   },
   modalBox: {
     width: '100%',
     maxWidth: 360,
-    borderRadius: 16,
-    padding: 16,
+    borderRadius: Layout.radius.modal,
+    padding: Layout.spacing.lg,
+    ...Layout.shadow[4],
   },
   contactRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: Layout.spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   callActionBtn: {
-    padding: 8,
-    marginLeft: 4,
+    padding: Layout.spacing.sm,
+    marginLeft: Layout.spacing.xs,
   },
 });

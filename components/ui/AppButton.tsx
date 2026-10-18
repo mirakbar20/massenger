@@ -90,7 +90,7 @@ export function AppButton({
       case 'social':
         return {
           backgroundColor: colors.surface,
-          borderWidth: 1,
+          borderWidth: StyleSheet.hairlineWidth,
           borderColor: colors.border,
         };
       default:
@@ -162,10 +162,11 @@ export function AppButton({
 const styles = StyleSheet.create({
   button: {
     height: 52,
-    borderRadius: Layout.radius.lg,
+    borderRadius: Layout.radius.button,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: Layout.spacing['2xl'],
+    ...Layout.shadow[2],
   },
   fullWidth: {
     width: '100%',
@@ -184,7 +185,7 @@ const styles = StyleSheet.create({
   },
   text: {
     fontSize: Layout.fontSize.md,
-    fontWeight: '600',
+    fontWeight: Layout.fontWeight.semibold,
   },
   iconLeft: {
     marginRight: Layout.spacing.sm,

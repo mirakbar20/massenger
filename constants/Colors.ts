@@ -5,13 +5,13 @@
 
 const palette = {
   // Primary brand
-  primary: '#6C5CE7',       // Vibrant purple
-  primaryLight: '#A29BFE',  // Soft lavender
-  primaryDark: '#5A4BD1',   // Deep purple
+  primary: '#2AABEE',       // Messenger blue
+  primaryLight: '#6CCBFF',  // Soft sky
+  primaryDark: '#1687C2',   // Deep blue
 
   // Accent
-  accent: '#00CEC9',        // Teal/Cyan
-  accentLight: '#81ECEC',   // Light cyan
+  accent: '#00BFA5',        // Teal
+  accentLight: '#7CE7D7',   // Light teal
 
   // Semantic
   success: '#00B894',       // Green
@@ -41,21 +41,30 @@ export const Colors = {
 
   light: {
     // Backgrounds
-    background: '#F8F9FE',
+    background: '#F5F7FB',
     surface: '#FFFFFF',
     surfaceSecondary: '#F0F1F6',
     card: '#FFFFFF',
 
     // Text
+    // Контраст пересчитан под WCAG AA: secondary/tertiary и placeholder
+    // должны давать ≥4.5:1 на surface (#FFFFFF) и inputBackground (#F0F1F6).
     text: '#1A1A2E',
-    textSecondary: '#6B7280',
-    textTertiary: '#9CA3AF',
+    textSecondary: '#4B5563',
+    textTertiary: '#626C7A',
     textInverse: '#FFFFFF',
 
     // Brand
     primary: palette.primary,
     primaryLight: palette.primaryLight,
+    // Текст/иконки поверх заливки primary. Брендовый голубой светлый:
+    // белый на нём даёт всего 2.6:1, тёмный чернильный — ~6.8:1 (WCAG AA).
+    onPrimary: '#08192B',
     accent: palette.accent,
+    success: palette.success,
+    warning: palette.warning,
+    error: palette.error,
+    info: palette.info,
 
     // UI Elements
     border: '#E5E7EB',
@@ -72,7 +81,7 @@ export const Colors = {
     // Tab bar
     tabBar: '#FFFFFF',
     tabBarBorder: '#E5E7EB',
-    tabIconDefault: '#9CA3AF',
+    tabIconDefault: '#6B7280',
     tabIconSelected: palette.primary,
 
     // Status
@@ -84,7 +93,7 @@ export const Colors = {
     inputBackground: '#F0F1F6',
     inputBorder: '#E5E7EB',
     inputText: '#1A1A2E',
-    inputPlaceholder: '#9CA3AF',
+    inputPlaceholder: '#626C7A',
 
     // Misc
     overlay: 'rgba(0, 0, 0, 0.5)',
@@ -94,39 +103,45 @@ export const Colors = {
 
   dark: {
     // Backgrounds
-    background: '#0F0F1A',
-    surface: '#1A1A2E',
-    surfaceSecondary: '#252540',
-    card: '#1A1A2E',
+    background: '#0B0F16',
+    surface: '#141A24',
+    surfaceSecondary: '#1D2633',
+    card: '#141A24',
 
     // Text
-    text: '#F0F0F5',
-    textSecondary: '#9CA3AF',
-    textTertiary: '#6B7280',
+    // #728093 давал всего 4.3:1 на surface (#141A24) — подняли до ≥5:1.
+    text: '#F3F7FB',
+    textSecondary: '#A7B3C2',
+    textTertiary: '#8B98AB',
     textInverse: '#1A1A2E',
 
     // Brand
-    primary: palette.primaryLight,
-    primaryLight: palette.primary,
+    primary: palette.primary,
+    primaryLight: palette.primaryLight,
+    onPrimary: '#08192B',
     accent: palette.accentLight,
+    success: palette.success,
+    warning: palette.warning,
+    error: palette.error,
+    info: palette.info,
 
     // UI Elements
-    border: '#2D2D44',
-    divider: '#252540',
-    icon: '#9CA3AF',
-    iconActive: palette.primaryLight,
+    border: '#263241',
+    divider: '#1D2633',
+    icon: '#A7B3C2',
+    iconActive: palette.primary,
 
     // Chat bubbles
-    bubbleSent: palette.primary,
+    bubbleSent: palette.primaryDark,
     bubbleSentText: '#FFFFFF',
-    bubbleReceived: '#252540',
-    bubbleReceivedText: '#F0F0F5',
+    bubbleReceived: '#1D2633',
+    bubbleReceivedText: '#F3F7FB',
 
     // Tab bar
-    tabBar: '#1A1A2E',
-    tabBarBorder: '#2D2D44',
-    tabIconDefault: '#6B7280',
-    tabIconSelected: palette.primaryLight,
+    tabBar: '#101722',
+    tabBarBorder: '#263241',
+    tabIconDefault: '#8B98AB',
+    tabIconSelected: palette.primary,
 
     // Status
     online: palette.success,
@@ -134,15 +149,15 @@ export const Colors = {
     badge: palette.error,
 
     // Inputs
-    inputBackground: '#252540',
-    inputBorder: '#2D2D44',
-    inputText: '#F0F0F5',
-    inputPlaceholder: '#6B7280',
+    inputBackground: '#1D2633',
+    inputBorder: '#263241',
+    inputText: '#F3F7FB',
+    inputPlaceholder: '#8B98AB',
 
     // Misc
     overlay: 'rgba(0, 0, 0, 0.7)',
     shadow: 'rgba(0, 0, 0, 0.3)',
-    skeleton: '#252540',
+    skeleton: '#1D2633',
   },
 } as const;
 

@@ -1,65 +1,22 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Platform, Alert } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Avatar, Divider } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
+import { platformAlert } from '@/lib/platformAlert';
 
 export default function SettingsIndexScreen() {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const { user, profile, signOut } = useAuthStore();
-  const [inactiveStats, setInactiveStats] = useState<any[]>([]);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Fetch inactive accounts stats (admin only)
-  useEffect(() => {
-    fetchInactiveStats();
-  }, []);
-
-  const fetchInactiveStats = async () => {
-    try {
-      const { data, error } = await supabase.rpc('get_inactive_accounts_stats');
-      if (data && !error) {
-        setInactiveStats(data);
-      }
-    } catch (err) {
-      console.warn('[Settings] Failed to fetch inactive stats:', err);
-    }
-  };
-
-  const handleDeleteInactiveAccounts = async (months: number) => {
-    Alert.alert(
-      'Удаление неактивных аккаунтов',
-      `Вы уверены, что хотите удалить аккаунты, неактивные более ${months} месяцев? Это действие необратимо.`,
-      [
-        { text: 'Отмена', style: 'cancel' },
-        {
-          text: 'Удалить',
-          style: 'destructive',
-          onPress: async () => {
-            setIsDeleting(true);
-            try {
-              const { data, error } = await supabase.rpc('delete_inactive_accounts', {
-                months_threshold: months
-              });
-              if (error) throw error;
-              Alert.alert('Готово', `Удалено аккаунтов: ${data?.length || 0}`);
-              fetchInactiveStats();
-            } catch (err: any) {
-              Alert.alert('Ошибка', err.message || 'Не удалось удалить аккаунты');
-            } finally {
-              setIsDeleting(false);
-            }
-          }
-        }
-      ]
-    );
-  };
-
   const handleDeleteMyAccount = () => {
-    Alert.alert(
+    platformAlert(
       'Удалить мой аккаунт',
       'Вы уверены? Все ваши данные будут удалены навсегда. Это действие нельзя отменить.',
       [
@@ -70,19 +27,12 @@ export default function SettingsIndexScreen() {
           onPress: async () => {
             setIsDeleting(true);
             try {
-              // Delete user data from profiles ( CASCADE will handle related data)
-              const { error } = await supabase
-                .from('profiles')
-                .delete()
-                .eq('id', user!.id);
-
+              const { error } = await supabase.functions.invoke('delete-account');
               if (error) throw error;
-
-              // Sign out
               await signOut();
-              Alert.alert('Аккаунт удалён', 'Ваш аккаунт был удалён.');
+              platformAlert('Аккаунт удалён', 'Все серверные данные аккаунта удалены.');
             } catch (err: any) {
-              Alert.alert('Ошибка', err.message || 'Не удалось удалить аккаунт');
+              platformAlert('Ошибка', err.message || 'Не удалось удалить аккаунт');
             } finally {
               setIsDeleting(false);
             }
@@ -147,12 +97,12 @@ export default function SettingsIndexScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Header */}
-      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border, paddingTop: insets.top + 8 }]}>
+        <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={12}>
           <Ionicons name="chevron-back" size={28} color={colors.primary} />
         </Pressable>
         <Text style={[styles.title, { color: colors.text }]}>Настройки</Text>
-        <Pressable style={styles.headerRightBtn} onPress={() => router.push('/settings/edit-profile')}>
+        <Pressable style={styles.headerRightBtn} onPress={() => router.push('/settings/edit-profile')} hitSlop={12}>
           <Ionicons name="create-outline" size={24} color={colors.primary} />
         </Pressable>
       </View>
@@ -204,70 +154,8 @@ export default function SettingsIndexScreen() {
           ))}
         </View>
 
-        {/* Danger Zone - Auto-Delete Inactive Accounts */}
-        <View style={[styles.sectionHeader, { marginTop: 24 }]}>
-          <Ionicons name="warning-outline" size={18} color="#FF3B30" />
-          <Text style={[styles.sectionTitle, { color: '#FF3B30' }]}>Опасная зона</Text>
-        </View>
-
-        <View style={[styles.menuList, { backgroundColor: colors.surface, borderColor: '#FF3B3020', borderWidth: 1 }]}>
-          <View style={[styles.menuRow, { opacity: 0.7 }]}>
-            <View style={styles.menuLeft}>
-              <Ionicons name="time-outline" size={22} color="#FF9500" />
-              <View>
-                <Text style={[styles.menuTitle, { color: colors.text }]}>Неактивные аккаунты</Text>
-                <Text style={[styles.menuSub, { color: colors.textSecondary }]}>
-                  Авто-удаление после 3, 6, 9, 12 месяцев
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          {inactiveStats.length > 0 && (
-            <View style={[styles.statsContainer, { borderTopColor: colors.border }]}>
-              <Text style={[styles.statsTitle, { color: colors.textSecondary }]}>
-                Статистика ({inactiveStats.reduce((sum, s) => sum + Number(s.account_count), 0)} аккаунтов)
-              </Text>
-              {inactiveStats.map((stat, idx) => (
-                <View key={idx} style={styles.statsRow}>
-                  <Text style={[styles.statsText, { color: colors.text }]}>
-                    {stat.months_inactive}+ мес: {stat.account_count} акк.
-                  </Text>
-                  <Text style={[styles.statsText, { color: colors.textSecondary }]}>
-                    ~{stat.estimated_size_mb} MB
-                  </Text>
-                </View>
-              ))}
-            </View>
-          )}
-
-          <Divider marginLeft={16} />
-
-          {[3, 6, 9, 12].map((months) => (
-            <React.Fragment key={months}>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.menuRow,
-                  { backgroundColor: pressed ? '#FF3B3010' : 'transparent' }
-                ]}
-                onPress={() => handleDeleteInactiveAccounts(months)}
-                disabled={isDeleting}
-              >
-                <View style={styles.menuLeft}>
-                  <Ionicons name="trash-outline" size={20} color="#FF3B30" />
-                  <Text style={[styles.menuTitle, { color: '#FF3B30' }]}>
-                    Удалить неактивных {months}+ мес
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#FF3B3080" />
-              </Pressable>
-              <Divider marginLeft={54} />
-            </React.Fragment>
-          ))}
-        </View>
-
         {/* Delete My Account */}
-        <View style={[styles.menuList, { backgroundColor: colors.surface, marginTop: 16, borderColor: '#FF3B3020', borderWidth: 1 }]}>
+        <View style={[styles.menuList, { backgroundColor: colors.surface, marginTop: 24, borderColor: '#FF3B3020', borderWidth: StyleSheet.hairlineWidth }]}>
           <Pressable
             style={({ pressed }) => [
               styles.menuRow,
@@ -285,10 +173,6 @@ export default function SettingsIndexScreen() {
             <Ionicons name="chevron-forward" size={18} color="#FF3B3080" />
           </Pressable>
         </View>
-
-        <Text style={[styles.dangerWarning, { color: colors.textSecondary }]}>
-          Аккаунты неактивные более 3 месяцев будут автоматически удалены для освобождения места в базе данных.
-        </Text>
       </ScrollView>
     </View>
   );
@@ -302,9 +186,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: Platform.OS === 'android' ? 48 : 56,
-    paddingBottom: 14,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   backBtn: {
@@ -324,9 +207,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 16,
-    marginHorizontal: 20,
-    borderRadius: 16,
-    marginBottom: 20,
+    marginHorizontal: 16,
+    borderRadius: 14,
+    marginBottom: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.1,
@@ -351,8 +234,8 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   menuList: {
-    marginHorizontal: 20,
-    borderRadius: 16,
+    marginHorizontal: 16,
+    borderRadius: 14,
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },

@@ -10,6 +10,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import 'react-native-reanimated';
 import '@/lib/i18n';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -24,26 +25,33 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useCallStore } from '@/store/useCallStore';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppLock } from '@/components/ui';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
+import { useChatStore } from '@/store/useChatStore';
+import { useThemeStore } from '@/store/useThemeStore';
+import { useNetworkState } from 'expo-network';
 
 export const unstable_settings = {
   initialRouteName: 'index',
 };
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
-SplashScreen.preventAutoHideAsync();
+// Never leave an unhandled rejection at module scope in a release build.
+void SplashScreen.preventAutoHideAsync().catch((error) => {
+  if (__DEV__) console.warn('[SplashScreen] Could not prevent auto-hide:', error);
+});
 
-// Custom dark theme for premium feel
+// Navigation theme mirrors constants/Colors.ts so stack backgrounds match screens
 const MessengerDarkTheme = {
   ...DarkTheme,
   colors: {
     ...DarkTheme.colors,
-    background: '#0F0F1A',
-    card: '#1A1A2E',
-    text: '#F0F0F5',
-    border: '#2D2D44',
-    primary: '#A29BFE',
+    background: '#0B0F16',
+    card: '#141A24',
+    text: '#F3F7FB',
+    border: '#263241',
+    primary: '#2AABEE',
   },
 };
 
@@ -51,24 +59,46 @@ const MessengerLightTheme = {
   ...DefaultTheme,
   colors: {
     ...DefaultTheme.colors,
-    background: '#F8F9FE',
+    background: '#F5F7FB',
     card: '#FFFFFF',
     text: '#1A1A2E',
     border: '#E5E7EB',
-    primary: '#6C5CE7',
+    primary: '#2AABEE',
   },
 };
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  const systemColorScheme = useColorScheme();
+  // Follow the theme picked in Settings (system/light/dark/neon/ocean/sunset),
+  // not just the OS scheme — otherwise navigation/StatusBar contradict the screens.
+  const selectedTheme = useThemeStore((state) => state.theme);
+  const isDark =
+    selectedTheme === 'dark' ||
+    selectedTheme === 'neon' ||
+    selectedTheme === 'ocean' ||
+    (selectedTheme === 'system' && systemColorScheme === 'dark');
   const [loaded, error] = useFonts({
     SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
+    // Ionicons — отдельный шрифт. Без предзагрузки на Android первые секунды
+    // (пока expo-font докачает файл) иконки рисуются пустыми «тофу»-квадратами.
+    // Раскладываем карту Ionicons.font, чтобы сплэш скрывался только после готовности.
+    ...Ionicons.font,
   });
+  const fontsReady = loaded || Boolean(error);
 
   const setSession = useAuthStore((state) => state.setSession);
   const session = useAuthStore((state) => state.session);
   const isInitialized = useAuthStore((state) => state.isInitialized);
   const segments = useSegments();
+  const setOnlineStatus = useChatStore((state) => state.setOnlineStatus);
+  const processQueue = useChatStore((state) => state.processQueue);
+  const networkState = useNetworkState();
+  const isOnline = networkState.isConnected !== false;
+
+  // Sync online status + process pending queue when connectivity returns
+  useEffect(() => {
+    setOnlineStatus(isOnline);
+  }, [isOnline, setOnlineStatus, processQueue]);
 
   usePushNotifications();
 
@@ -93,24 +123,30 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (error) throw error;
+    if (error && __DEV__) {
+      // A font failure must not terminate the whole release application. The
+      // system font is a safe fallback for all screens.
+      console.warn('[Fonts] SpaceMono could not be loaded; using system fonts.', error);
+    }
   }, [error]);
 
   useEffect(() => {
     // Hide splash screen only when fonts are loaded and auth state is initialized
-    if (loaded && isInitialized) {
-      SplashScreen.hideAsync();
+    if (fontsReady && isInitialized) {
+      void SplashScreen.hideAsync().catch((hideError) => {
+        if (__DEV__) console.warn('[SplashScreen] Could not hide:', hideError);
+      });
     }
     
     // Failsafe timeout to prevent ANR if state hangs
     const failsafe = setTimeout(() => {
       console.warn('[SplashScreen] Failsafe timeout triggered, forcing hide.');
       if (!isInitialized) useAuthStore.setState({ isInitialized: true });
-      SplashScreen.hideAsync();
+      void SplashScreen.hideAsync().catch(() => {});
     }, 3000);
     
     return () => clearTimeout(failsafe);
-  }, [loaded, isInitialized]);
+  }, [fontsReady, isInitialized]);
 
   useEffect(() => {
     // First try to get session from Supabase
@@ -135,19 +171,22 @@ export default function RootLayout() {
 
   // Handle routing based on auth state
   useEffect(() => {
-    if (!loaded || !isInitialized) return;
+    if (!fontsReady || !isInitialized) return;
 
     const currentSegment = segments[0] as string | undefined;
     const inAuthGroup = currentSegment === '(auth)';
+    const isPasswordResetRoute = currentSegment === 'settings' && (segments[1] as string | undefined) === 'reset-password';
+    const isMfaRoute = currentSegment === '(auth)' && (segments[1] as string | undefined) === 'mfa';
+    const isJoinRoute = currentSegment === 'join';
 
-    if (session && inAuthGroup) {
+    if (session && inAuthGroup && !isMfaRoute) {
       // Redirect away from auth screens if signed in
       router.replace('/(tabs)/chats');
-    } else if (!session && !inAuthGroup && currentSegment !== 'index') {
+    } else if (!session && !inAuthGroup && !isPasswordResetRoute && !isJoinRoute && currentSegment !== 'index') {
       // Redirect to auth screens if not signed in
       router.replace('/(auth)/onboarding');
     }
-  }, [session, isInitialized, loaded, segments]);
+  }, [session, isInitialized, fontsReady, segments]);
 
   const subscribeToCalls = useCallStore((state) => state.subscribeToCalls);
   const unsubscribeFromCalls = useCallStore((state) => state.unsubscribeFromCalls);
@@ -163,7 +202,7 @@ export default function RootLayout() {
   }, [session]);
 
   useEffect(() => {
-    if (!loaded || !isInitialized || !session) return;
+    if (!fontsReady || !isInitialized || !session) return;
     if (incomingCalls.length > 0) {
       const latestCall = incomingCalls[incomingCalls.length - 1];
       const pathStr = segments.join('/');
@@ -179,16 +218,17 @@ export default function RootLayout() {
         });
       }
     }
-  }, [incomingCalls, session, loaded, isInitialized, segments]);
+  }, [incomingCalls, session, fontsReady, isInitialized, segments]);
 
-  if (!loaded || !isInitialized) {
+  if (!fontsReady || !isInitialized) {
     return null;
   }
 
   return (
+    <SafeAreaProvider>
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider
-        value={colorScheme === 'dark' ? MessengerDarkTheme : MessengerLightTheme}
+        value={isDark ? MessengerDarkTheme : MessengerLightTheme}
       >
         <BottomSheetModalProvider>
           <AppLock>
@@ -210,11 +250,16 @@ export default function RootLayout() {
                 name="settings/set-pin"
                 options={{ animation: 'slide_from_bottom' }}
               />
+              <Stack.Screen
+                name="settings/blocked"
+                options={{ animation: 'slide_from_right' }}
+              />
             </Stack>
-            <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
+            <StatusBar style={isDark ? 'light' : 'dark'} />
           </AppLock>
         </BottomSheetModalProvider>
       </ThemeProvider>
     </GestureHandlerRootView>
+    </SafeAreaProvider>
   );
 }

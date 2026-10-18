@@ -5,6 +5,7 @@
 
 import { useState, useCallback } from 'react';
 import { useIntegrationStore } from '@/store/useIntegrationStore';
+import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 
 export interface GitHubRepo {
   id: number;
@@ -89,7 +90,7 @@ export function useGitHubAPI() {
   };
 
   const request = useCallback(async (endpoint: string) => {
-    const res = await fetch(`https://api.github.com${endpoint}`, { headers });
+    const res = await fetchWithTimeout(`https://api.github.com${endpoint}`, { headers });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || `GitHub API error: ${res.status}`);

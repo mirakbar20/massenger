@@ -12,8 +12,10 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useAppTheme } from '@/hooks/useAppTheme';
+import { savePin } from '@/lib/pinStorage';
 
 type Stage = 'enter' | 'confirm';
 
@@ -64,6 +66,7 @@ function Keypad({ onPress, onDelete }: { onPress: (d: string) => void; onDelete:
 
 export default function SetPinScreen() {
   const { colors } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const { setSetting, appLock } = useSettingsStore();
 
   const [stage, setStage] = useState<Stage>('enter');
@@ -72,10 +75,9 @@ export default function SetPinScreen() {
   const [error, setError] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const subtitle =
-    stage === 'enter'
-      ? 'Введите новый PIN-код'
-      : 'Повторите PIN-код для подтверждения';
+  const subtitle = stage === 'enter'
+    ? 'Введите 4-значный PIN-код'
+    : 'Повторите PIN-код для подтверждения';
 
   const handleDigit = (digit: string) => {
     if (pin.length >= 4) return;
@@ -83,18 +85,21 @@ export default function SetPinScreen() {
     setPin(next);
 
     if (next.length === 4) {
-      setTimeout(() => {
+      setTimeout(async () => {
         if (stage === 'enter') {
           setFirstPin(next);
           setPin('');
           setStage('confirm');
         } else {
+          // Confirm stage
           if (next === firstPin) {
-            // PIN confirmed!
-            setSetting('pinCode', next);
+            // Success! Save PIN
+            await savePin(next);
+            setSetting('hasPinCode', true);
             setSetting('appLock', true);
             router.back();
           } else {
+            // Mismatch
             Vibration.vibrate(300);
             setError(true);
             setErrorMsg('PIN-коды не совпадают. Попробуйте снова.');
@@ -118,12 +123,13 @@ export default function SetPinScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Header */}
-      <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+      <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.surface, paddingTop: insets.top + 8 }]}>
+        <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={12}>
           <Ionicons name="chevron-back" size={28} color={colors.primary} />
           <Text style={[styles.backText, { color: colors.primary }]}>Назад</Text>
         </Pressable>
         <Text style={[styles.title, { color: colors.text }]}>Установить PIN</Text>
+        <View style={styles.headerRightPlaceholder} />
       </View>
 
       <View style={styles.body}>
@@ -156,24 +162,25 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingTop: 50,
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
     paddingBottom: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    position: 'absolute',
-    left: 8,
-    top: 50,
-    zIndex: 1,
+    gap: 4,
+    minWidth: 70,
   },
   backText: { fontSize: 16 },
   title: {
-    flex: 1,
-    textAlign: 'center',
     fontSize: 18,
     fontWeight: '600',
+    textAlign: 'center',
+  },
+  headerRightPlaceholder: {
+    minWidth: 70,
   },
   body: {
     flex: 1,

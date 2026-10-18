@@ -7,23 +7,28 @@ import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
   Platform,
   Pressable,
   ScrollView,
   ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import { router } from 'expo-router';
+import { randomUUID } from 'expo-crypto';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
-import { SearchBar, ChatListItem, Divider, Avatar } from '@/components/ui';
+import { SearchBar, ChatListItem, Divider, Avatar, GlassSurface } from '@/components/ui';
 import { useChatStore } from '@/store/useChatStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useSettingsStore } from '@/store/useSettingsStore';
+import { pluralRu } from '@/utils';
 import { supabase } from '@/lib/supabase';
 import { useTranslation } from 'react-i18next';
 import { platformAlert } from '@/lib/platformAlert';
+import * as Haptics from 'expo-haptics';
 
 interface SearchResult {
   id: string;
@@ -35,6 +40,8 @@ interface SearchResult {
 
 export default function ChatsScreen() {
   const { colors } = useAppTheme();
+  const { width } = useWindowDimensions();
+  const isWide = width >= 700;
   const [searchQuery, setSearchQuery] = useState('');
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
@@ -42,7 +49,12 @@ export default function ChatsScreen() {
   const chats = useChatStore((state) => state.chats);
   const displayChats = chats;
   const fetchChats = useChatStore((state) => state.fetchChats);
-  const [filter, setFilter] = useState<'all' | 'personal' | 'groups' | 'unread'>('all');
+  const isChatsLoading = useChatStore((state) => state.isChatsLoading);
+  const chatLoadError = useChatStore((state) => state.chatLoadError);
+  // Вкладки списка = «Все» + папки пользователя (создаются в Настройки → Папки)
+  // + «Непрочитанные». Папка применяется как объединение её фильтров.
+  const folders = useSettingsStore((state) => state.folders);
+  const [filter, setFilter] = useState<'all' | 'personal' | 'groups' | 'unread' | `folder:${string}`>('all');
 
   const subscribeToMessages = useChatStore((state) => state.subscribeToMessages);
   const unsubscribeFromMessages = useChatStore((state) => state.unsubscribeFromMessages);
@@ -51,6 +63,9 @@ export default function ChatsScreen() {
   const [globalResults, setGlobalResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchRequestRef = useRef(0);
+  // Защита от двойного тапа по результату поиска: повторный вызов создал бы второй DM-чат
+  const openingDmRef = useRef(false);
 
   useEffect(() => {
     fetchChats();
@@ -63,20 +78,25 @@ export default function ChatsScreen() {
 
   // Global search when query starts with @ or has 3+ characters
   const performGlobalSearch = useCallback(async (query: string) => {
-    const cleanQuery = query.replace(/^@/, '').trim();
+    const cleanQuery = query
+      .replace(/^@/, '')
+      .replace(/[^\p{L}\p{N}_\- ]/gu, ' ')
+      .trim();
     if (cleanQuery.length < 2) {
       setGlobalResults([]);
       setIsSearching(false);
       return;
     }
 
+    const requestId = ++searchRequestRef.current;
     setIsSearching(true);
+    setGlobalResults([]);
     try {
       // Search users
       const { data: users } = await supabase
         .from('profiles')
-        .select('id, username, avatar_url')
-        .or(`username.ilike.%${cleanQuery}%`)
+        .select('id, username, full_name, avatar_url')
+        .or(`username.ilike.%${cleanQuery}%,full_name.ilike.%${cleanQuery}%`)
         .neq('id', user?.id || '')
         .limit(10);
 
@@ -88,6 +108,8 @@ export default function ChatsScreen() {
         .or(`username.ilike.%${cleanQuery}%,name.ilike.%${cleanQuery}%`)
         .limit(5);
 
+      if (requestId !== searchRequestRef.current) return;
+
       const results: SearchResult[] = [];
       
       if (users) {
@@ -95,7 +117,7 @@ export default function ChatsScreen() {
           results.push({
             id: u.id,
             username: u.username || '',
-            name: u.username || 'Unknown',
+            name: u.full_name || u.username || 'Пользователь',
             avatar: u.avatar_url,
             type: 'user',
           });
@@ -116,9 +138,11 @@ export default function ChatsScreen() {
 
       setGlobalResults(results);
     } catch (error) {
-      console.error('Global search error:', error);
+      if (requestId === searchRequestRef.current && __DEV__) {
+        console.error('Global search error:', error);
+      }
     } finally {
-      setIsSearching(false);
+      if (requestId === searchRequestRef.current) setIsSearching(false);
     }
   }, [user]);
 
@@ -135,6 +159,11 @@ export default function ChatsScreen() {
       setGlobalResults([]);
     }
   };
+
+  useEffect(() => () => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    searchRequestRef.current += 1;
+  }, []);
 
   const handleSearchResultPress = async (result: SearchResult) => {
     if (result.type === 'group') {
@@ -153,6 +182,8 @@ export default function ChatsScreen() {
     }
 
     // For users: find or create DM chat
+    if (openingDmRef.current) return;
+    openingDmRef.current = true;
     try {
       // Check if DM chat already exists
       const { data: existing } = await supabase
@@ -186,28 +217,27 @@ export default function ChatsScreen() {
         }
       }
 
-      // Create new DM chat
-      const { data: newChat, error: chatError } = await supabase
-        .from('chats')
-        .insert({ type: 'dm' })
-        .select()
-        .single();
+      // Create new DM chat with a client-generated id
+      // (avoiding .select() here — RLS rejects the SELECT on a chat the user is not a member of yet)
+      const chatId = randomUUID();
 
-      if (chatError || !newChat) {
-        console.error('Error creating chat:', chatError);
+      const { error: createDmError } = await supabase.rpc('create_dm_chat', {
+        p_chat_id: chatId,
+        p_recipient_id: result.id,
+      });
+
+      if (createDmError) {
+        console.error('Error creating DM:', createDmError);
+        platformAlert('Ошибка', 'Не удалось добавить собеседника в чат');
         return;
       }
 
-      // Add both participants
-      await supabase.from('chat_participants').insert([
-        { chat_id: newChat.id, user_id: user?.id },
-        { chat_id: newChat.id, user_id: result.id },
-      ]);
-
       await fetchChats();
-      router.push(`/chat/${newChat.id}`);
+      router.push(`/chat/${chatId}`);
     } catch (error) {
       console.error('Error opening DM:', error);
+    } finally {
+      openingDmRef.current = false;
     }
 
     setSearchQuery('');
@@ -217,7 +247,21 @@ export default function ChatsScreen() {
   const filteredChats = useMemo(() => {
     let result = displayChats;
 
-    if (filter === 'personal') {
+    const matchesKey = (chat: (typeof displayChats)[number], key: 'personal' | 'groups' | 'unread') => {
+      if (key === 'personal') return !chat.isGroup;
+      if (key === 'groups') return chat.isGroup;
+      return chat.unreadCount > 0;
+    };
+
+    if (filter.startsWith('folder:')) {
+      const folder = folders.find((f) => f.id === filter.slice('folder:'.length));
+      // 'projects' не связан с чатами (проекты — отдельный раздел), поэтому в
+      // подборе не участвует, иначе папка показывала бы весь список.
+      const keys = (folder?.filters ?? []).filter((k) => k !== 'projects');
+      result = folder && keys.length > 0
+        ? result.filter((c) => keys.some((k) => matchesKey(c, k)))
+        : [];
+    } else if (filter === 'personal') {
       result = result.filter(c => !c.isGroup);
     } else if (filter === 'groups') {
       result = result.filter(c => c.isGroup);
@@ -225,61 +269,174 @@ export default function ChatsScreen() {
       result = result.filter(c => c.unreadCount > 0);
     }
 
-    if (!searchQuery.trim() || searchQuery.startsWith('@')) return result;
+    if (!searchQuery.trim() || searchQuery.startsWith('@')) {
+      return [...result].sort((a, b) => {
+        if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+        const aTime = a.lastMessage?.createdAt || a.updatedAt || a.createdAt;
+        const bTime = b.lastMessage?.createdAt || b.updatedAt || b.createdAt;
+        return new Date(bTime).getTime() - new Date(aTime).getTime();
+      });
+    }
 
-    const query = searchQuery.toLowerCase();
+    const query = searchQuery.toLowerCase().trim();
     return result.filter((chat) => {
       const otherUser = chat.participants[1] || chat.participants[0];
-      const name = chat.isGroup ? chat.groupName || 'Группа' : otherUser.name;
-      return name.toLowerCase().includes(query);
-    });
-  }, [searchQuery, displayChats, filter]);
+      const name = chat.isGroup ? chat.groupName || 'Группа' : otherUser?.name || '';
+      const username = chat.username || otherUser?.username || '';
+      const preview = chat.lastMessage?.text || '';
+      return [name, username, preview].some(value => value.toLowerCase().includes(query));
+    }).sort((a, b) => Number(b.isPinned) - Number(a.isPinned));
+  }, [searchQuery, displayChats, filter, folders]);
 
   const handleChatPress = (chatId: string) => {
     router.push(`/chat/${chatId}`);
   };
 
-  const showGlobalResults = globalResults.length > 0 || (isSearching && searchQuery.length >= 2);
+  const renderEmptyState = () => {
+    if (isChatsLoading) {
+      return (
+        <View style={styles.skeletonList}>
+          {Array.from({ length: 5 }).map((_, index) => (
+            <View key={index} style={[styles.skeletonRow, { backgroundColor: colors.surface + '66', borderColor: colors.border + '66' }]}>
+              <View style={[styles.skeletonAvatar, { backgroundColor: colors.skeleton }]} />
+              <View style={styles.skeletonContent}>
+                <View style={[styles.skeletonTitle, { backgroundColor: colors.skeleton }]} />
+                <View style={[styles.skeletonPreview, { backgroundColor: colors.skeleton }]} />
+              </View>
+              <View style={[styles.skeletonTime, { backgroundColor: colors.skeleton }]} />
+            </View>
+          ))}
+        </View>
+      );
+    }
+
+    if (chatLoadError) {
+      return (
+        <View style={styles.emptyContainer}>
+          <View style={[styles.emptyIcon, { backgroundColor: colors.error + '18' }]}>
+            <Ionicons name="cloud-offline-outline" size={30} color={colors.error} />
+          </View>
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>Не удалось загрузить чаты</Text>
+          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>{chatLoadError}</Text>
+          <Pressable style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={() => fetchChats()}>
+            <Ionicons name="refresh" size={17} color={colors.onPrimary} />
+            <Text style={styles.retryText}>Повторить</Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    if (searchQuery.trim() && !searchQuery.startsWith('@')) {
+      return (
+        <View style={styles.emptyContainer}>
+          <View style={[styles.emptyIcon, { backgroundColor: colors.primary + '18' }]}>
+            <Ionicons name="search-outline" size={30} color={colors.primary} />
+          </View>
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>Ничего не найдено</Text>
+          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>Попробуйте другое имя, @username или текст сообщения</Text>
+        </View>
+      );
+    }
+
+    // Папка/фильтр активен, но в ней нет диалогов — не пугаем «Пока нет чатов».
+    if (filter !== 'all' && chats.length > 0) {
+      return (
+        <View style={styles.emptyContainer}>
+          <View style={[styles.emptyIcon, { backgroundColor: colors.primary + '18' }]}>
+            <Ionicons name="filter-outline" size={30} color={colors.primary} />
+          </View>
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>Здесь пока нет чатов</Text>
+          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>В этой вкладке нет диалогов. Выберите другую папку или начните новый разговор.</Text>
+          <Pressable style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={() => setFilter('all')}>
+            <Ionicons name="apps-outline" size={17} color={colors.onPrimary} />
+            <Text style={styles.retryText}>Показать все чаты</Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.emptyContainer}>
+        <View style={[styles.emptyIcon, { backgroundColor: colors.primary + '18' }]}>
+          <Ionicons name="chatbubbles-outline" size={30} color={colors.primary} />
+        </View>
+        <Text style={[styles.emptyTitle, { color: colors.text }]}>Пока нет чатов</Text>
+        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>Найдите пользователя по @username или создайте группу</Text>
+        <Pressable style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={() => router.push('/create-group')}>
+          <Ionicons name="create-outline" size={17} color={colors.onPrimary} />
+          <Text style={styles.retryText}>Создать группу</Text>
+        </Pressable>
+      </View>
+    );
+  };
+
+  const isGlobalSearch = searchQuery.trim().length >= 3 || searchQuery.trim().startsWith('@');
+  const showGlobalResults = isGlobalSearch && (isSearching || globalResults.length > 0 || searchQuery.startsWith('@'));
+
+  const unreadTotal = chats.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+  const subtitle = chats.length === 0
+    ? 'Начните новый разговор'
+    : unreadTotal > 0
+      ? `${unreadTotal} ${pluralRu(unreadTotal, ['непрочитанное', 'непрочитанных', 'непрочитанных'])}`
+      : `${chats.length} ${pluralRu(chats.length, ['диалог', 'диалога', 'диалогов'])}`;
 
   const renderHeader = () => (
-    <View style={styles.header}>
+    <GlassSurface style={[styles.headerShell, isWide ? styles.headerWide : undefined]} intensity={42}>
       <View style={styles.headerTop}>
-        <Text style={[styles.title, { color: colors.text }]}>{t('chats.title')}</Text>
+        <View style={styles.titleBlock}>
+          <Text style={[styles.title, { color: colors.text }]}>{t('chats.title')}</Text>
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+            {subtitle}
+          </Text>
+        </View>
         <View style={styles.headerActions}>
           <Pressable 
-            style={styles.headerButton}
+            style={[styles.headerButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
             onPress={() => router.push('/bot-father')}
             hitSlop={8}
           >
             <Ionicons name="hardware-chip-outline" size={24} color={colors.primary} />
           </Pressable>
           <Pressable 
-            style={styles.headerButton}
+            style={[styles.headerButton, { backgroundColor: colors.primary, borderColor: colors.primary }]}
             onPress={() => router.push('/create-group')}
             hitSlop={8}
           >
-            <Ionicons name="create-outline" size={24} color={colors.primary} />
+            <Ionicons name="create-outline" size={24} color={colors.onPrimary} />
           </Pressable>
         </View>
       </View>
       <View style={[styles.header, { paddingHorizontal: 20 }]}>
-        <SearchBar 
+        <SearchBar
           value={searchQuery}
           onChangeText={handleSearchChange}
           placeholder={t('chats.search') + ' или @username'}
         />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filtersContainer}>
-          {(['all', 'personal', 'groups', 'unread'] as const).map(f => (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filtersRow} contentContainerStyle={styles.filtersContainer}>
+          {([
+            { key: 'all' as const, label: t('chats.filter_all') },
+            ...folders.map((folder) => ({ key: `folder:${folder.id}` as const, label: folder.name })),
+            { key: 'unread' as const, label: t('chats.filter_unread') },
+          ]).map(f => (
             <Pressable 
-              key={f}
-              style={[styles.filterChip, { backgroundColor: colors.surface }, filter === f && { backgroundColor: colors.primary }]}
-              onPress={() => setFilter(f)}
+              key={f.key}
+              style={[styles.filterChip, { backgroundColor: colors.surface, borderColor: colors.border }, filter === f.key && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+              onPress={() => setFilter(f.key)}
             >
-              <Text style={[styles.filterText, { color: colors.textSecondary }, filter === f && { color: '#FFF' }]}>
-                {t(`chats.filter_${f}`)}
+              <Text style={[styles.filterText, { color: colors.textSecondary }, filter === f.key && { color: colors.onPrimary, fontWeight: Layout.fontWeight.semibold }]}>
+                {f.label}
               </Text>
             </Pressable>
           ))}
+          <Pressable
+            style={[styles.filterChip, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            onPress={() => router.push('/settings/folders')}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Управление папками чатов"
+          >
+            <Ionicons name="add" size={16} color={colors.textSecondary} />
+          </Pressable>
         </ScrollView>
       </View>
 
@@ -324,29 +481,55 @@ export default function ChatsScreen() {
           )}
         </View>
       )}
-    </View>
+    </GlassSurface>
   );
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
       <FlashList
         data={filteredChats}
+        style={isWide ? styles.listWide : undefined}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
-          <ChatListItem chat={item} onPress={handleChatPress} />
+          <ChatListItem
+            chat={item}
+            onPress={handleChatPress}
+onDelete={(chatId) => {
+  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+  platformAlert('Удалить чат', 'Чат исчезнет из вашего списка. История собеседника не будет удалена.', [
+    { text: 'Отмена', style: 'cancel' },
+    { text: 'Удалить', style: 'destructive', onPress: async () => {
+      try {
+        const { error } = await supabase
+          .from('chat_participants')
+          .delete()
+          .eq('chat_id', chatId)
+          .eq('user_id', user?.id || '');
+        if (error) throw error;
+        useChatStore.getState().setChats(useChatStore.getState().chats.filter(chat => chat.id !== chatId));
+      } catch (err) {
+        if (__DEV__) console.error(err);
+        platformAlert('Ошибка', 'Не удалось удалить чат из списка. Попробуйте ещё раз.');
+      }
+    }}
+  ]);
+}}
+            onPin={(chatId, isPinned) => {
+              // Pinning is a per-user preference. Keep it local until the
+              // per-participant preference columns are available server-side.
+              useChatStore.getState().setChats(
+                useChatStore.getState().chats.map(chat => chat.id === chatId
+                  ? { ...chat, isPinned: !isPinned }
+                  : chat)
+              );
+            }}
+          />
         )}
         ListHeaderComponent={renderHeader}
         ItemSeparatorComponent={() => <Divider marginLeft={Layout.spacing.lg + Layout.avatar.lg + Layout.spacing.md} />}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Ionicons name="search-outline" size={48} color={colors.textTertiary} />
-            <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-              Чаты не найдены
-            </Text>
-          </View>
-        }
+        ListEmptyComponent={renderEmptyState}
       />
     </SafeAreaView>
   );
@@ -356,8 +539,26 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  headerWide: {
+    width: '100%',
+    maxWidth: 600,
+    alignSelf: 'center' as const,
+  },
+  headerShell: {
+    marginHorizontal: Layout.spacing.md,
+    marginBottom: Layout.spacing.md,
+    // 28 → 16: панель под заголовком/поиском была заметно «толще», чем в Telegram.
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  listWide: {
+    width: '100%',
+    maxWidth: 600,
+    alignSelf: 'center' as const,
+  },
   header: {
-    paddingTop: Platform.OS === 'android' ? 16 : Layout.spacing.sm,
+    paddingTop: Layout.spacing.xs,
     paddingBottom: Layout.spacing.sm,
     ...Platform.select({
       web: {
@@ -371,20 +572,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    marginBottom: 12,
+    paddingHorizontal: Layout.spacing.lg,
+    marginBottom: Layout.spacing.md,
+  },
+  titleBlock: {
+    flex: 1,
+    gap: 2,
   },
   title: {
-    fontSize: Layout.fontSize['3xl'],
-    fontWeight: '700',
+    fontSize: Layout.fontSize['2xl'],
+    fontWeight: Layout.fontWeight.bold,
+  },
+  subtitle: {
+    fontSize: 13,
+    fontWeight: '500',
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: Layout.spacing.sm,
   },
   headerButton: {
-    padding: Layout.spacing.xs,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   listContent: {
     paddingBottom: Layout.spacing['2xl'],
@@ -399,87 +613,161 @@ const styles = StyleSheet.create({
   emptyContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingTop: Layout.spacing['5xl'],
+    paddingHorizontal: Layout.spacing['2xl'],
+    paddingTop: Layout.spacing['3xl'],
+    paddingBottom: Layout.spacing['2xl'],
+    gap: Layout.spacing.xs,
+  },
+  emptyIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Layout.spacing.xs,
+  },
+  emptyTitle: {
+    fontSize: Layout.fontSize.md,
+    fontWeight: Layout.fontWeight.semibold,
+    textAlign: 'center',
   },
   emptyText: {
-    marginTop: Layout.spacing.md,
-    fontSize: Layout.fontSize.md,
+    fontSize: Layout.fontSize.sm,
+    lineHeight: 19,
+    textAlign: 'center',
+    maxWidth: 300,
   },
+  retryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.xs,
+    marginTop: Layout.spacing.md,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingVertical: Layout.spacing.sm,
+    borderRadius: Layout.radius.full,
+  },
+  retryText: {
+    // Цвет на заливке primary (см. Colors.onPrimary): белый даёт 2.6:1.
+    color: '#08192B',
+    fontSize: Layout.fontSize.sm,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  skeletonList: {
+    paddingTop: Layout.spacing.sm,
+  },
+  skeletonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: Layout.spacing.md,
+    marginVertical: 4,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  skeletonAvatar: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+  },
+  skeletonContent: {
+    flex: 1,
+    gap: 9,
+    marginLeft: Layout.spacing.md,
+  },
+  skeletonTitle: {
+    width: '52%',
+    height: 13,
+    borderRadius: 7,
+  },
+  skeletonPreview: {
+    width: '78%',
+    height: 10,
+    borderRadius: 5,
+  },
+  skeletonTime: {
+    width: 34,
+    height: 9,
+    borderRadius: 5,
+  },
+  // Горизонтальный ScrollView не должен расти в колонке шапки.
+  filtersRow: { flexGrow: 0, flexShrink: 0 },
   filtersContainer: {
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    gap: 8,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingBottom: Layout.spacing.md,
+    gap: Layout.spacing.sm,
   },
   filterChip: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: 'rgba(150, 150, 150, 0.1)',
+    // Компактные табы, как папки в Telegram: ~34px вместо 40.
+    paddingHorizontal: Layout.spacing.xl,
+    paddingVertical: 7,
+    borderRadius: Layout.radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   filterText: {
     fontSize: 14,
-    fontWeight: '500',
+    fontWeight: Layout.fontWeight.medium,
     color: '#888',
   },
   // Global search styles
   globalSearchContainer: {
     marginHorizontal: Layout.spacing.md,
-    borderRadius: 16,
-    borderWidth: 1,
+    borderRadius: Layout.radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
     marginBottom: Layout.spacing.md,
   },
   globalSearchHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    gap: Layout.spacing.sm,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingVertical: Layout.spacing.md,
   },
   globalSearchTitle: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: Layout.fontWeight.semibold,
     textTransform: 'uppercase',
   },
   searchingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    padding: 16,
+    gap: Layout.spacing.sm,
+    padding: Layout.spacing.lg,
   },
   searchingText: {
     fontSize: 14,
   },
   noResultsText: {
-    padding: 16,
+    padding: Layout.spacing.lg,
     fontSize: 14,
     textAlign: 'center',
   },
   searchResultRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    gap: 12,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingVertical: Layout.spacing.md,
+    gap: Layout.spacing.md,
   },
   searchResultInfo: {
     flex: 1,
   },
   searchResultName: {
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: Layout.fontWeight.semibold,
   },
   searchResultUsername: {
     fontSize: 13,
-    marginTop: 1,
+    marginTop: Layout.spacing.xs,
   },
   typeBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
+    paddingHorizontal: Layout.spacing.sm,
+    paddingVertical: Layout.spacing.xs,
+    borderRadius: Layout.radius.chip,
   },
   typeBadgeText: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: Layout.fontWeight.semibold,
   },
 });

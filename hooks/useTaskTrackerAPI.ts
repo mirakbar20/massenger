@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useIntegrationStore } from '@/store/useIntegrationStore';
+import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 
 // ==========================================
 // Linear Types
@@ -87,7 +88,7 @@ export function useTaskTrackerAPI() {
           }
         }
       `;
-      const res = await fetch('https://api.linear.app/graphql', {
+      const res = await fetchWithTimeout('https://api.linear.app/graphql', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -117,7 +118,7 @@ export function useTaskTrackerAPI() {
     try {
       const credentials = btoa(`${jiraEmail}:${jiraToken}`);
       // Searching for incomplete issues for current user (or globally if user prefers, currently just open issues)
-      const res = await fetch(`https://${jiraDomain}/rest/api/3/search?jql=statusCategory != Done ORDER BY created DESC&maxResults=20`, {
+      const res = await fetchWithTimeout(`https://${jiraDomain}/rest/api/3/search?jql=statusCategory != Done ORDER BY created DESC&maxResults=20`, {
         headers: {
           'Authorization': `Basic ${credentials}`,
           'Accept': 'application/json',

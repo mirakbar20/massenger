@@ -7,19 +7,20 @@ import {
   Pressable,
   ScrollView,
   TextInput,
-  SafeAreaView,
   Alert,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { WorkflowNode } from '@/store/useWorkflowStore';
+import { platformAlert } from '@/lib/platformAlert';
 
 interface WorkflowBuilderProps {
   visible: boolean;
   onClose: () => void;
-  onSave: (name: string, nodes: WorkflowNode[]) => void;
+  onSave: (name: string, nodes: WorkflowNode[]) => void | boolean | Promise<void | boolean>;
 }
 
 const TRIGGERS = [
@@ -31,7 +32,7 @@ const TRIGGERS = [
 ];
 
 const ACTIONS = [
-  { id: 'a1', name: 'Send message to room', icon: 'send-outline' },
+  { id: 'a1', name: 'Send message to project', icon: 'send-outline' },
   { id: 'a2', name: 'Create task', icon: 'checkbox-outline' },
   { id: 'a3', name: 'Summarize thread (AI)', icon: 'sparkles-outline' },
   { id: 'a4', name: 'Request KYC', icon: 'shield-checkmark-outline' },
@@ -44,6 +45,7 @@ export function WorkflowBuilder({ visible, onClose, onSave }: WorkflowBuilderPro
   const [name, setName] = useState('');
   const [nodes, setNodes] = useState<WorkflowNode[]>([]);
   const [stepCounter, setStepCounter] = useState(1);
+  const [isSaving, setIsSaving] = useState(false);
 
   // For selection modals
   const [showNodeSelector, setShowNodeSelector] = useState<{ type: 'trigger' | 'action', insertIndex?: number } | null>(null);
@@ -57,12 +59,11 @@ export function WorkflowBuilder({ visible, onClose, onSave }: WorkflowBuilderPro
     };
     setStepCounter(prev => prev + 1);
     
-    if (type === 'trigger') {
-      // Trigger is always first
-      setNodes([newNode, ...nodes]);
-    } else {
-      setNodes([...nodes, newNode]);
-    }
+    setNodes((currentNodes) => type === 'trigger'
+      // A workflow has one deterministic trigger. Selecting another one
+      // replaces it instead of creating a broken second trigger step.
+      ? [newNode, ...currentNodes.filter((node) => node.type !== 'trigger')]
+      : [...currentNodes, newNode]);
     setShowNodeSelector(null);
   };
 
@@ -70,25 +71,32 @@ export function WorkflowBuilder({ visible, onClose, onSave }: WorkflowBuilderPro
     setNodes(nodes.filter(n => n.id !== id));
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (isSaving) return;
     if (!name.trim()) {
-      Alert.alert('Ошибка', 'Введите название процесса');
+      platformAlert('Ошибка', 'Введите название процесса');
       return;
     }
     if (nodes.length < 2) {
-      Alert.alert('Ошибка', 'Процесс должен содержать минимум 1 триггер и 1 действие');
+      platformAlert('Ошибка', 'Процесс должен содержать минимум 1 триггер и 1 действие');
       return;
     }
     if (nodes[0].type !== 'trigger') {
-      Alert.alert('Ошибка', 'Первым шагом должен быть триггер (Когда...)');
+      platformAlert('Ошибка', 'Первым шагом должен быть триггер (Когда...)');
       return;
     }
-    
-    onSave(name.trim(), nodes);
-    // Reset state
-    setName('');
-    setNodes([]);
-    setStepCounter(1);
+
+    setIsSaving(true);
+    try {
+      const saved = await onSave(name.trim(), nodes);
+      if (saved === false) return;
+      // Reset state only after the server accepted the workflow.
+      setName('');
+      setNodes([]);
+      setStepCounter(1);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleCancel = () => {
@@ -115,8 +123,8 @@ export function WorkflowBuilder({ visible, onClose, onSave }: WorkflowBuilderPro
             <Ionicons name="close" size={24} color={colors.text} />
           </Pressable>
           <Text style={[styles.headerTitle, { color: colors.text }]}>Новый процесс</Text>
-          <Pressable onPress={handleSave} style={[styles.saveBtn, { backgroundColor: colors.primary }]}>
-            <Text style={styles.saveBtnText}>Готово</Text>
+          <Pressable disabled={isSaving} onPress={handleSave} style={[styles.saveBtn, { backgroundColor: colors.primary, opacity: isSaving ? 0.6 : 1 }]}>
+            <Text style={styles.saveBtnText}>{isSaving ? 'Сохранение…' : 'Готово'}</Text>
           </Pressable>
         </View>
 
@@ -158,6 +166,38 @@ export function WorkflowBuilder({ visible, onClose, onSave }: WorkflowBuilderPro
                           {index === 0 ? 'ТРИГГЕР (1)' : `ДЕЙСТВИЕ (${index + 1})`}
                         </Text>
                         <Text style={[styles.nodeName, { color: colors.text }]}>{node.name}</Text>
+
+                        {node.type === 'trigger' && node.name.toLowerCase().includes('keyword') && (
+                          <View style={styles.configBlock}>
+                            <Text style={[styles.configLabel, { color: muted }]}>КЛЮЧЕВОЕ СЛОВО</Text>
+                            <TextInput
+                              value={typeof node.config?.keyword === 'string' ? node.config.keyword : ''}
+                              onChangeText={(value) => setNodes((currentNodes) => currentNodes.map((currentNode) => currentNode.id === node.id
+                                ? { ...currentNode, config: { ...currentNode.config, keyword: value } }
+                                : currentNode))}
+                              placeholder="например: срочно"
+                              placeholderTextColor={muted}
+                              style={[styles.configInput, { color: colors.text, borderColor: border }]}
+                            />
+                          </View>
+                        )}
+
+                        {node.type === 'action' && (node.name.toLowerCase().includes('send message') || node.name.toLowerCase().includes('create task')) && (
+                          <View style={styles.configBlock}>
+                            <Text style={[styles.configLabel, { color: muted }]}>ТЕКСТ (НЕОБЯЗАТЕЛЬНО)</Text>
+                            <TextInput
+                              value={typeof node.config?.message === 'string'
+                                ? node.config.message
+                                : typeof node.config?.taskLabel === 'string' ? node.config.taskLabel : ''}
+                              onChangeText={(value) => setNodes((currentNodes) => currentNodes.map((currentNode) => currentNode.id === node.id
+                                ? { ...currentNode, config: { ...currentNode.config, ...(node.name.toLowerCase().includes('create task') ? { taskLabel: value } : { message: value }) } }
+                                : currentNode))}
+                              placeholder={node.name.toLowerCase().includes('create task') ? 'Название задачи' : 'Сообщение в проект'}
+                              placeholderTextColor={muted}
+                              style={[styles.configInput, { color: colors.text, borderColor: border }]}
+                            />
+                          </View>
+                        )}
                       </View>
                       
                       <Pressable hitSlop={10} onPress={() => handleRemoveNode(node.id)}>
@@ -256,7 +296,7 @@ const styles = StyleSheet.create({
   nameCard: {
     padding: 16,
     borderRadius: 12,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     marginBottom: 24,
   },
   label: { fontSize: 11, fontWeight: '800', marginBottom: 8 },
@@ -288,6 +328,16 @@ const styles = StyleSheet.create({
   nodeBody: { flex: 1 },
   nodeTypeLabel: { fontSize: 10, fontWeight: '800', marginBottom: 2 },
   nodeName: { fontSize: 15, fontWeight: '700' },
+  configBlock: { marginTop: 8, marginRight: 8 },
+  configLabel: { fontSize: 9, fontWeight: '800', marginBottom: 4 },
+  configInput: {
+    minHeight: 34,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 7,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    fontSize: 12,
+  },
   addNodeBtn: {
     width: '100%',
     maxWidth: 400,
@@ -309,7 +359,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 360,
     borderRadius: 16,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
   selectorHeader: {

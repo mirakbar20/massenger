@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useIntegrationStore } from '@/store/useIntegrationStore';
+import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 
 export interface DriveFile {
   id: string;
@@ -55,7 +56,7 @@ export function useGoogleDriveAPI() {
         headers['Authorization'] = `Bearer ${token}`;
       }
 
-      const res = await fetch(url, { headers });
+      const res = await fetchWithTimeout(url, { headers });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData?.error?.message || `Drive API Error: ${res.status}`);

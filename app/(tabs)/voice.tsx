@@ -4,24 +4,25 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View,
-  Text,
-  SafeAreaView,
-  StyleSheet,
-  ScrollView,
-  Pressable,
-  TextInput,
-  Modal,
-  Platform,
-  ActivityIndicator,
-  Alert,
+View,
+Text,
+StyleSheet,
+ScrollView,
+Pressable,
+TextInput,
+Modal,
+Platform,
+ActivityIndicator,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Avatar } from '@/components/ui';
+import { Layout } from '@/constants/Layout';
 import { useLiveKitRoom } from '@/hooks/useLiveKitRoom';
 import { useAuthStore } from '@/store/useAuthStore';
 import { supabase } from '@/lib/supabase';
+import { platformAlert } from '@/lib/platformAlert';
 import { ConnectionState } from 'livekit-client';
 
 interface VoiceRoom {
@@ -30,6 +31,7 @@ interface VoiceRoom {
   topic: string;
   participants_count: number;
   created_by: string;
+  creator_id?: string | null;
   created_at: string;
   is_active: boolean;
   is_private: boolean;
@@ -38,7 +40,7 @@ interface VoiceRoom {
 
 export default function VoiceRoomsScreen() {
   const { colors, isDark } = useAppTheme();
-  const { profile } = useAuthStore();
+  const { profile, user } = useAuthStore();
 
   const {
     connectionState,
@@ -81,7 +83,9 @@ export default function VoiceRoomsScreen() {
       if (error) throw error;
       setRooms(data || []);
     } catch (e) {
-      // Таблицы нет — покажем пустой список
+      // A missing/unapplied migration must be visible in development and
+      // must not be treated as a valid empty directory.
+      console.warn('[VoiceRooms] Failed to load rooms:', e);
       setRooms([]);
     } finally {
       setLoadingRooms(false);
@@ -103,32 +107,44 @@ export default function VoiceRoomsScreen() {
   }, [loadRooms]);
 
   // ── Создать комнату ────────────────────────────────────
+  const [isCreatingRoom, setIsCreatingRoom] = React.useState(false);
+
   const handleCreateRoom = async () => {
-    if (!newRoomName.trim()) return;
+    if (!newRoomName.trim() || isCreatingRoom) return;
+    setIsCreatingRoom(true);
     const roomId = `room-${Date.now()}`;
     const roomName = newRoomName.trim();
     const isPrivate = newRoomCode.trim().length > 0;
 
     try {
-      await supabase.from('voice_rooms').insert({
+      const { error } = await supabase.from('voice_rooms').insert({
         id: roomId,
         name: roomName,
         topic: newRoomTopic.trim() || 'Общий разговор',
         created_by: profile?.name || 'User',
+        creator_id: user?.id,
         is_active: true,
         participants_count: 0,
         is_private: isPrivate,
         access_code: isPrivate ? newRoomCode.trim() : null,
       });
+      if (error) throw error;
     } catch (e) {
-      // Таблицы нет — просто подключаемся локально
+      console.error('[VoiceRooms] Failed to create room:', e);
+      platformAlert('Не удалось создать комнату', 'Проверьте подключение и применённые миграции Supabase.');
+      setIsCreatingRoom(false);
+      return;
     }
 
     setShowCreateModal(false);
     setNewRoomName('');
     setNewRoomTopic('');
     setNewRoomCode('');
-    await joinRoom(roomId, roomName);
+    try {
+      await joinRoom(roomId, roomName);
+    } finally {
+      setIsCreatingRoom(false);
+    }
   };
 
   // ── Войти в комнату ────────────────────────────────────
@@ -150,7 +166,7 @@ export default function VoiceRoomsScreen() {
       setPendingRoom(null);
       setEnteredCode('');
     } else {
-      Alert.alert('Неверный код', 'Код доступа неверный. Попробуйте снова.');
+      platformAlert('Неверный код', 'Код доступа неверный. Попробуйте снова.');
       setEnteredCode('');
     }
   };
@@ -191,16 +207,23 @@ export default function VoiceRoomsScreen() {
 
         {/* Header */}
         <View style={styles.header}>
-          <View>
-            <Text style={[styles.title, { color: colors.text }]}>Голосовые комнаты</Text>
+          <View style={styles.headerTitleBlock}>
+            <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+              Голосовые комнаты
+            </Text>
             <Text style={[styles.subtitle, { color: muted }]}>Живое общение в реальном времени</Text>
           </View>
+          {/* Иконка вместо «Создать»: подпись не влезала рядом с заголовком
+              на 390px и наезжала на него. Понятная пустая кнопка «Создать
+              комнату» есть в самом списке. */}
           <Pressable
             style={[styles.createBtn, { backgroundColor: colors.primary }]}
             onPress={() => setShowCreateModal(true)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Создать комнату"
           >
-            <Ionicons name="add" size={20} color="#000" />
-            <Text style={styles.createBtnText}>Создать</Text>
+            <Ionicons name="add" size={24} color={colors.onPrimary} />
           </Pressable>
         </View>
 
@@ -418,10 +441,18 @@ export default function VoiceRoomsScreen() {
                 <Text style={{ color: muted, fontWeight: '600' }}>Отмена</Text>
               </Pressable>
               <Pressable
-                style={[styles.modalConfirmBtn, { backgroundColor: colors.primary }]}
+                style={[
+                  styles.modalConfirmBtn,
+                  { backgroundColor: colors.primary, opacity: isCreatingRoom ? 0.5 : 1 },
+                ]}
+                disabled={isCreatingRoom}
                 onPress={handleCreateRoom}
               >
-                <Text style={{ color: '#000', fontWeight: '700' }}>Создать и войти</Text>
+                {isCreatingRoom ? (
+                  <ActivityIndicator color="#0A0A14" />
+                ) : (
+                  <Text style={{ color: '#000', fontWeight: '700' }}>Создать и войти</Text>
+                )}
               </Pressable>
             </View>
           </View>
@@ -472,18 +503,22 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { padding: 20, paddingBottom: 80 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
-  title: { fontSize: 24, fontWeight: '800' },
+  headerTitleBlock: { flex: 1, marginRight: 12 },
+  title: { fontSize: 24, fontWeight: Layout.fontWeight.bold },
   subtitle: { fontSize: 13, marginTop: 2 },
-  createBtn: { flexDirection: 'row', alignItems: 'center', borderRadius: 8, paddingHorizontal: 14, paddingVertical: 8, gap: 6 },
-  createBtnText: { fontWeight: '700', fontSize: 14, color: '#000' },
-  activeRoom: { borderRadius: 12, borderWidth: 1, padding: 14, marginBottom: 16 },
-  activeRoomHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  activeRoomTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // Квадратная иконка-кнопка: подпись «Создать» рядом с заголовком
+  // не помещалась в 390px и наезжала на него.
+  createBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  activeRoom: { borderRadius: Layout.radius.card, borderWidth: StyleSheet.hairlineWidth, padding: Layout.spacing.lg, marginBottom: Layout.spacing.lg },
+  activeRoomHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Layout.spacing.md },
+  activeRoomTitleRow: { flexDirection: 'row', alignItems: 'center', gap: Layout.spacing.sm },
   liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#10B981' },
-  activeRoomName: { fontSize: 16, fontWeight: '700' },
-  connLabel: { fontSize: 12, fontWeight: '600' },
-  participantsRow: { marginBottom: 14 },
-  participantItem: { alignItems: 'center', marginRight: 16, width: 56 },
+  activeRoomName: { fontSize: 16, fontWeight: Layout.fontWeight.bold },
+  connLabel: { fontSize: 12, fontWeight: Layout.fontWeight.semibold },
+  // flexGrow:0 — иначе горизонтальный ScrollView растягивается на свободное
+  // место колонки и ряд участников «висит» в пустоте (как было в звонках).
+  participantsRow: { marginBottom: 14, flexGrow: 0, flexShrink: 0 },
+  participantItem: { alignItems: 'center', marginRight: Layout.spacing.lg, width: 56 },
   participantAvatar: {
     width: 48, height: 48, borderRadius: 24,
     alignItems: 'center', justifyContent: 'center',
@@ -491,43 +526,43 @@ const styles = StyleSheet.create({
   },
   mutedIcon: {
     position: 'absolute', bottom: 0, right: 0,
-    backgroundColor: '#EF4444', borderRadius: 8,
+    backgroundColor: '#EF4444', borderRadius: Layout.radius.button,
     width: 16, height: 16, alignItems: 'center', justifyContent: 'center',
   },
-  participantName: { fontSize: 11, marginTop: 4, textAlign: 'center' },
-  controls: { flexDirection: 'row', gap: 10 },
-  controlBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 8, paddingVertical: 10, gap: 6 },
-  controlLabel: { fontSize: 13, fontWeight: '600' },
-  errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 8, borderWidth: 1, padding: 12, marginBottom: 16 },
-  errorText: { flex: 1, fontSize: 13 },
-  setupCard: { borderRadius: 12, borderWidth: 1, padding: 16, marginBottom: 20, gap: 8 },
-  setupTitle: { fontSize: 15, fontWeight: '700' },
-  setupDesc: { fontSize: 13, lineHeight: 18 },
-  setupSteps: { borderRadius: 8, borderWidth: 1, padding: 12, gap: 4 },
-  setupStep: { fontSize: 13 },
+  participantName: { fontSize: 11, marginTop: Layout.spacing.xs, textAlign: 'center' },
+  controls: { flexDirection: 'row', gap: Layout.spacing.md },
+  controlBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: Layout.radius.button, paddingVertical: Layout.spacing.md, gap: Layout.spacing.sm },
+  controlLabel: { fontSize: 13, fontWeight: Layout.fontWeight.semibold },
+  errorBox: { flexDirection: 'row', alignItems: 'center', gap: Layout.spacing.sm, borderRadius: Layout.radius.button, borderWidth: StyleSheet.hairlineWidth, padding: Layout.spacing.md, marginBottom: Layout.spacing.lg },
+  errorText: { flex: 1, fontSize: 13, fontWeight: Layout.fontWeight.regular },
+  setupCard: { borderRadius: Layout.radius.card, borderWidth: StyleSheet.hairlineWidth, padding: Layout.spacing.lg, marginBottom: Layout.spacing['2xl'], gap: Layout.spacing.sm },
+  setupTitle: { fontSize: 15, fontWeight: Layout.fontWeight.bold },
+  setupDesc: { fontSize: 13, lineHeight: 18, fontWeight: Layout.fontWeight.regular },
+  setupSteps: { borderRadius: Layout.radius.button, borderWidth: StyleSheet.hairlineWidth, padding: Layout.spacing.md, gap: Layout.spacing.xs },
+  setupStep: { fontSize: 13, fontWeight: Layout.fontWeight.regular },
   setupCode: { fontSize: 12, fontFamily: 'monospace' },
-  sectionTitle: { fontSize: 16, fontWeight: '700', marginBottom: 12 },
-  emptyState: { alignItems: 'center', paddingVertical: 40, gap: 8 },
-  emptyTitle: { fontSize: 18, fontWeight: '700', marginTop: 8 },
-  emptyDesc: { fontSize: 14, textAlign: 'center', lineHeight: 20, paddingHorizontal: 24 },
-  emptyBtn: { marginTop: 12, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8 },
-  emptyBtnText: { color: '#000', fontWeight: '700', fontSize: 15 },
-  roomCard: { flexDirection: 'row', alignItems: 'center', borderRadius: 14, borderWidth: 1, padding: 16, marginBottom: 12, gap: 12 },
-  roomCardLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  roomIcon: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  roomName: { fontSize: 15, fontWeight: '700' },
-  roomTopic: { fontSize: 12, marginTop: 2 },
-  roomMeta: { flexDirection: 'row', alignItems: 'center', marginTop: 4, gap: 4 },
-  roomMetaText: { fontSize: 11 },
-  roomCreator: { fontSize: 11 },
-  joinBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8, minWidth: 72, alignItems: 'center' },
-  joinBtnText: { color: '#000', fontWeight: '700', fontSize: 14 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center', padding: 24 },
-  modalBox: { width: '100%', maxWidth: 380, borderRadius: 14, borderWidth: 1, padding: 20, gap: 10 },
-  modalTitle: { fontSize: 17, fontWeight: '800', marginBottom: 4 },
-  inputLabel: { fontSize: 12, fontWeight: '600', textTransform: 'uppercase' },
-  input: { height: 44, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, fontSize: 14 },
-  modalBtns: { flexDirection: 'row', gap: 10, marginTop: 8 },
-  modalCancelBtn: { flex: 1, height: 42, borderWidth: 1, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
-  modalConfirmBtn: { flex: 1, height: 42, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
+  sectionTitle: { fontSize: 16, fontWeight: Layout.fontWeight.bold, marginBottom: Layout.spacing.md },
+  emptyState: { alignItems: 'center', paddingVertical: 28, gap: Layout.spacing.xs },
+  emptyTitle: { fontSize: 16, fontWeight: Layout.fontWeight.semibold, marginTop: Layout.spacing.xs },
+  emptyDesc: { fontSize: 14, textAlign: 'center', lineHeight: 19, paddingHorizontal: 24, fontWeight: Layout.fontWeight.regular },
+  emptyBtn: { marginTop: Layout.spacing.md, paddingHorizontal: Layout.spacing.xl, paddingVertical: Layout.spacing.md, borderRadius: Layout.radius.button },
+  emptyBtnText: { color: '#08192B', fontWeight: Layout.fontWeight.semibold, fontSize: 15 },
+  roomCard: { flexDirection: 'row', alignItems: 'center', borderRadius: Layout.radius.card, borderWidth: StyleSheet.hairlineWidth, padding: Layout.spacing.lg, marginBottom: Layout.spacing.md, gap: Layout.spacing.md },
+  roomCardLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Layout.spacing.md },
+  roomIcon: { width: 44, height: 44, borderRadius: Layout.radius.card, alignItems: 'center', justifyContent: 'center' },
+  roomName: { fontSize: 15, fontWeight: Layout.fontWeight.bold },
+  roomTopic: { fontSize: 12, marginTop: Layout.spacing.xs },
+  roomMeta: { flexDirection: 'row', alignItems: 'center', marginTop: Layout.spacing.xs, gap: Layout.spacing.xs },
+  roomMetaText: { fontSize: 11, fontWeight: Layout.fontWeight.regular },
+  roomCreator: { fontSize: 11, fontWeight: Layout.fontWeight.regular },
+  joinBtn: { paddingHorizontal: Layout.spacing.lg, paddingVertical: Layout.spacing.sm, borderRadius: Layout.radius.button, minWidth: 72, alignItems: 'center' },
+  joinBtnText: { color: '#000', fontWeight: Layout.fontWeight.bold, fontSize: 14 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center', padding: Layout.spacing['2xl'] },
+  modalBox: { width: '100%', maxWidth: 380, borderRadius: Layout.radius.modal, borderWidth: StyleSheet.hairlineWidth, padding: Layout.spacing.xl, gap: Layout.spacing.md },
+  modalTitle: { fontSize: 17, fontWeight: Layout.fontWeight.bold, marginBottom: Layout.spacing.xs },
+  inputLabel: { fontSize: 12, fontWeight: Layout.fontWeight.semibold, textTransform: 'uppercase' },
+  input: { height: 44, borderWidth: StyleSheet.hairlineWidth, borderRadius: Layout.radius.button, paddingHorizontal: Layout.spacing.md, fontSize: 14 },
+  modalBtns: { flexDirection: 'row', gap: Layout.spacing.md, marginTop: Layout.spacing.sm },
+  modalCancelBtn: { flex: 1, height: 42, borderWidth: StyleSheet.hairlineWidth, borderRadius: Layout.radius.button, justifyContent: 'center', alignItems: 'center' },
+  modalConfirmBtn: { flex: 1, height: 42, borderRadius: Layout.radius.button, justifyContent: 'center', alignItems: 'center' },
 });

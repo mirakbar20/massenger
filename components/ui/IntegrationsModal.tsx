@@ -3,6 +3,8 @@ import { View, Text, StyleSheet, Pressable, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
+import { useAppTheme } from '@/hooks/useAppTheme';
+import { platformAlert } from '@/lib/platformAlert';
 
 const EMPTY_ARRAY: IntegrationId[] = [];
 
@@ -30,6 +32,8 @@ const ALL_INTEGRATIONS: IntegrationItem[] = [
 ];
 
 export const IntegrationsModal: React.FC<IntegrationsModalProps> = ({ chatId, onClose }) => {
+  const { colors } = useAppTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const roomWidgets = useWorkspaceStore((state) => state.roomWidgets[chatId]) || EMPTY_ARRAY;
   const saveIntegrations = useWorkspaceStore((state) => state.saveIntegrations);
 
@@ -52,10 +56,13 @@ export const IntegrationsModal: React.FC<IntegrationsModalProps> = ({ chatId, on
   };
 
   const handleSave = async () => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    if (saveIntegrations) {
-      await saveIntegrations(chatId, localIntegrations);
+    const saved = await saveIntegrations(chatId, localIntegrations);
+    if (!saved) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      platformAlert('Не удалось сохранить', 'Проверьте подключение и права доступа к проекту.');
+      return;
     }
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     onClose();
   };
 
@@ -70,7 +77,7 @@ export const IntegrationsModal: React.FC<IntegrationsModalProps> = ({ chatId, on
                 <Text style={styles.subtitle}>Включите или отключите панели инструментов для проекта.</Text>
               </View>
               <Pressable onPress={onClose} style={styles.closeBtn}>
-                <Ionicons name="close" size={24} color="#6B7280" />
+                <Ionicons name="close" size={24} color={colors.textSecondary} />
               </Pressable>
             </View>
 
@@ -85,7 +92,7 @@ export const IntegrationsModal: React.FC<IntegrationsModalProps> = ({ chatId, on
                     >
                       <View style={styles.itemInfo}>
                         <View style={styles.iconContainer}>
-                          <Ionicons name={item.icon} size={20} color="#4B5563" />
+                          <Ionicons name={item.icon} size={20} color={colors.icon} />
                         </View>
                         <Text style={styles.itemTitle}>{item.title}</Text>
                       </View>
@@ -115,14 +122,15 @@ export const IntegrationsModal: React.FC<IntegrationsModalProps> = ({ chatId, on
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: colors.overlay,
     justifyContent: 'flex-end',
   },
   bottomSheetBg: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     maxHeight: '90%',
@@ -148,12 +156,12 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 22,
     fontWeight: 'bold', // xl bold
-    color: '#111827', // dark gray
+    color: colors.text,
     marginBottom: 6,
   },
   subtitle: {
     fontSize: 16, // md
-    color: '#6B7280', // text-gray-500
+    color: colors.textSecondary,
   },
   list: {
     flex: 1,
@@ -172,7 +180,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 10,
-    backgroundColor: '#F3F4F6', // light gray bg for icon
+    backgroundColor: colors.surfaceSecondary,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 14,
@@ -180,7 +188,7 @@ const styles = StyleSheet.create({
   itemTitle: {
     fontSize: 17,
     fontWeight: '500',
-    color: '#374151',
+    color: colors.text,
   },
   checkbox: {
     width: 24,
@@ -191,16 +199,16 @@ const styles = StyleSheet.create({
   },
   checkboxInactive: {
     borderWidth: 2,
-    borderColor: '#D1D5DB',
+    borderColor: colors.border,
     backgroundColor: 'transparent',
   },
   checkboxActive: {
-    backgroundColor: '#4F46E5', // bg-indigo-600
+    backgroundColor: colors.primary,
     borderWidth: 0,
   },
   divider: {
     height: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: colors.divider,
     marginLeft: 54, // сдвигаем правее чтобы не подчеркивать иконку
   },
   footer: {
@@ -208,14 +216,14 @@ const styles = StyleSheet.create({
     paddingTop: 20,
   },
   submitButton: {
-    backgroundColor: '#4F46E5', // bg-indigo-600
+    backgroundColor: colors.primary,
     paddingVertical: 16,
     borderRadius: 16,
     alignItems: 'center',
     width: '100%',
   },
   submitButtonText: {
-    color: '#FFFFFF',
+    color: colors.textInverse,
     fontSize: 18,
     fontWeight: '600',
   },

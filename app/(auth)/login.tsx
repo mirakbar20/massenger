@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  SafeAreaView,
-  ScrollView,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  Alert,
+View,
+Text,
+StyleSheet,
+ScrollView,
+KeyboardAvoidingView,
+Platform,
+Pressable,
+Alert,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -22,6 +22,7 @@ import {
   OrDivider,
 } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
+import { platformAlert } from '@/lib/platformAlert';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 
@@ -31,10 +32,11 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [recoveryLoading, setRecoveryLoading] = useState(false);
 
   const handleLogin = async () => {
     if (!email || !password) {
-      Alert.alert('Ошибка', 'Пожалуйста, введите email и пароль');
+      platformAlert('Ошибка', 'Пожалуйста, введите email и пароль');
       return;
     }
     
@@ -50,12 +52,20 @@ export default function LoginScreen() {
       if (__DEV__) console.log('[Login] Response error:', error);
 
       if (error) {
-        Alert.alert('Ошибка входа', error.message);
+        platformAlert('Ошибка входа', error.message);
+        return;
+      }
+
+      const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (assuranceError) throw assuranceError;
+      if (assurance?.nextLevel === 'aal2' && assurance.currentLevel !== 'aal2') {
+        router.replace('/(auth)/mfa' as any);
+        return;
       }
       // If successful, _layout.tsx will handle the redirect via onAuthStateChange
     } catch (err: any) {
       if (__DEV__) console.error('[Login] Exception:', err);
-      Alert.alert(
+      platformAlert(
         'Ошибка',
         err?.message || 'Произошла непредвиденная ошибка. Проверьте подключение к интернету.'
       );
@@ -89,19 +99,44 @@ export default function LoginScreen() {
           : null;
 
         if (accessToken?.access_token) {
-          await supabase.auth.setSession({
+          const { error: sessionError } = await supabase.auth.setSession({
             access_token: accessToken.access_token,
             refresh_token: accessToken.refresh_token || '',
           });
+          if (sessionError) throw sessionError;
+        } else if (params.searchParams.get('code')) {
+          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(params.searchParams.get('code')!);
+          if (exchangeError) throw exchangeError;
         }
       } else if (result.type === 'cancel') {
         // User cancelled — do nothing
       }
     } catch (err: any) {
       if (__DEV__) console.error('[Google Login] Error:', err);
-      Alert.alert('Ошибка', err?.message || 'Не удалось войти через Google');
+      platformAlert('Ошибка', err?.message || 'Не удалось войти через Google');
     } finally {
       setGoogleLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
+      platformAlert('Восстановление пароля', 'Сначала введите email аккаунта.');
+      return;
+    }
+
+    setRecoveryLoading(true);
+    try {
+      const redirectTo = Linking.createURL('/settings/reset-password');
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, { redirectTo });
+      if (error) throw error;
+      platformAlert('Проверьте почту', 'Ссылка для восстановления пароля отправлена на указанный email.');
+    } catch (err: any) {
+      if (__DEV__) console.error('[Password recovery] Error:', err);
+      platformAlert('Ошибка', err?.message || 'Не удалось отправить ссылку для восстановления.');
+    } finally {
+      setRecoveryLoading(false);
     }
   };
 
@@ -182,13 +217,12 @@ export default function LoginScreen() {
 
             {/* Forgot password */}
             <Pressable
-              onPress={() => {
-                // TODO: Password recovery
-              }}
+              onPress={handleForgotPassword}
+              disabled={recoveryLoading}
               style={styles.forgotButton}
             >
               <Text style={[styles.forgotText, { color: colors.primary }]}>
-                Забыли пароль?
+                {recoveryLoading ? 'Отправляем ссылку…' : 'Забыли пароль?'}
               </Text>
             </Pressable>
 
@@ -245,13 +279,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: Platform.OS === 'android' ? 24 : Layout.spacing.lg,
     paddingBottom: Layout.spacing['3xl'],
-    ...Platform.select({
-      web: {
-        maxWidth: 460,
-        alignSelf: 'center' as const,
-        width: '100%',
-      },
-    }),
+    maxWidth: 460,
+    alignSelf: 'center' as const,
+    width: '100%',
   },
   backButton: {
     width: 40,

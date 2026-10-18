@@ -1,1 +1,1 @@
-export { formatMessageTime, truncateText, getInitials, formatDuration, formatLastSeen } from './formatters';
+export { formatMessageTime, truncateText, getInitials, formatDuration, formatLastSeen, pluralRu } from './formatters';

@@ -1,0 +1,227 @@
+# Глубокий аудит проекта — 18.10.2026
+
+Документ составлен на основе работы с реальным кодом и **живой базой Supabase**
+(read-only проверки через anon-ключ из `.env`). Это не пересказ ROADMAP.
+
+- Рабочая папка: `C:\Users\sushi\Desktop\месенджер\messenger-app`
+- Стек: Expo SDK 57 / React Native 0.86.3 / Expo Router / Zustand / TypeScript
+- Backend: Supabase (Auth, Postgres, Realtime, Storage, Edge Functions) + LiveKit
+- Автопроверка: `npm run typecheck` — **проходит** (проверено 18.10.2026)
+
+---
+
+## 1. Объём проекта
+
+| Часть | Кол-во файлов | Комментарий |
+|---|---|---|
+| `app/**` (экраны) | 45 | 22 полноценных экрана + служебные |
+| `components/ui/**` | 34 | единый набор UI-компонентов |
+| `store/**` | 10 | Zustand, из них `useChatStore.ts` — 47 КБ |
+| `hooks/**` | 15 | LiveKit, push, encryption, upload |
+| `lib/**`, `utils/**` | 12 | supabase-клиент, crypto, chatMedia, i18n |
+| `supabase/**` | 34 SQL + 8 edge-функций | **локальные SQL не соответствуют прод-базе (см. §3)** |
+| `locales/**` | 8 языков | только UI-строки, переводы неполные |
+
+Сборки: `messenger-app/build-output/messenger-release.apk` (72 МБ, 21.09.2026),
+`dist/` (веб-экспорт, 10.5 МБ, 94 файла). В корне лежит старый `Messenger-v1.0.0.apk` (176 МБ).
+
+---
+
+## 2. Состояние клиента: что реально работает
+
+Проверялось по коду (не по документации).
+
+### Работает на реальном бэкенде
+
+- вход/регистрация/onboarding/MFA, восстановление пароля, PIN (SecureStore);
+- профиль, приватность (запись в `profiles.privacy_settings`), блокировки, экспорт данных (JSON), удаление аккаунта через edge-функцию;
+- чаты: список, поиск, создание DM/группы (RPC), история сообщений, редактирование, удаление, ответы, реакции (см. дефекты), вложения, черновики, отправка контакта;
+- звонки: таблица `calls` + LiveKit-токен (edge-функция);
+- голосовые комнаты: `voice_rooms` + LiveKit;
+- проекты/задачи/workflow/боты: `projects`, `tasks`, `workflows`, `workflow_runs`, `bots`, `bot_commands` + edge-функции;
+- интеграции по API: GitHub REST, Linear GraphQL, Jira REST, Google Drive;
+- AI-ассистент (`ai-chat`), умные ответы, хроно-сообщения (частично).
+
+### Честные заглушки (пользователь упирается в тупик)
+
+| Что | Где | Факт |
+|---|---|---|
+| Premium-подписка | `app/premium.tsx:56-62` | кнопка → alert «оплата не подключена» |
+| Вкладка «Медиа» и «Vault» в профиле | `app/(tabs)/profile.tsx:394-406` | пустышки |
+| GitHub-виджет в проекте | `app/projects.tsx:45,384` | `externalFeeds: any[] = []` |
+| Календарь проектов | `app/projects.tsx:587` | выдуманное «Событие на {дата}» |
+| KYC-аудит | `app/projects.tsx:624-633` | alert «провайдер не настроен» |
+| «Прикрепить файл»/«Смайлы» в проекте | `app/projects.tsx:766,773` | только тост `setNotice` |
+| «Поделиться» в QR | `app/settings/qr.tsx:35-37` | alert вместо системного share |
+| Интеграции (Figma/Jira/Drive) | `app/integrations.tsx:131` | только локальный стор |
+
+### Мёртвые настройки (переключатели, которые ни на что не влияют)
+
+- `app/settings/notifications.tsx:45-48` — push/звук/вибрация только в локальном сторе;
+  `hooks/usePushNotifications.ts:66-70` регистрирует токен независимо от тумблера;
+- `app/settings/audio-video.tsx:94-123` — шумоподавление/HD/камера/screen-share не читаются `useLiveKitRoom`;
+- `app/settings/battery-animation.tsx:64-89` — реально работает только `reduceAnimations`;
+- `app/settings/index.tsx:93` — пункт «Язык» вечно показывает «Русский» (хардкод);
+- `app/settings/advanced.tsx:37` — «сброс» делает `AsyncStorage.clear()` → **убивает сессию Supabase, черновики и кэш сообщений**;
+- `app/settings/sessions.tsx:58-67` — показывает только текущее устройство, обещанного списка сессий нет.
+
+### Мёртвый код и мусор
+
+- `data/mockData.ts` + `data/index.ts` — демо-данные «Мария Иванова» и т.п., **никто не импортирует**;
+- `xcx/` — посторонний Expo-шаблон со своим `package.json` и `node_modules`-схемой;
+- `session-ses_062b.md` (192 КБ) — лог чужой сессии с путями `...\massenger\...`;
+- `messenger-app/supabase/schema.sql` — **файл физически битый**: первые 6 КБ в UTF-8, дальше UTF-16
+  с двойным искажением кириллицы; инструменты его не читают;
+- брендинг рассинхронизирован: `app.json` → «Messenger», `app/(tabs)/profile.tsx:417` → «NexusX Premium»,
+  `app/settings/qr.tsx:28` → deep link `nexus://user/...` (у приложения схема `messengerapp`),
+  `ROADMAP.md` → «ChatPay». **QR-ссылка не открывает приложение.**
+
+---
+
+## 3. Живая база данных vs локальные миграции
+
+Проверено сетевыми запросами к `https://ksbdutksktiwibwmllfx.supabase.co` (anon key, read-only).
+
+### 3.1 Что есть на сервере сейчас
+
+| Объект | Состояние |
+|---|---|
+| `messages` | canonical: `sender_id/content/type/metadata/reactions/status/client_message_id/edited_at/deleted_at/is_locked/unlock_at/is_encrypted/parent_id/is_view_once`. **Нет**: `user_id/text/is_read/media_url/encryption_metadata/inline_keyboard` |
+| `profiles` | есть `username/full_name/avatar_url/cover_url/bio/birthday/status/last_seen/is_premium/public_key/privacy_settings/updated_at`. **Нет** `phone`, `created_at` |
+| `chats` | всё нужное есть (`username/is_encrypted/wallpaper_url/settings/last_message_at`) |
+| `chat_participants` | `role/is_muted/is_archived/last_read_at/joined_at` — есть |
+| `calls` | `caller_id/status/type/chat_id/ended_at/duration` есть |
+| **`call_participants`** | **ТАБЛИЦЫ НЕТ (404)** — а клиент в неё пишет (`store/useCallStore.ts:73,113`, `app/call/incoming.tsx:136`) |
+| **`push_tokens`** | **ТАБЛИЦЫ НЕТ (404)** — push-уведомления невозможны (`hooks/usePushNotifications.ts`, `store/useAuthStore.ts:179`) |
+| **Storage bucket `chat-media`** | **НЕТ (HTTP 400)**, список бакетов пуст → **фото/файлы/голосовые/видео не отправляются** |
+| `voice_rooms` | есть `access_code/is_private`; проверка кода — только на клиенте (`app/(tabs)/voice.tsx:161-172`) |
+| `workflow_runs` | есть, **нет** `output`; `bots` — нет `api_token`, `industry` |
+| `user_sessions` | таблица есть (клиент её не использует; `device_name` отсутствует) |
+| `chat_invites`, `polls` | таблицы есть, **в коде не используются вообще** |
+| `message_reactions` | нет (удалена; клиент хранит реакции в JSONB `messages.reactions`) |
+
+### 3.2 RPC, которые вызывает клиент
+
+`create_dm_chat`, `create_group_chat`, `join_chat_by_invite`, `create_project_with_owner`,
+`touch_last_seen` — **все существуют на сервере** (проверены 401 для anon = корректный REVOKE).
+
+`send_message`, `forward_messages`, `clear_chat_history`, `delete_chat`, `create_chat_invite`,
+`register_session`, `revoke_session`, `clean_expired_messages` — **в коде не вызываются**,
+и в клиенте нет ни одной ссылки на них. ROADMAP обещает эти функции — их нет.
+
+### 3.3 Расхождение «локальные SQL ↔ прод-база» — двустороннее
+
+- На сервере есть то, чего **нет в локальных миграциях**: `chat_invites`, `polls`, `user_sessions`,
+  `chat_folders`, `is_archived`, вероятно миграции серии `202608010001…005` (упомянуты в ROADMAP, файлов нет).
+- В локальных файлах есть то, что **создаёт конфликты**: `messages` не создаётся ни одной миграцией
+  (только `init.sql:94` и `schema.sql:39` — взаимно несовместимые); `bots` создаётся трижды
+  (`202607070001:3`, `bots_features.sql:6`, `schema.sql:236`); `projects_and_tasks.sql` и
+  `projects_and_tasks_v2.sql` создают одни и те же таблицы дважды; `message_reactions` — трижды + `DROP TABLE`.
+- RLS-проблемы в локальных файлах: рекурсия в `chat_participants` (`schema.sql:86-93`) и
+  `call_participants` (`calls.sql:68-80`); политики `USING(true)` для роли `public/anon`
+  (`schema.sql:60`, `superapp_features.sql:71-84`, `202607080002:24`), которые никто не удаляет;
+  **эскалация прав**: `202607210001:129-132` позволяет любому участнику выставить себе `role='admin'`
+  (проверка `WITH CHECK` не смотрит на `role`), после чего он может удалять чат и выгонять людей.
+
+**Вывод:** локальные SQL-файлы нельзя считать источником истины. Любую новую миграцию надо писать
+идемпотентно и проверять на прод-базе.
+
+---
+
+## 4. Критические дефекты клиента (P0)
+
+Все ссылки проверены чтением кода.
+
+| № | Дефект | Файл:строка |
+|---|---|---|
+| 1 | Медиа не отправляется: bucket `chat-media` отсутствует; код upload есть, но падает | `lib/chatMedia.ts:11,43-48`; подтверждено HTTP 400 |
+| 2 | `processQueue`: нет ветвей `send_gif/edit/delete`, `case 'send_image'` — пустой `break` → мутация в очереди зависает навсегда (без инкремента retries) | `store/useChatStore.ts:1115-1126` |
+| 3 | Очередь запускается только на переходе offline→online. При старте приложения с `isOnline=true` она не проигрывается вовсе | `store/useChatStore.ts:1032-1038`; `app/_layout.tsx:93-101` |
+| 4 | Постоянная ошибка отправки текста → сообщение **молча удаляется**, пользователь не уведомлён | `store/useChatStore.ts:680-684, 936-939` |
+| 5 | Реакции: read-modify-write JSONB без транзакции и без обработки ошибок → потеря реакций при гонке; realtime UPDATE не обновляет `reactions` | `store/useChatStore.ts:218-286, 997-1002` |
+| 6 | Realtime: один канал `public:messages` без фильтра, нет обработки `CHANNEL_ERROR/TIMED_OUT/CLOSED`, нет ресинка; свои сообщения с другого устройства игнорируются; UPDATE переносит только текст; DELETE сканирует все чаты | `store/useChatStore.ts:942-1022` |
+| 7 | Идемпотентность сломана: частичный уникальный индекс + `onConflict: 'sender_id,client_message_id'` → PostgREST не может вывести индекс (42P10); клиент глушит ошибку и вставляет без `client_message_id` → дубли | `supabase/migrations/202609200002:37-39`; `store/useChatStore.ts:586-622` |
+| 8 | Нет пагинации истории (грузится вся переписка), нет read-статусов, `unreadCount` не ведётся | `store/useChatStore.ts:472-559`; `app/chat/[id].tsx:876-999` |
+| 9 | Закреплённые сообщения — только локальный стейт (теряются при выходе, нет сервера) | `app/chat/[id].tsx:116` |
+| 10 | Пересылка вложений и хроно-сообщения — прямой `insert` без `client_message_id` и без очереди | `app/chat/[id].tsx:499-509, 551-563` |
+| 11 | Звонки упираются в отсутствующую `call_participants` | `store/useCallStore.ts:73,113` |
+| 12 | Push невозможны: таблицы `push_tokens` нет; edge-функция `send-notification:121,194` пишет в неё | `hooks/usePushNotifications.ts:99-117` |
+| 13 | `AsyncStorage.clear()` в «Продвинутых настройках» уничтожает сессию и кэш | `app/settings/advanced.tsx:37` |
+| 14 | Нет git-репозитория: `.git` содержит только `mimocode-project-id`. Нет истории, нет отката | корень проекта |
+
+---
+
+## 5. Важные дефекты (P1)
+
+1. **Безопасность edge-функций**: `livekit-token` не проверяет членство в чате (`supabase/functions/livekit-token/index.ts`);
+   `auto-delete-inactive` проверяет `CRON_SECRET` только если он задан; `ai-chat` передаёт API-ключ в query-строке;
+   `jira-webhook`/`linear-webhook` физически не работают (`.send()` без `.subscribe()` + дефолтный JWT-гейт).
+2. **Голосовые комнаты**: `access_code` и `is_private` проверяются только на клиенте → защита обходится.
+3. **E2EE**: в UI есть «секретные чаты», но нет управления ключами между устройствами, проверки собеседника
+   и рековери. Заявлять E2EE нельзя (см. `THREAT_MODEL.md`).
+4. **Профили**: SELECT-политика отдаёт `authenticated` (а на некоторых путях и `anon`) все поля,
+   включая `phone/public_key/privacy_settings`.
+5. **Тихие ошибки в UI**: `register.tsx:84-86` и `edit-profile.tsx:75-77` — пустой `catch {}` при проверке username;
+   `sessions.tsx:24` — `.catch(() => setLoading(false))`; список звонков при отсутствии таблицы молча пустой
+   (`app/(tabs)/calls.tsx:138-144`).
+6. **Документация врёт**: `ROADMAP.md` описывает продукт «ChatPay» и функции, которых в коде нет
+   (архив чатов, `forward_messages`, автоудаление, озвучка, рабочие invite-ссылки, «Избранное»).
+   `QA_MATRIX.md` фиксирует, что двухаккаунтный smoke не проводился ни разу.
+
+---
+
+## 6. Предлагаемый порядок работ
+
+### Фаза 0. «Фундамент» (без неё остальное бессмысленно)
+
+1. **Инициализировать git** и закоммитить текущее состояние — иначе любые правки необратимы.
+2. **Одна идемпотентная серверная миграция-репаир** `supabase/migrations/<новая>_core_repair.sql`:
+   - bucket `chat-media` (public=false или public=true — решить) + политики upload/read/update/delete;
+   - таблица `push_tokens` + RLS + `notify_chat_participants`;
+   - таблица `call_participants` + RLS без рекурсии;
+   - снятие legacy-политик `USING(true)` для `anon`;
+   - закрытие эскалации роли в `chat_participants`;
+   - `REPLICA IDENTITY FULL` для `messages` + добавление `messages` в `supabase_realtime`;
+   - недостающие колонки: `workflow_runs.output`, `bots.api_token` (или убрать использование), `profiles.phone/created_at`.
+3. Прогнать `scripts/verify-supabase-chat-schema.ps1` — все галочки должны стать зелёными.
+
+### Фаза 1. Ядро чата (главное для «ощущения рабочего мессенджера»)
+
+4. Переписать `processQueue`: полный `switch` + `default` + backoff + лимит + видимая ошибка; запуск при старте, при входе и по интервалу.
+5. Убрать молчаливое удаление сообщений: статус `failed` + повтор + понятный текст ошибки.
+6. Починить идемпотентность (нормальный уникальный индекс либо RPC-вставка).
+7. Realtime: подписка с фильтром по чатам, обработка разрывов, ресинк по курсору, обработка `reactions/metadata/edited_at/deleted_at`.
+8. Реакции → атомарный серверный RPC (`toggle_reaction`).
+9. Пагинация истории + read-статусы через уже существующий `chat_participants.last_read_at` + счётчик непрочитанных.
+10. Закрепы на сервере.
+
+### Фаза 2. Звонки и уведомления
+
+11. `call_participants` + сквозной тест звонка на двух устройствах.
+12. Реальные push: таблица + регистрация токена + respect тумблеров + секреты edge-функции.
+13. `livekit-token`: проверка членства; тумблеры A/V подключить к комнате.
+
+### Фаза 3. Настройки и обещания UI
+
+14. Список активных сессий (таблица `user_sessions` уже есть на сервере).
+15. Убрать «Скоро» и мёртвые тумблеры (или подключить их).
+16. Безопасный сброс в `advanced.tsx`; рабочий share в QR; правильная схема deep link; язык в подписи настроек.
+
+### Фаза 4. Продукт
+
+17. Вкладка «Медиа» в профиле (галерея из `messages.metadata`).
+18. Проекты: убрать фейковый календарь/GitHub-виджет или подключить реальные данные.
+19. Premium: либо подключить оплату, либо убрать экран.
+20. Гигиена: удалить `data/mockData.ts`, заменить битый `schema.sql`, переписать `ROADMAP.md` под текущий код,
+    вынести `xcx/` и APK-файлы из рабочей папки.
+
+---
+
+## 7. Что нужно от владельца проекта
+
+1. **Доступ к Supabase**: SQL Editor (или service-role / DB-пароль) — без этого миграции не применить.
+2. **Решение по `chat-media`**: публичный bucket (проще, но URL вложения утекает) или приватный с signed URL
+   (безопаснее, требует правок клиента).
+3. **Тестовые аккаунты** (2 шт.) для сквозных проверок и устройство/эмулятор для Android-QA.
+4. **Согласие на инициализацию git** в папке проекта.
+5. Подтверждение приоритета: начинать с Фазы 0–1 (стабильность) или сразу с продуктовых фич.

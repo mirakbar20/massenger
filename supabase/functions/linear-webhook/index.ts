@@ -8,16 +8,28 @@ const supabase = createClient(supabaseUrl, supabaseServiceRoleKey)
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: { 'Access-Control-Allow-Origin': '*' } })
+    return new Response('ok', { headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, x-webhook-secret' } })
+  }
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405, headers: { 'Content-Type': 'application/json' } })
+  }
+
+  const configuredSecret = Deno.env.get('LINEAR_WEBHOOK_SECRET')
+  const suppliedSecret = req.headers.get('x-webhook-secret')
+  if (!configuredSecret || suppliedSecret !== configuredSecret) {
+    return new Response(JSON.stringify({ error: 'Unauthorized webhook' }), { status: 401, headers: { 'Content-Type': 'application/json' } })
   }
 
   try {
     const payload = await req.json()
-    console.log('Linear Webhook Payload:', JSON.stringify(payload))
 
     // Linear webhook sends action `create`, `update`, `remove` and type `Issue`
     const action = payload.action
     const type = payload.type
+
+    if (!action || !type) {
+      return new Response(JSON.stringify({ error: 'Invalid Linear webhook payload' }), { status: 400, headers: { 'Content-Type': 'application/json' } })
+    }
 
     if (type === 'Issue') {
       // Broadcast over Realtime

@@ -1,12 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { Avatar } from './Avatar';
-import { supabase } from '@/lib/supabase';
-import { useAuthStore } from '@/store/useAuthStore';
 import { useChatStore } from '@/store/useChatStore';
+import { useWorkspaceStore } from '@/store/useWorkspaceStore';
+import { useCallStore } from '@/store/useCallStore';
+import { platformAlert } from '@/lib/platformAlert';
 import { router } from 'expo-router';
 
 interface Props {
@@ -16,38 +17,39 @@ interface Props {
 
 export function WidgetsPanel({ chatId, onClose }: Props) {
   const { colors } = useAppTheme();
-  const user = useAuthStore((state) => state.user);
   const chats = useChatStore((state) => state.chats);
+  const workspaceTasks = useWorkspaceStore((state) => chatId ? state.tasks[chatId] || [] : []);
+  const startCall = useCallStore((state) => state.startCall);
   const [activeTab, setActiveTab] = useState<'files' | 'plan'>('plan');
-  const [tasks, setTasks] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const currentChat = chats.find(c => c.id === chatId);
   const participants = currentChat?.participants || [];
 
-  useEffect(() => {
-    if (chatId) fetchTasks();
-  }, [chatId]);
-
-  const fetchTasks = async () => {
+  const handleStartCall = async (type: 'voice' | 'video', withScreenShare = false) => {
     if (!chatId) return;
     try {
-      const { data, error } = await supabase
-        .from('tasks')
-        .select('*')
-        .eq('chat_id', chatId)
-        .order('created_at', { ascending: false })
-        .limit(20);
-      if (!error && data) setTasks(data);
-    } catch (err) {
-      if (__DEV__) console.warn('Failed to fetch tasks:', err);
-    } finally {
-      setLoading(false);
+      const callId = await startCall(chatId, type);
+      const call = useCallStore.getState().activeCall;
+      router.push({
+        pathname: '/call/[id]',
+        params: {
+          id: chatId,
+          isVideo: type === 'video' ? 'true' : 'false',
+          callId,
+          roomName: call?.roomName || `call-${callId}`,
+          screenShare: withScreenShare ? 'true' : 'false',
+        },
+      });
+    } catch (error: any) {
+      platformAlert('Ошибка', error?.message || 'Не удалось начать звонок.');
     }
   };
-
-  const handleVideoCall = () => { if (chatId) router.push({ pathname: '/call/[id]', params: { id: chatId } }); };
-  const handleAudioCall = () => { if (chatId) router.push({ pathname: '/call/[id]', params: { id: chatId, isVideo: 'false' } }); };
+  const handleVideoCall = () => handleStartCall('video');
+  const handleAudioCall = () => handleStartCall('voice');
+  const handleScreenShare = () => handleStartCall('video', true);
+  const openAssistant = (prompt: string) => {
+    router.push({ pathname: '/assistant', params: { prompt } });
+  };
 
   const kanbanColumns = [
     { title: 'К выполнению', key: 'todo', color: '#FF6B6B' },
@@ -95,7 +97,14 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
               </View>
               <View style={styles.kanbanBoard}>
                 {kanbanColumns.map((col) => {
-                  const colTasks = tasks.filter(t => t.status === col.key);
+                  const colTasks = workspaceTasks.filter((task) => {
+                    const normalizedStatus = task.status === 'Kanban'
+                      ? 'todo'
+                      : task.status === 'Review'
+                        ? 'in_progress'
+                        : 'done';
+                    return normalizedStatus === col.key;
+                  });
                   return (
                     <View key={col.key} style={[styles.kanbanColumn, { backgroundColor: colors.surfaceSecondary }]}>
                       <View style={styles.kanbanColHeader}>
@@ -105,16 +114,24 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
                       {colTasks.length > 0 ? colTasks.map((task) => (
                         <View key={task.id} style={[styles.kanbanCard, { backgroundColor: colors.border }]}>
                           <Text style={[styles.kanbanCardText, { color: colors.text }]} numberOfLines={2}>
-                            {task.title || task.label}
+                            {task.label}
                           </Text>
                         </View>
                       )) : (
-                        <View style={[styles.kanbanCard, { backgroundColor: colors.border, opacity: 0.3 }]} />
+                        null
                       )}
                     </View>
                   );
                 })}
               </View>
+              {workspaceTasks.length === 0 && (
+                <View style={[styles.emptyPlan, { backgroundColor: colors.surfaceSecondary }]}>
+                  <Text style={[styles.emptyText, { color: colors.textSecondary }]}>Задачи для этого чата не привязаны к проекту.</Text>
+                  <Pressable onPress={() => router.push('/projects')}>
+                    <Text style={[styles.emptyLink, { color: colors.primary }]}>Открыть рабочие пространства</Text>
+                  </Pressable>
+                </View>
+              )}
             </View>
 
             {/* Members Section */}
@@ -156,7 +173,7 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
                     <Text style={[styles.connectLabel, { color: colors.textSecondary }]}>Аудио</Text>
                   </View>
                   <View style={styles.connectBtnWrapper}>
-                    <Pressable style={[styles.connectBtn, { backgroundColor: colors.surfaceSecondary }]}>
+                    <Pressable style={[styles.connectBtn, { backgroundColor: colors.surfaceSecondary }]} onPress={handleScreenShare}>
                       <Ionicons name="desktop-outline" size={24} color={colors.icon} />
                     </Pressable>
                     <Text style={[styles.connectLabel, { color: colors.textSecondary }]}>Экран</Text>
@@ -172,19 +189,19 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
                 <Ionicons name="ellipsis-horizontal" size={16} color={colors.icon} />
               </View>
               <View style={[styles.aiToolkitList, { backgroundColor: colors.surfaceSecondary }]}>
-                <Pressable style={[styles.aiAction, { borderBottomColor: colors.border }]}>
+                <Pressable style={[styles.aiAction, { borderBottomColor: colors.border }]} onPress={() => openAssistant('Переведи последние сообщения этого чата на русский язык.')}>
                   <Ionicons name="language-outline" size={18} color={colors.icon} />
                   <Text style={[styles.aiActionText, { color: colors.text }]}>Перевести тренд</Text>
                 </Pressable>
-                <Pressable style={[styles.aiAction, { borderBottomColor: colors.border }]}>
+                <Pressable style={[styles.aiAction, { borderBottomColor: colors.border }]} onPress={() => openAssistant('Улучши последний фрагмент кода из этого чата и объясни изменения.')}>
                   <Ionicons name="code-slash-outline" size={18} color={colors.icon} />
                   <Text style={[styles.aiActionText, { color: colors.text }]}>Улучшить код</Text>
                 </Pressable>
-                <Pressable style={[styles.aiAction, { borderBottomColor: colors.border }]}>
+                <Pressable style={[styles.aiAction, { borderBottomColor: colors.border }]} onPress={() => openAssistant('Найди в сообщениях этого чата решения и связанные знания по текущей задаче.')}>
                   <Ionicons name="book-outline" size={18} color={colors.icon} />
                   <Text style={[styles.aiActionText, { color: colors.text }]}>Поиск по базе</Text>
                 </Pressable>
-                <Pressable style={[styles.aiAction]}>
+                <Pressable style={[styles.aiAction]} onPress={() => openAssistant('Предложи визуальный ассет для текущей задачи и опиши его спецификацию.')}>
                   <Ionicons name="color-wand-outline" size={18} color={colors.icon} />
                   <Text style={[styles.aiActionText, { color: colors.text }]}>Создать ассет</Text>
                 </Pressable>
@@ -355,5 +372,15 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 14,
     marginTop: 12,
+  },
+  emptyPlan: {
+    borderRadius: 8,
+    padding: 12,
+    marginTop: 10,
+    gap: 6,
+  },
+  emptyLink: {
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

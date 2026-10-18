@@ -37,6 +37,9 @@ interface CallState {
 }
 
 let callsChannel: any = null;
+// Guard against double-taps: a second startCall() while the first is still in
+// flight reuses the same row instead of creating a duplicate call.
+let pendingStartCall: Promise<string> | null = null;
 
 export const useCallStore = create<CallState>()((set, get) => ({
   activeCall: null,
@@ -44,7 +47,9 @@ export const useCallStore = create<CallState>()((set, get) => ({
   callHistory: [],
   isLoading: false,
 
-  startCall: async (chatId, type) => {
+  startCall: (chatId, type) => {
+    if (pendingStartCall) return pendingStartCall;
+    pendingStartCall = (async () => {
     const { data: userData } = await supabase.auth.getUser();
     if (!userData.user) throw new Error('Not authenticated');
 
@@ -84,6 +89,10 @@ export const useCallStore = create<CallState>()((set, get) => ({
 
     set({ activeCall: call });
     return data.id;
+    })().finally(() => {
+      pendingStartCall = null;
+    });
+    return pendingStartCall;
   },
 
   acceptCall: async (callId) => {

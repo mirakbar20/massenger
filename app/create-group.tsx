@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, Platform, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { randomUUID } from 'expo-crypto';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
@@ -11,6 +12,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useChatStore } from '@/store/useChatStore';
 import { platformAlert } from '@/lib/platformAlert';
+import { uploadChatMedia } from '@/lib/chatMedia';
 
 interface Contact {
   id: string;
@@ -47,7 +49,7 @@ export default function CreateGroupScreen() {
       try {
         const { data, error } = await supabase
           .from('profiles')
-          .select('id, username, avatar_url, status')
+          .select('id, username, full_name, avatar_url, status')
           .neq('id', user.id)
           .order('username');
 
@@ -57,7 +59,7 @@ export default function CreateGroupScreen() {
           const mapped: Contact[] = data.map((p: any) => ({
             id: p.id,
             username: p.username || '',
-            name: p.username || 'Unknown',
+            name: p.full_name || p.username || 'Unknown',
             avatar: p.avatar_url,
             isOnline: p.status === 'online',
           }));
@@ -133,7 +135,7 @@ export default function CreateGroupScreen() {
   const handlePickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
-      alert('Нужен доступ к галерее');
+      platformAlert('Галерея недоступна', 'Разрешите доступ к фотографиям в настройках устройства.');
       return;
     }
 
@@ -164,42 +166,30 @@ export default function CreateGroupScreen() {
     
     setCreating(true);
     try {
-      // Create the group chat
-      const insertData: any = { 
-        type: 'group', 
-        name: groupName.trim(),
-      };
-      if (groupUsername && usernameStatus === 'available') {
-        insertData.username = groupUsername.toLowerCase();
+      // Create the group chat with a client-generated id
+      // (avoiding .select() — RLS blocks the SELECT until the creator is a participant)
+      const groupId = randomUUID();
+      let avatarUrl: string | null = null;
+      if (groupAvatar) {
+        const avatarUpload = await uploadChatMedia(groupAvatar, `group_${groupId}.jpg`, 'image/jpeg');
+        if (!avatarUpload.success || !avatarUpload.url) {
+          throw new Error(avatarUpload.error || 'Не удалось загрузить аватар группы.');
+        }
+        avatarUrl = avatarUpload.url;
       }
 
-      const { data: newChat, error: chatError } = await supabase
-        .from('chats')
-        .insert(insertData)
-        .select()
-        .single();
-
-      if (chatError || !newChat) {
-        platformAlert('Ошибка', 'Не удалось создать группу');
-        return;
-      }
-
-      // Add participants (current user as admin + selected as members)
-      const participants = [
-        { chat_id: newChat.id, user_id: user.id, role: 'admin' },
-        ...Array.from(selectedContacts).map(id => ({ chat_id: newChat.id, user_id: id, role: 'member' })),
-      ];
-
-      const { error: partError } = await supabase
-        .from('chat_participants')
-        .insert(participants);
-
-      if (partError) {
-        console.error('Error adding participants:', partError);
-      }
+      // Create the chat and all participant rows atomically on the server.
+      const { error: groupError } = await supabase.rpc('create_group_chat', {
+        p_chat_id: groupId,
+        p_name: groupName.trim(),
+        p_username: groupUsername && usernameStatus === 'available' ? groupUsername.toLowerCase() : null,
+        p_avatar_url: avatarUrl,
+        p_member_ids: Array.from(selectedContacts),
+      });
+      if (groupError) throw groupError;
 
       await fetchChats();
-      router.replace(`/chat/${newChat.id}`);
+      router.replace(`/chat/${groupId}`);
     } catch (error) {
       console.error('Error creating group:', error);
       platformAlert('Ошибка', 'Произошла ошибка при создании группы');
@@ -365,7 +355,7 @@ export default function CreateGroupScreen() {
                   { borderColor: selectedContacts.has(contact.id) ? colors.primary : colors.border },
                   selectedContacts.has(contact.id) && { backgroundColor: colors.primary }
                 ]}>
-                  {selectedContacts.has(contact.id) && <Ionicons name="checkmark" size={16} color="#FFF" />}
+                  {selectedContacts.has(contact.id) && <Ionicons name="checkmark" size={16} color={colors.onPrimary} />}
                 </View>
               </Pressable>
             ))
@@ -446,6 +436,8 @@ const styles = StyleSheet.create({
   },
   selectedChips: {
     marginBottom: 12,
+    flexGrow: 0,
+    flexShrink: 0,
   },
   chip: {
     flexDirection: 'row',

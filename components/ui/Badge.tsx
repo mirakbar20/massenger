@@ -10,9 +10,11 @@ import { Layout } from '@/constants/Layout';
 interface BadgeProps {
   count: number;
   size?: 'sm' | 'md';
+  /** Цвет фона. По умолчанию — красный; для замьюченных чатов передаётся серый. */
+  color?: string;
 }
 
-export function Badge({ count, size = 'md' }: BadgeProps) {
+export function Badge({ count, size = 'md', color }: BadgeProps) {
   if (count <= 0) return null;
 
   const displayText = count > 99 ? '99+' : String(count);
@@ -30,7 +32,7 @@ export function Badge({ count, size = 'md' }: BadgeProps) {
           height: minSize,
           borderRadius: minSize / 2,
           paddingHorizontal: paddingH,
-          backgroundColor: Colors.palette.error,
+          backgroundColor: color ?? Colors.palette.error,
         },
       ]}
     >

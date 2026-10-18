@@ -15,6 +15,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Avatar } from '@/components/ui';
+import { platformAlert } from '@/lib/platformAlert';
 
 export default function QrCodeScreen() {
   const { colors, isDark } = useAppTheme();
@@ -28,11 +29,11 @@ export default function QrCodeScreen() {
 
   const handleCopyLink = async () => {
     await Clipboard.setStringAsync(deepLink);
-    Alert.alert('Ссылка скопирована', `Юзернейм deep link скопирован в буфер обмена:\n${deepLink}`);
+    platformAlert('Ссылка скопирована', `Юзернейм deep link скопирован в буфер обмена:\n${deepLink}`);
   };
 
   const handleShare = () => {
-    Alert.alert('Поделиться', `Ссылка ${deepLink} скопирована. Вы можете отправить ее друзьям.`);
+    platformAlert('Поделиться', `Ссылка ${deepLink} скопирована. Вы можете отправить ее друзьям.`);
   };
 
   const cardBg = isDark ? '#1C2128' : '#FFF';
@@ -101,7 +102,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
   card: {
     borderRadius: 16,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: 24,
     alignItems: 'center',
     width: '100%',
@@ -115,7 +116,7 @@ const styles = StyleSheet.create({
   name: { fontSize: 18, fontWeight: '700', marginTop: 12 },
   username: { fontSize: 14, fontWeight: '600', marginTop: 4 },
   qrBorderBox: {
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 12,
     padding: 12,
     marginTop: 20,
@@ -135,7 +136,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     height: 40,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 8,
     paddingHorizontal: 16,
     gap: 8,

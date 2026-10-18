@@ -1,5 +1,6 @@
 // ============================================================
-// SmartReplies — Chips with AI generated responses
+// SmartReplies — Chips with quick answer suggestions
+// (локальные правила по последнему сообщению, без внешнего AI)
 // ============================================================
 
 import React from 'react';
@@ -26,31 +27,24 @@ export function SmartReplies({ replies, onSelect }: SmartRepliesProps) {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        <Pressable
-          style={[
-            styles.chip,
-            {
-              backgroundColor: 'transparent',
-              borderColor: '#333',
-            },
-          ]}
-        >
-          <Ionicons name="sparkles" size={14} color="#A855F7" />
-          <Text style={[styles.text, { color: '#FFF' }]}>Enhanced smart reply</Text>
-        </Pressable>
         {replies.map((reply, index) => (
           <Pressable
             key={index}
-            style={[
+            style={({ pressed }) => [
               styles.chip,
               {
-                backgroundColor: 'transparent',
-                borderColor: '#333',
+                backgroundColor: pressed ? colors.surfaceSecondary : 'transparent',
+                borderColor: colors.border,
+                opacity: pressed ? 0.8 : 1,
+                transform: [{ scale: pressed ? 0.98 : 1 }],
               },
             ]}
             onPress={() => onSelect(reply)}
+            hitSlop={12}
           >
-            <Text style={[styles.text, { color: '#FFF' }]}>{reply}</Text>
+            <Text style={[styles.text, { color: colors.text }]}>
+              {reply}
+            </Text>
           </Pressable>
         ))}
       </ScrollView>
@@ -69,10 +63,10 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
     borderRadius: 20,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     gap: 6,
   },
   text: {

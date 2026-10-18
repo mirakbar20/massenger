@@ -2,7 +2,7 @@
 // ChatInput — Input area for sending messages
 // ============================================================
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   TextInput,
@@ -10,30 +10,81 @@ import {
   TouchableOpacity,
   Platform,
   Text,
+  ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
 import { platformAlert } from '@/lib/platformAlert';
+import { useHaptics, pressedStyle } from '@/hooks/useHaptics';
+import { GlassSurface } from './GlassSurface';
+import { useChatStore } from '@/store/useChatStore';
+import {
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from 'expo-audio';
 
 interface ChatInputProps {
+  /** Текущий чат — по нему сохраняется черновик, если пользователь уйдёт с экрана. */
+  chatId?: string;
   onSend: (text: string, isImage?: boolean, type?: 'text' | 'gif' | 'image') => void;
+  onSendFile?: (uri: string, name: string, mimeType?: string, size?: number) => void;
   onLongPressSend?: (text: string) => void;
   onOpenStickerMaker?: () => void;
   onOpenGifPicker?: () => void;
+  onOpenVideoNote?: () => void;
   replyingToMessage?: any;
   onCancelReply?: () => void;
   editingMessage?: any;
   onCancelEdit?: () => void;
   onEditConfirm?: (messageId: string, newText: string) => void;
+  onSendAudio?: (uri: string, duration: number) => void;
 }
 
-export function ChatInput({ onSend, onLongPressSend, onOpenStickerMaker, onOpenGifPicker, replyingToMessage, onCancelReply, editingMessage, onCancelEdit, onEditConfirm }: ChatInputProps) {
+const QUICK_EMOJIS = [
+  '😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣',
+  '😊', '😇', '🙂', '🙃', '😉', '😌', '😍', '🥰',
+  '😘', '😎', '🤩', '🥳', '🤔', '😐', '😶', '🙄',
+  '😢', '😭', '😡', '🤬', '😱', '😴', '🤯', '🤗',
+  '👍', '👎', '👏', '🙏', '🔥', '❤️', '💔', '🎉',
+  '✅', '❌', '⭐', '💜', '🚀', '✨', '💯', '🙌',
+  '🤝', '💪', '👀', '💡', '🎯', '🍕', '☕', '🐶',
+];
+
+export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenStickerMaker, onOpenGifPicker, onOpenVideoNote, replyingToMessage, onCancelReply, editingMessage, onCancelEdit, onEditConfirm, onSendAudio }: ChatInputProps) {
   const { colors } = useAppTheme();
-  const [text, setText] = useState('');
+  const { trigger } = useHaptics();
+  const isOnline = useChatStore((state) => state.isOnline);
+  // Начинаем с сохранённого черновика, чтобы не затереть его пустым значением
+  // на первом рендере после возврата в чат.
+  const [text, setText] = useState(() =>
+    chatId ? useChatStore.getState().drafts[chatId] ?? '' : '',
+  );
   const [isRecording, setIsRecording] = useState(false);
-  const [recordingTime, setRecordingTime] = useState(0);
+  const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const recordingStartRef = useRef<Promise<void> | null>(null);
+  const recordingActiveRef = useRef(false);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorderState = useAudioRecorderState(recorder, 200);
+
+  // Каждое изменение текста дублируем в черновик чата: закрытие экрана
+  // или сворачивание приложения больше не теряет набранное.
+  const updateText = (value: string) => {
+    setText(value);
+    if (chatId) useChatStore.getState().setDraft(chatId, value);
+  };
+
+  // Смена чата (navigate /chat/a → /chat/b без размонтирования экрана)
+  React.useEffect(() => {
+    if (!chatId) return;
+    setText(useChatStore.getState().drafts[chatId] ?? '');
+  }, [chatId]);
 
   // Pre-fill text when editing starts
   React.useEffect(() => {
@@ -49,12 +100,12 @@ export function ChatInput({ onSend, onLongPressSend, onOpenStickerMaker, onOpenG
       // If editing, confirm the edit instead of sending new
       if (editingMessage && onEditConfirm) {
         onEditConfirm(editingMessage.id, msg);
-        setText('');
+        updateText('');
         return;
       }
       
       onSend(msg);
-      setText('');
+      updateText('');
 
       if (msg.includes('@NexusAI')) {
         console.log('Intercepted @NexusAI mention. Sending to AI server...');
@@ -65,71 +116,166 @@ export function ChatInput({ onSend, onLongPressSend, onOpenStickerMaker, onOpenG
   const handleLongPress = () => {
     if (text.trim() && onLongPressSend) {
       onLongPressSend(text.trim());
-      setText('');
+      updateText('');
+    }
+  };
+
+  const handlePickImage = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      platformAlert('Галерея недоступна', 'Разрешите доступ к фотографиям в настройках устройства.');
+      return;
+    }
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: false,
+      quality: 0.9,
+    });
+    if (!res.canceled && res.assets[0]) {
+      onSend(res.assets[0].uri, true, 'image');
+      setShowAttachmentMenu(false);
+    }
+  };
+
+  const handlePickFile = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: '*/*',
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (!result.canceled && result.assets[0] && onSendFile) {
+        const file = result.assets[0];
+        onSendFile(file.uri, file.name, file.mimeType, file.size);
+        setShowAttachmentMenu(false);
+      }
+    } catch (error: any) {
+      platformAlert('Файл недоступен', error?.message || 'Не удалось открыть выбор файла.');
     }
   };
 
   const handleAttachPress = async () => {
-    if (Platform.OS === 'web') {
-      if (onOpenGifPicker) {
-        onOpenGifPicker();
-      }
-      return;
-    }
+    setShowAttachmentMenu((visible) => !visible);
+    setShowEmojiPicker(false);
+  };
 
-    platformAlert(
-      'Вложения',
-      undefined,
-      [
-        { text: 'Галерея', onPress: async () => {
-            const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-            if (status === 'granted') {
-              const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images });
-              if (!res.canceled && res.assets[0]) {
-                onSend(res.assets[0].uri, true);
-              }
-            }
-        }},
-        { text: 'GIF', onPress: () => {
-            if (onOpenGifPicker) onOpenGifPicker();
-        }},
-        { text: 'Стикер', onPress: () => {
-            if (onOpenStickerMaker) onOpenStickerMaker();
-        }},
-      ]
-    );
+  const openGifPicker = () => {
+    setShowAttachmentMenu(false);
+    onOpenGifPicker?.();
+  };
+
+  const openStickerMaker = () => {
+    setShowAttachmentMenu(false);
+    onOpenStickerMaker?.();
+  };
+
+  const addEmoji = (emoji: string) => {
+    updateText(`${text}${emoji}`);
+    setShowEmojiPicker(false);
+    trigger('light');
   };
 
   const handleMicPressIn = async () => {
-    try {
-      const { status } = await Audio.requestPermissionsAsync();
-      if (status !== 'granted') {
-        platformAlert('Ошибка', 'Для записи аудио нужен доступ к микрофону.');
-        return;
+    if (!onSendAudio || recordingActiveRef.current || recordingStartRef.current) return;
+
+    const startPromise = (async () => {
+      const permission = await requestRecordingPermissionsAsync();
+      if (!permission.granted) {
+        throw new Error('Разрешите доступ к микрофону в настройках устройства.');
       }
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      recordingActiveRef.current = true;
       setIsRecording(true);
-    } catch (e) {
-      platformAlert('Ошибка', 'Микрофон недоступен на этой платформе.');
+      trigger('medium');
+    })();
+
+    recordingStartRef.current = startPromise;
+    try {
+      await startPromise;
+    } catch (error: any) {
+      recordingActiveRef.current = false;
+      setIsRecording(false);
+      platformAlert('Микрофон недоступен', error?.message || 'Не удалось начать запись.');
+    } finally {
+      recordingStartRef.current = null;
     }
   };
 
-  const handleMicPressOut = () => {
-    if (isRecording) {
-      setIsRecording(false);
-      platformAlert('Голосовое сообщение', 'Записано (мок).');
+  const handleMicPressOut = async () => {
+    const startPromise = recordingStartRef.current;
+    if (startPromise) {
+      try { await startPromise; } catch { return; }
+    }
+    if (!recordingActiveRef.current) return;
+
+    recordingActiveRef.current = false;
+    setIsRecording(false);
+    try {
+      await recorder.stop();
+      const uri = recorder.uri;
+      const duration = Math.max(0, Math.round((recorder.currentTime || recorderState.durationMillis / 1000) * 10) / 10);
+      if (uri && duration >= 0.4) {
+        onSendAudio?.(uri, duration);
+        trigger('success');
+      } else {
+        platformAlert('Голосовое сообщение', 'Запись слишком короткая. Удерживайте кнопку дольше.');
+      }
+    } catch (error: any) {
+      platformAlert('Ошибка записи', error?.message || 'Не удалось сохранить голосовое сообщение.');
+    } finally {
+      try { await setAudioModeAsync({ allowsRecording: false }); } catch {}
     }
   };
 
   return (
-    <View
-      style={[
-        styles.container,
-        {
-          backgroundColor: colors.surface,
-          borderTopColor: colors.border,
-        },
-      ]}
-    >
+    <GlassSurface style={[styles.container, { borderTopColor: colors.border }]} intensity={26}>
+      {!isOnline && (
+        <View style={[styles.offlineBanner, { backgroundColor: colors.warning + '20', borderColor: colors.warning + '55' }]}>
+          <Ionicons name="cloud-offline-outline" size={16} color={colors.warning} />
+          <Text style={[styles.offlineText, { color: colors.warning }]}>Нет сети — сообщения сохранятся и отправятся позже</Text>
+        </View>
+      )}
+      {showAttachmentMenu && (
+        <View style={[styles.attachmentMenu, { borderColor: colors.border }]}>
+          <TouchableOpacity style={styles.attachmentMenuItem} onPress={handlePickImage}>
+            <Ionicons name="images-outline" size={21} color={colors.primary} />
+            <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Фото</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.attachmentMenuItem} onPress={handlePickFile}>
+            <Ionicons name="document-attach-outline" size={21} color={colors.primary} />
+            <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Файл</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.attachmentMenuItem} onPress={openGifPicker}>
+            <Ionicons name="film-outline" size={21} color={colors.primary} />
+            <Text style={[styles.attachmentMenuText, { color: colors.text }]}>GIF</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.attachmentMenuItem} onPress={openStickerMaker}>
+            <Ionicons name="happy-outline" size={21} color={colors.primary} />
+            <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Стикер</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.attachmentMenuItem} onPress={() => { setShowAttachmentMenu(false); onOpenVideoNote?.(); }}>
+            <Ionicons name="radio-button-on-outline" size={21} color={colors.primary} />
+            <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Кружок</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {showEmojiPicker && (
+        <View style={[styles.emojiPanel, { borderColor: colors.border, backgroundColor: colors.surfaceSecondary }]}>
+          <ScrollView style={styles.emojiScroll} showsVerticalScrollIndicator={false}>
+            <View style={styles.emojiGrid}>
+              {QUICK_EMOJIS.map((emoji, index) => (
+                <TouchableOpacity key={`${emoji}-${index}`} style={styles.emojiCell} onPress={() => addEmoji(emoji)}>
+                  <Text style={styles.emojiText}>{emoji}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </ScrollView>
+        </View>
+      )}
+
       {/* Edit Banner */}
       {editingMessage && (
         <View style={[styles.replyBanner, { borderLeftColor: '#F59E0B' }]}>
@@ -165,28 +311,27 @@ export function ChatInput({ onSend, onLongPressSend, onOpenStickerMaker, onOpenG
       )}
       
       <View style={styles.inputRow}>
-        <TouchableOpacity
-        style={styles.attachButton}
+      <TouchableOpacity
+        style={[styles.attachButton, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth }]}
         activeOpacity={0.6}
         onPress={handleAttachPress}
       >
-        <Ionicons name="add" size={28} color={colors.primary} />
+        <Ionicons name="attach" size={25} color={colors.primary} />
       </TouchableOpacity>
       
       <View
         style={[
           styles.inputContainer,
-          { backgroundColor: colors.surfaceSecondary },
+          { backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
         ]}
       >
         {isRecording ? (
           <View style={styles.recordingContainer}>
             <View style={styles.recordingDot} />
-            <Text style={{ color: colors.text }}>Запись...</Text>
-            {/* Mock Waveform */}
+            <Text style={{ color: colors.text }}>Запись {Math.floor(recorderState.durationMillis / 1000)}с</Text>
             <View style={styles.waveform}>
-              {[1,2,3,4,5,6].map(i => (
-                <View key={i} style={[styles.waveBar, { height: Math.random() * 15 + 5, backgroundColor: colors.primary }]} />
+              {[8, 16, 11, 22, 14, 19, 9, 17].map((height, index) => (
+                <View key={index} style={[styles.waveBar, { height, backgroundColor: colors.primary }]} />
               ))}
             </View>
           </View>
@@ -196,7 +341,7 @@ export function ChatInput({ onSend, onLongPressSend, onOpenStickerMaker, onOpenG
             placeholder="Сообщение..."
             placeholderTextColor={colors.textTertiary}
             value={text}
-            onChangeText={setText}
+            onChangeText={updateText}
             multiline
             maxLength={1000}
           />
@@ -206,9 +351,8 @@ export function ChatInput({ onSend, onLongPressSend, onOpenStickerMaker, onOpenG
             style={styles.emojiButton}
             activeOpacity={0.6}
             onPress={() => {
-              if (onOpenGifPicker) {
-                onOpenGifPicker();
-              }
+              setShowEmojiPicker((visible) => !visible);
+              setShowAttachmentMenu(false);
             }}
           >
             <Ionicons name="happy-outline" size={24} color={colors.icon} />
@@ -235,59 +379,132 @@ export function ChatInput({ onSend, onLongPressSend, onOpenStickerMaker, onOpenG
         </TouchableOpacity>
       )}
       </View>
-    </View>
+    </GlassSurface>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: Layout.spacing.sm,
-    paddingVertical: Layout.spacing.sm,
+    paddingHorizontal: Layout.spacing.md,
+    paddingTop: Layout.spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingBottom: Platform.OS === 'ios' ? Layout.spacing['2xl'] : Layout.spacing.sm,
+  },
+  offlineBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: 7,
+    marginBottom: Layout.spacing.sm,
+  },
+  offlineText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: Layout.fontWeight.medium,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
   },
+  attachmentMenu: {
+    flexDirection: 'row',
+    alignSelf: 'stretch',
+    marginBottom: Layout.spacing.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 18,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  attachmentMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    gap: 5,
+  },
+  attachmentMenuText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
   attachButton: {
-    padding: Layout.spacing.xs,
-    marginRight: Layout.spacing.xs,
-    marginBottom: Layout.spacing.xs,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 4,
+    marginBottom: 2,
   },
   inputContainer: {
     flex: 1,
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    borderRadius: 20,
-    minHeight: 40,
+    alignItems: 'center',
+    borderRadius: 22,
+    minHeight: 44,
     maxHeight: 120,
     paddingHorizontal: Layout.spacing.md,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   input: {
     flex: 1,
-    fontSize: Layout.fontSize.md,
+    fontSize: 15,
     paddingTop: Platform.OS === 'ios' ? 10 : 8,
     paddingBottom: Platform.OS === 'ios' ? 10 : 8,
     minHeight: 40,
+    textAlignVertical: 'center',
   },
   emojiButton: {
-    padding: Layout.spacing.xs,
-    marginBottom: 6,
+    padding: 6,
+    alignSelf: 'center',
+  },
+  emojiPanel: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 18,
+    marginBottom: Layout.spacing.sm,
+    overflow: 'hidden',
+    maxHeight: 220,
+  },
+  emojiScroll: {
+    width: '100%',
+  },
+  emojiGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: Layout.spacing.sm,
+    paddingVertical: Layout.spacing.sm,
+  },
+  emojiCell: {
+    width: '12.5%',
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+  },
+  emojiText: {
+    fontSize: 25,
   },
   sendButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: Layout.spacing.sm,
     marginBottom: 2,
   },
   micButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: Layout.spacing.sm,
@@ -323,8 +540,12 @@ const styles = StyleSheet.create({
     padding: Layout.spacing.sm,
     marginBottom: Layout.spacing.sm,
     borderLeftWidth: 3,
-    backgroundColor: 'rgba(0,0,0,0.02)',
-    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.12)',
   },
   replyBannerTitle: {
     fontSize: 12,

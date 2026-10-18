@@ -13,12 +13,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useSettingsStore, ChatFolder } from '@/store/useSettingsStore';
 import { Layout } from '@/constants/Layout';
+import { platformAlert } from '@/lib/platformAlert';
 
 const FILTER_TYPES: { key: 'personal' | 'groups' | 'unread' | 'projects'; label: string }[] = [
   { key: 'personal', label: 'Личные чаты' },
   { key: 'groups', label: 'Группы и каналы' },
   { key: 'unread', label: 'Непрочитанные' },
-  { key: 'projects', label: 'Проекты' },
+  // «Проекты» убран из доступных фильтров: проекты не связаны с чатами,
+  // такая папка показывала бы весь список. Тип хранится для совместимости.
 ];
 
 export default function FoldersSettingsScreen() {
@@ -30,11 +32,11 @@ export default function FoldersSettingsScreen() {
 
   const handleCreateFolder = () => {
     if (!name.trim()) {
-      Alert.alert('Ошибка', 'Введите имя папки');
+      platformAlert('Ошибка', 'Введите имя папки');
       return;
     }
     if (selectedFilters.length === 0) {
-      Alert.alert('Ошибка', 'Выберите хотя бы один фильтр');
+      platformAlert('Ошибка', 'Выберите хотя бы один фильтр');
       return;
     }
 
@@ -47,7 +49,7 @@ export default function FoldersSettingsScreen() {
     addFolder(newFolder);
     setName('');
     setSelectedFilters([]);
-    Alert.alert('Успешно', `Папка "${newFolder.name}" создана.`);
+    platformAlert('Успешно', `Папка "${newFolder.name}" создана.`);
   };
 
   const toggleFilter = (filter: 'personal' | 'groups' | 'unread' | 'projects') => {
@@ -75,6 +77,9 @@ export default function FoldersSettingsScreen() {
       />
       <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={{ padding: 16 }}>
         <Text style={[styles.sectionTitle, { color: colors.primary }]}>ВАШИ ПАПКИ</Text>
+        <Text style={{ color: textMuted, fontSize: 12, marginBottom: 8, marginLeft: 4 }}>
+          Папки появляются вкладками на экране «Чаты» — создавайте и удаляйте их здесь.
+        </Text>
         
         <View style={[styles.section, { backgroundColor: surfaceBg, borderColor }]}>
           {folders.map((folder, index) => (
@@ -95,7 +100,7 @@ export default function FoldersSettingsScreen() {
           )}
         </View>
 
-        <Text style={[styles.sectionTitle, { color: colors.primary, marginTop: 24 }]}>СОЗДАТЬ НОВУЮ ПАКУ</Text>
+        <Text style={[styles.sectionTitle, { color: colors.primary, marginTop: 24 }]}>СОЗДАТЬ НОВУЮ ПАПКУ</Text>
         
         <View style={[styles.form, { backgroundColor: surfaceBg, borderColor }]}>
           <Text style={[styles.label, { color: textMuted }]}>Имя папки</Text>
@@ -146,7 +151,7 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   section: {
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 8,
     overflow: 'hidden',
   },
@@ -159,14 +164,14 @@ const styles = StyleSheet.create({
   },
   folderName: { fontSize: 15, fontWeight: '600' },
   form: {
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 8,
     padding: 16,
   },
   label: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
   input: {
     height: 40,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 8,
     paddingHorizontal: 12,
     fontSize: 14,
@@ -185,5 +190,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 20,
   },
-  btnText: { color: '#000', fontWeight: '800', fontSize: 14 },
+  btnText: { color: '#08192B', fontWeight: '800', fontSize: 14 },
 });

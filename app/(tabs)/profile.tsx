@@ -22,8 +22,11 @@ import Animated, {
   Extrapolation,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { BlurView } from 'expo-blur';
+
+const AnimatedImage = Animated.createAnimatedComponent(Image);
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
@@ -32,6 +35,7 @@ import { Avatar, Divider, StatusSelectorSheet } from '@/components/ui';
 import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { supabase } from '@/lib/supabase';
+import { platformAlert } from '@/lib/platformAlert';
 
 const HEADER_HEIGHT = 280;
 
@@ -196,7 +200,7 @@ export default function ProfileScreen() {
         >
           {/* Parallax Header Image */}
           <Animated.View style={[styles.headerContainer, headerAnimatedStyle]}>
-            <Animated.Image source={{ uri: displayCover }} style={styles.coverImage} />
+            <AnimatedImage source={{ uri: displayCover }} style={styles.coverImage} contentFit="cover" cachePolicy="memory-disk" />
             <View style={styles.coverGradient} />
           </Animated.View>
 
@@ -228,11 +232,11 @@ export default function ProfileScreen() {
             </View>
 
             {/* Telegram-style Info Section */}
-            <View style={[styles.infoSection, { backgroundColor: colors.surface, marginHorizontal: 20, marginTop: 24, borderRadius: 16, padding: 16, gap: 16 }]}>
+            <View style={[styles.infoSection, { backgroundColor: colors.surface, marginHorizontal: Layout.spacing.lg, marginTop: Layout.spacing['2xl'], borderRadius: Layout.radius.card, padding: Layout.spacing.lg, gap: Layout.spacing.lg }]}>
               {profile?.phone ? (
                 <Pressable style={styles.infoRow} onPress={async () => {
                   await Clipboard.setStringAsync(profile.phone || '');
-                  Alert.alert('Скопировано', 'Номер телефона скопирован в буфер обмена');
+                  platformAlert('Скопировано', 'Номер телефона скопирован в буфер обмена');
                 }}>
                   <Ionicons name="call-outline" size={22} color={colors.primary} />
                   <View style={styles.infoContent}>
@@ -245,7 +249,7 @@ export default function ProfileScreen() {
               <Pressable style={styles.infoRow} onPress={async () => {
                 if (profile?.username) {
                   await Clipboard.setStringAsync(`@${profile.username}`);
-                  Alert.alert('Скопировано', 'Юзернейм скопирован в буфер обмена');
+                  platformAlert('Скопировано', 'Юзернейм скопирован в буфер обмена');
                 }
               }}>
                 <Ionicons name="at-outline" size={22} color={colors.primary} />
@@ -279,7 +283,7 @@ export default function ProfileScreen() {
             </View>
 
             {/* Profile Completion */}
-            <View style={[styles.completionCard, { backgroundColor: colors.surface, marginHorizontal: 20, marginTop: 16, borderRadius: 16, padding: 16 }]}>
+            <View style={[styles.completionCard, { backgroundColor: colors.surface, marginHorizontal: Layout.spacing.lg, marginTop: Layout.spacing.md, borderRadius: Layout.radius.card, padding: Layout.spacing.lg }]}>
               <View style={styles.completionHeader}>
                 <Text style={[styles.completionTitle, { color: colors.text }]}>Заполненность профиля</Text>
                 <Text style={[styles.completionPercent, { color: colors.primary }]}>
@@ -327,7 +331,7 @@ export default function ProfileScreen() {
             </View>
 
             {/* Quick Actions */}
-            <View style={[{ marginHorizontal: 20, marginTop: 16, flexDirection: 'row', gap: 12 }]}>
+            <View style={[{ marginHorizontal: Layout.spacing.lg, marginTop: Layout.spacing.md, flexDirection: 'row', gap: Layout.spacing.md }]}>
               <Pressable style={[styles.quickActionBtn, { backgroundColor: colors.surface, flex: 1 }]} onPress={() => router.push('/settings/edit-profile')}>
                 <Ionicons name="create-outline" size={22} color={colors.primary} />
                 <Text style={[styles.quickActionText, { color: colors.text }]}>Ред.</Text>
@@ -387,7 +391,7 @@ export default function ProfileScreen() {
               }}
             >
               <View style={[styles.page, { width: containerWidth }]}>
-                <Text style={[{ color: colors.textSecondary, marginTop: 20, textAlign: 'center' }]}>Медиа файлов пока нет</Text>
+                <Text style={[{ color: colors.textSecondary, textAlign: 'center', paddingHorizontal: 24 }]}>Медиа файлов пока нет</Text>
               </View>
               <View style={[styles.page, { width: containerWidth }]}>
                 {!isVaultUnlocked ? (
@@ -406,7 +410,7 @@ export default function ProfileScreen() {
             {/* Action Buttons */}
             <View style={{ marginHorizontal: 20, marginTop: 24, gap: 12 }}>
               <Pressable 
-                style={[styles.quickActionBtn, { backgroundColor: '#FFD70015', borderWidth: 1, borderColor: '#FFD70040' }]} 
+                style={[styles.quickActionBtn, { backgroundColor: '#FFD70015', borderWidth: StyleSheet.hairlineWidth, borderColor: '#FFD70040' }]} 
                 onPress={() => router.push('/premium' as any)}
               >
                 <Ionicons name="star" size={22} color="#FFD700" />
@@ -414,9 +418,9 @@ export default function ProfileScreen() {
               </Pressable>
               
               <Pressable 
-                style={[styles.quickActionBtn, { backgroundColor: 'rgba(255,59,48,0.08)', borderWidth: 1, borderColor: 'rgba(255,59,48,0.2)' }]} 
+                style={[styles.quickActionBtn, { backgroundColor: 'rgba(255,59,48,0.08)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,59,48,0.2)' }]} 
                 onPress={() => {
-                  Alert.alert(
+                  platformAlert(
                     'Выход',
                     'Вы уверены, что хотите выйти из аккаунта?',
                     [
@@ -453,18 +457,14 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   webWrapper: {
     flex: 1,
-    ...Platform.select({
-      web: {
-        maxWidth: 800,
-        width: '100%',
-        alignSelf: 'center',
-        borderLeftWidth: 1,
-        borderRightWidth: 1,
-        borderColor: 'rgba(150,150,150,0.1)',
-        position: 'relative',
-        overflow: 'hidden',
-      }
-    })
+    maxWidth: 800,
+    width: '100%',
+    alignSelf: 'center',
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: 'rgba(150,150,150,0.1)',
+    position: 'relative',
+    overflow: 'hidden',
   },
   headerContainer: {
     height: HEADER_HEIGHT,
@@ -487,7 +487,6 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: 90,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 100,
@@ -495,11 +494,13 @@ const styles = StyleSheet.create({
   navBarContent: {
     flex: 1,
     justifyContent: 'flex-end',
-    paddingBottom: 12,
+    paddingBottom: 10,
+    alignItems: 'center',
   },
   navBarTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '700',
+    maxWidth: 200,
   },
   fabContainer: {
     position: 'absolute',
@@ -513,13 +514,14 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     justifyContent: 'center',
     alignItems: 'center',
+    ...Layout.shadow[2],
   },
   contentContainer: {
     marginTop: HEADER_HEIGHT - 30,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: Layout.radius['2xl'],
+    borderTopRightRadius: Layout.radius['2xl'],
     minHeight: 600,
-    paddingTop: 16,
+    paddingTop: Layout.spacing.lg,
   },
   profileMeta: {
     alignItems: 'center',
@@ -528,8 +530,8 @@ const styles = StyleSheet.create({
   avatarWrapper: {
     borderWidth: 4,
     borderColor: 'transparent',
-    borderRadius: 60,
-    marginBottom: 12,
+    borderRadius: 30,
+    marginBottom: Layout.spacing.sm,
   },
   nameRow: {
     flexDirection: 'row',
@@ -551,10 +553,10 @@ const styles = StyleSheet.create({
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    marginTop: 12,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: Layout.spacing.sm,
+    borderRadius: Layout.radius.card,
+    marginTop: Layout.spacing.sm,
   },
   statusEmoji: {
     fontSize: 16,
@@ -565,11 +567,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   completionCard: {
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
+    ...Layout.shadow[3],
   },
   completionHeader: {
     flexDirection: 'row',
@@ -603,30 +601,31 @@ const styles = StyleSheet.create({
   hintChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: Layout.spacing.sm,
+    borderRadius: Layout.radius.button,
     backgroundColor: 'rgba(108, 92, 231, 0.1)',
-    gap: 4,
+    gap: Layout.spacing.xs,
   },
   hintText: {
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: Layout.fontWeight.medium,
   },
   quickActionBtn: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 16,
-    borderRadius: 12,
-    gap: 8,
+    paddingVertical: Layout.spacing.lg,
+    borderRadius: Layout.radius.card,
+    gap: Layout.spacing.sm,
+    ...Layout.shadow[2],
   },
   quickActionText: {
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: Layout.fontWeight.medium,
   },
   bioSection: {
-    paddingHorizontal: 20,
-    paddingTop: 24,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingTop: Layout.spacing.lg,
   },
   bioText: {
     fontSize: 15,
@@ -636,8 +635,8 @@ const styles = StyleSheet.create({
   countersRow: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    marginTop: 24,
-    paddingVertical: 16,
+    marginTop: Layout.spacing['2xl'],
+    paddingVertical: Layout.spacing.lg,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(150,150,150,0.2)',
@@ -675,10 +674,13 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   pagerView: {
-    height: 400,
+    // 400px пустоты под «Медиа файлов пока нет» — на телефоне это больше
+    // половины экрана. Пустое состояние компактное, страницы центрируются.
+    height: 200,
   },
   page: {
     flex: 1,
+    justifyContent: 'center',
   },
   vaultLocked: {
     flex: 1,
@@ -689,11 +691,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   infoSection: {
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 1,
+    ...Layout.shadow[1],
   },
   infoRow: {
     flexDirection: 'row',

@@ -11,20 +11,19 @@ import {
   TextInput,
   FlatList,
   ActivityIndicator,
-  Image,
-  Dimensions,
   Modal,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
+import { Image } from 'expo-image';
 import { useGifPicker, type GifResult } from '@/hooks/useGifPicker';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GIF_COLUMNS = 3;
 const GIF_SPACING = 4;
-const GIF_SIZE = (SCREEN_WIDTH - GIF_SPACING * (GIF_COLUMNS + 1)) / GIF_COLUMNS;
 
 interface GifPickerModalProps {
   visible: boolean;
@@ -34,6 +33,9 @@ interface GifPickerModalProps {
 
 export function GifPickerModal({ visible, onClose, onSelect }: GifPickerModalProps) {
   const { colors } = useAppTheme();
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const gifSize = Math.floor((width - GIF_SPACING * (GIF_COLUMNS + 1)) / GIF_COLUMNS);
 
   const {
     results,
@@ -92,13 +94,16 @@ export function GifPickerModal({ visible, onClose, onSelect }: GifPickerModalPro
   // Render GIF item
   const renderGifItem = ({ item }: { item: GifResult }) => (
     <Pressable
-      style={styles.gifItem}
+      style={[styles.gifItem, { width: gifSize, height: gifSize }]}
       onPress={() => handleSelect(item)}
     >
       <Image
         source={{ uri: item.previewUrl || item.url }}
         style={styles.gifImage}
-        resizeMode="cover"
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        recyclingKey={item.id}
+        transition={0}
       />
     </Pressable>
   );
@@ -136,7 +141,7 @@ export function GifPickerModal({ visible, onClose, onSelect }: GifPickerModalPro
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
-        <View style={[styles.container, { backgroundColor: colors.surface }]}>
+        <View style={[styles.container, { backgroundColor: colors.surface, maxHeight: height * 0.75, paddingBottom: insets.bottom + 12 }]}>
           {/* Header */}
           <View style={[styles.header, { borderBottomColor: colors.border }]}>
             <Text style={[styles.title, { color: colors.text }]}>GIF</Text>
@@ -225,10 +230,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   container: {
-    maxHeight: Dimensions.get('window').height * 0.7,
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
-    paddingBottom: Platform.OS === 'ios' ? 34 : 16,
   },
   header: {
     flexDirection: 'row',
@@ -248,7 +251,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Layout.spacing.md,
     paddingVertical: Layout.spacing.sm,
     borderRadius: 12,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     gap: Layout.spacing.sm,
   },
   searchInput: {
@@ -274,8 +277,6 @@ const styles = StyleSheet.create({
     padding: GIF_SPACING,
   },
   gifItem: {
-    width: GIF_SIZE,
-    height: GIF_SIZE,
     margin: GIF_SPACING / 2,
     borderRadius: 8,
     overflow: 'hidden',

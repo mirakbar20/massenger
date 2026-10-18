@@ -1,29 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  Pressable,
-  SafeAreaView,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
+ActivityIndicator,
+Pressable,
+ScrollView,
+StyleSheet,
+Text,
+TextInput,
+View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { useBotStore } from '@/store/useBotStore';
+import { platformAlert } from '@/lib/platformAlert';
 
 const showMessage = (title: string, message: string) => {
-  if (Platform.OS === 'web') {
-    alert(`${title}\n${message}`);
-    return;
-  }
-  Alert.alert(title, message);
+  platformAlert(title, message);
 };
 
 export default function BotFatherScreen() {
@@ -41,6 +36,8 @@ export default function BotFatherScreen() {
   const [command, setCommand] = useState('start');
   const [commandDescription, setCommandDescription] = useState('Запуск бота');
   const [response, setResponse] = useState('Привет! Я новый бот.');
+  const [isCreatingBot, setIsCreatingBot] = useState(false);
+  const [isSavingCommand, setIsSavingCommand] = useState(false);
 
   useEffect(() => {
     fetchBots();
@@ -52,29 +49,40 @@ export default function BotFatherScreen() {
   );
 
   const handleCreateBot = async () => {
+    if (isCreatingBot) return;
     if (!name.trim() || !username.trim()) {
       showMessage('BotFather', 'Введите имя и username бота.');
       return;
     }
 
-    const bot = await createBot({ name, username, description });
-    if (bot) {
-      setSelectedBotId(bot.id);
-      setName('');
-      setUsername('');
-      setDescription('');
-      showMessage('Бот создан', `@${bot.username} готов к настройке.`);
-    } else {
-      showMessage('Ошибка', 'Не удалось создать бота. Возможно, username уже занят.');
+    setIsCreatingBot(true);
+    try {
+      const bot = await createBot({ name, username, description });
+      if (bot) {
+        setSelectedBotId(bot.id);
+        setName('');
+        setUsername('');
+        setDescription('');
+        showMessage('Бот создан', `@${bot.username} готов к настройке.`);
+      } else {
+        showMessage('Ошибка', 'Не удалось создать бота. Возможно, username уже занят.');
+      }
+    } finally {
+      setIsCreatingBot(false);
     }
   };
 
   const handleAddCommand = async () => {
-    if (!selectedBot) return;
-    await addCommand(selectedBot.id, command, commandDescription, response);
-    setCommand('');
-    setCommandDescription('');
-    setResponse('');
+    if (!selectedBot || isSavingCommand) return;
+    setIsSavingCommand(true);
+    try {
+      await addCommand(selectedBot.id, command, commandDescription, response);
+      setCommand('');
+      setCommandDescription('');
+      setResponse('');
+    } finally {
+      setIsSavingCommand(false);
+    }
   };
 
   const copyToken = async (token?: string) => {
@@ -107,9 +115,19 @@ export default function BotFatherScreen() {
           <TextInput style={[styles.input, { color: colors.text, borderColor: colors.border }]} placeholder="Имя: Shop Assistant" placeholderTextColor={colors.textTertiary} value={name} onChangeText={setName} />
           <TextInput style={[styles.input, { color: colors.text, borderColor: colors.border }]} placeholder="username: shop_assistant_bot" placeholderTextColor={colors.textTertiary} value={username} onChangeText={setUsername} autoCapitalize="none" />
           <TextInput style={[styles.input, styles.multiline, { color: colors.text, borderColor: colors.border }]} placeholder="Описание бота" placeholderTextColor={colors.textTertiary} value={description} onChangeText={setDescription} multiline />
-          <Pressable style={[styles.primaryButton, { backgroundColor: colors.primary }]} onPress={handleCreateBot}>
-            <Ionicons name="add-circle-outline" size={20} color="#FFF" />
-            <Text style={styles.primaryButtonText}>Создать бота</Text>
+          <Pressable
+            style={[styles.primaryButton, { backgroundColor: colors.primary, opacity: isCreatingBot ? 0.5 : 1 }]}
+            disabled={isCreatingBot}
+            onPress={handleCreateBot}
+          >
+            {isCreatingBot ? (
+              <ActivityIndicator color="#FFF" />
+            ) : (
+              <>
+                <Ionicons name="add-circle-outline" size={20} color="#FFF" />
+                <Text style={styles.primaryButtonText}>Создать бота</Text>
+              </>
+            )}
           </Pressable>
         </View>
 
@@ -139,9 +157,13 @@ export default function BotFatherScreen() {
             <TextInput style={[styles.input, { color: colors.text, borderColor: colors.border }]} placeholder="/start" placeholderTextColor={colors.textTertiary} value={command} onChangeText={setCommand} autoCapitalize="none" />
             <TextInput style={[styles.input, { color: colors.text, borderColor: colors.border }]} placeholder="Описание команды" placeholderTextColor={colors.textTertiary} value={commandDescription} onChangeText={setCommandDescription} />
             <TextInput style={[styles.input, styles.multiline, { color: colors.text, borderColor: colors.border }]} placeholder="Ответ бота" placeholderTextColor={colors.textTertiary} value={response} onChangeText={setResponse} multiline />
-            <Pressable style={[styles.primaryButton, { backgroundColor: colors.primary }]} onPress={handleAddCommand}>
+            <Pressable
+              style={[styles.primaryButton, { backgroundColor: colors.primary, opacity: isSavingCommand ? 0.5 : 1 }]}
+              disabled={isSavingCommand}
+              onPress={handleAddCommand}
+            >
               <Ionicons name="terminal-outline" size={20} color="#FFF" />
-              <Text style={styles.primaryButtonText}>Добавить команду</Text>
+              <Text style={styles.primaryButtonText}>{isSavingCommand ? 'Сохраняем…' : 'Добавить команду'}</Text>
             </Pressable>
             {(selectedBot.commands || []).map((item) => (
               <View key={item.id} style={[styles.commandRow, { borderColor: colors.border }]}> 
@@ -163,26 +185,26 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 18 },
   backButton: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   headerText: { flex: 1 },
-  title: { fontSize: 30, fontWeight: '800' },
+  title: { fontSize: 24, fontWeight: '800' },
   subtitle: { marginTop: 4, fontSize: 14, lineHeight: 20 },
-  heroCard: { borderRadius: 24, padding: 20, marginBottom: 18 },
+  heroCard: { borderRadius: 16, padding: 16, marginBottom: 16 },
   heroTitle: { color: '#FFF', fontSize: 22, fontWeight: '800', marginTop: 10 },
   heroText: { color: 'rgba(255,255,255,0.86)', fontSize: 14, lineHeight: 20, marginTop: 6 },
-  card: { borderWidth: 1, borderRadius: 22, padding: 16, marginBottom: 20 },
+  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 22, padding: 16, marginBottom: 20 },
   sectionTitle: { fontSize: 18, fontWeight: '800', marginBottom: 12 },
-  input: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, marginBottom: 10 },
+  input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, marginBottom: 10 },
   multiline: { minHeight: 82, textAlignVertical: 'top' },
   primaryButton: { borderRadius: 16, paddingVertical: 14, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 },
   primaryButtonText: { color: '#FFF', fontSize: 16, fontWeight: '800' },
   emptyText: { textAlign: 'center', marginBottom: 18 },
-  botCard: { borderWidth: 1, borderRadius: 20, padding: 14, flexDirection: 'row', gap: 12, marginBottom: 12 },
+  botCard: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 20, padding: 14, flexDirection: 'row', gap: 12, marginBottom: 12 },
   botAvatar: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   botInfo: { flex: 1 },
   botName: { fontSize: 16, fontWeight: '800' },
   botUsername: { fontSize: 14, fontWeight: '700', marginTop: 2 },
   botDescription: { fontSize: 13, marginTop: 4 },
   commandCount: { fontSize: 12, marginTop: 5 },
-  copyButton: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  copyButton: { width: 38, height: 38, borderRadius: 19, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   commandRow: { borderTopWidth: 1, paddingTop: 12, marginTop: 12 },
   commandName: { fontSize: 15, fontWeight: '800' },
   commandDescriptionText: { fontSize: 13, marginTop: 2 },

@@ -4,6 +4,7 @@
 // ============================================================
 
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { Platform } from 'react-native';
 import {
   Room,
   RoomEvent,
@@ -51,6 +52,9 @@ async function fetchToken(roomName: string, participantName: string): Promise<st
 export function useLiveKitRoom() {
   const { profile } = useAuthStore();
   const roomRef = useRef<Room | null>(null);
+  const connectionAttemptRef = useRef(0);
+  const isFrontCameraRef = useRef(true);
+  const webrtcRegisteredRef = useRef(false);
   const participantName = profile?.name || profile?.username || 'User';
 
   const [state, setState] = useState<VoiceRoomState>({
@@ -68,6 +72,8 @@ export function useLiveKitRoom() {
     const list: RoomParticipant[] = [];
 
     const local = room.localParticipant;
+    const localCamera = local.getTrack(Track.Source.Camera)?.track;
+    const localMicrophone = local.getTrack(Track.Source.Microphone)?.track;
     list.push({
       identity: local.identity,
       name: local.name || local.identity,
@@ -75,9 +81,13 @@ export function useLiveKitRoom() {
       isMuted: !local.isMicrophoneEnabled,
       isCameraEnabled: local.isCameraEnabled,
       isLocal: true,
+      videoTrack: localCamera,
+      audioTrack: localMicrophone,
     });
 
     room.participants.forEach((p) => {
+      const remoteCamera = p.getTrack(Track.Source.Camera)?.track;
+      const remoteMicrophone = p.getTrack(Track.Source.Microphone)?.track;
       list.push({
         identity: p.identity,
         name: p.name || p.identity,
@@ -85,6 +95,8 @@ export function useLiveKitRoom() {
         isMuted: !p.isMicrophoneEnabled,
         isCameraEnabled: p.isCameraEnabled,
         isLocal: false,
+        videoTrack: remoteCamera,
+        audioTrack: remoteMicrophone,
       });
     });
 
@@ -100,6 +112,7 @@ export function useLiveKitRoom() {
   }, [buildParticipants]);
 
   const connect = useCallback(async (roomName: string, enableCamera = false) => {
+    const attempt = ++connectionAttemptRef.current;
     if (!LIVEKIT_URL) {
       setState((prev) => ({
         ...prev,
@@ -111,11 +124,17 @@ export function useLiveKitRoom() {
     setState((prev) => ({ ...prev, isConnecting: true, error: null }));
 
     try {
+      if (Platform.OS !== 'web' && !webrtcRegisteredRef.current) {
+        const { registerGlobals } = require('react-native-webrtc');
+        registerGlobals();
+        webrtcRegisteredRef.current = true;
+      }
       if (roomRef.current) {
         await roomRef.current.disconnect();
       }
 
       const token = await fetchToken(roomName, participantName);
+      if (attempt !== connectionAttemptRef.current) return;
 
       const room = new Room({
         adaptiveStream: true,
@@ -145,6 +164,7 @@ export function useLiveKitRoom() {
       });
 
       room.on(RoomEvent.Disconnected, () => {
+        if (roomRef.current !== room) return;
         setState((prev) => ({
           ...prev,
           connectionState: ConnectionState.Disconnected,
@@ -163,11 +183,26 @@ export function useLiveKitRoom() {
       room.on(RoomEvent.TrackUnmuted, () => updateParticipants());
       room.on(RoomEvent.TrackSubscribed, () => updateParticipants());
       room.on(RoomEvent.TrackUnsubscribed, () => updateParticipants());
+      room.on(RoomEvent.LocalTrackPublished, () => updateParticipants());
+      room.on(RoomEvent.LocalTrackUnpublished, () => updateParticipants());
+      room.on(RoomEvent.Reconnecting, () => {
+        setState((prev) => ({ ...prev, connectionState: ConnectionState.Reconnecting, isConnected: false }));
+      });
+      room.on(RoomEvent.Reconnected, () => {
+        setState((prev) => ({ ...prev, connectionState: ConnectionState.Connected, isConnected: true, error: null }));
+        updateParticipants();
+      });
 
       await room.connect(LIVEKIT_URL, token);
+      if (attempt !== connectionAttemptRef.current) {
+        await room.disconnect();
+        return;
+      }
       await room.localParticipant.setMicrophoneEnabled(true);
+      updateParticipants();
 
     } catch (err: any) {
+      if (attempt !== connectionAttemptRef.current) return;
       console.error('[LiveKit] Connection error:', err);
       setState((prev) => ({
         ...prev,
@@ -178,6 +213,7 @@ export function useLiveKitRoom() {
   }, [participantName, buildParticipants, updateParticipants]);
 
   const disconnect = useCallback(async () => {
+    connectionAttemptRef.current += 1;
     if (roomRef.current) {
       await roomRef.current.disconnect();
       roomRef.current = null;
@@ -215,8 +251,11 @@ export function useLiveKitRoom() {
   const flipCamera = useCallback(async () => {
     const room = roomRef.current;
     if (!room) return;
-    // LiveKit handles camera facing via track settings
-    // This is a simplified version
+    const cameraTrack = room.localParticipant.getTrack(Track.Source.Camera)?.videoTrack;
+    if (cameraTrack?.restartTrack) {
+      isFrontCameraRef.current = !isFrontCameraRef.current;
+      await cameraTrack.restartTrack({ facingMode: isFrontCameraRef.current ? 'user' : 'environment' });
+    }
     updateParticipants();
   }, [updateParticipants]);
 
