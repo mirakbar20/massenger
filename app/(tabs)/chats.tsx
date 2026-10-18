@@ -221,7 +221,7 @@ export default function ChatsScreen() {
       // (avoiding .select() here — RLS rejects the SELECT on a chat the user is not a member of yet)
       const chatId = randomUUID();
 
-      const { error: createDmError } = await supabase.rpc('create_dm_chat', {
+      const { data: createdChatId, error: createDmError } = await supabase.rpc('create_dm_chat', {
         p_chat_id: chatId,
         p_recipient_id: result.id,
       });
@@ -232,8 +232,13 @@ export default function ChatsScreen() {
         return;
       }
 
+      // RPC возвращает существующий DM, если переписка уже была — идём именно
+      // в него, а не в только что сгенерированный (иначе создаётся «пустой»
+      // дубликат, недоступный из списка чатов).
+      const targetChatId = typeof createdChatId === 'string' ? createdChatId : chatId;
+
       await fetchChats();
-      router.push(`/chat/${chatId}`);
+      router.push(`/chat/${targetChatId}`);
     } catch (error) {
       console.error('Error opening DM:', error);
     } finally {

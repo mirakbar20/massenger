@@ -91,6 +91,11 @@ GRANT EXECUTE ON FUNCTION public.set_reaction(UUID, TEXT, BOOLEAN) TO authentica
 -- ------------------------------------------------------------
 -- 2. Отметка прочтения (сигнатура совпадает с существующей на прод)
 -- ------------------------------------------------------------
+-- На чистых стендах колонки может не быть: без неё SQL-функция ниже
+-- не создастся (PostgreSQL проверяет тело LANGUAGE sql).
+ALTER TABLE public.chat_participants
+  ADD COLUMN IF NOT EXISTS last_read_at TIMESTAMPTZ;
+
 CREATE OR REPLACE FUNCTION public.mark_chat_read(_chat_id UUID)
 RETURNS void
 LANGUAGE sql
@@ -120,6 +125,7 @@ AS $$
   JOIN public.messages m ON m.chat_id = cp.chat_id
   WHERE cp.user_id = auth.uid()
     AND m.sender_id IS DISTINCT FROM auth.uid()
+    AND m.deleted_at IS NULL
     AND (cp.last_read_at IS NULL OR m.created_at > cp.last_read_at)
   GROUP BY cp.chat_id;
 $$;

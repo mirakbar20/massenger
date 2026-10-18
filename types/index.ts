@@ -63,6 +63,8 @@ export interface Message {
   // Advanced Features
   reactions?: Record<string, string[]>; // { '👍': ['user_id_1', 'user_id_2'] }
   translatedText?: string;
+  /** Client-generated idempotency key (messages.client_message_id). */
+  clientMessageId?: string;
   /** Время последнего редактирования (messages.edited_at). */
   editedAt?: string;
 }

@@ -126,10 +126,12 @@ export function usePushNotifications() {
     }
   };
 
-  // Send push notification to chat participants
+  // Send push notification to chat participants.
+  // Deployed send-notification requires messageId for type=message.
   const sendPushNotification = async (
     chatId: string,
     messageText: string,
+    messageId: string,
     type: 'message' | 'call' | 'system' = 'message'
   ) => {
     if (!user) return;
@@ -140,6 +142,7 @@ export function usePushNotifications() {
           chatId,
           senderId: user.id,
           messageText,
+          messageId,
           type,
         },
       });

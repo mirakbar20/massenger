@@ -48,8 +48,13 @@ export default function LoginScreen() {
         password,
       });
 
-      if (__DEV__) console.log('[Login] Response data:', JSON.stringify(data, null, 2));
-      if (__DEV__) console.log('[Login] Response error:', error);
+      if (__DEV__) {
+        console.log('[Login] Sign-in result:', {
+          ok: !error,
+          userId: data?.user?.id ?? null,
+          error: error?.message ?? null,
+        });
+      }
 
       if (error) {
         platformAlert('Ошибка входа', error.message);

@@ -188,8 +188,24 @@ export const useAuthStore = create<AuthState>()(
       }
     }
     await supabase.auth.signOut();
-    // Clear chat store to prevent data leak between accounts
-    useChatStore.setState({ chats: [], messagesByChat: {} });
+    // Clear chat store to prevent data leak between accounts (including the
+    // offline queue and drafts: otherwise account B would send account A's
+    // pending messages under its own identity).
+    useChatStore.getState().unsubscribeFromMessages();
+    useChatStore.setState({
+      chats: [],
+      messagesByChat: {},
+      pendingMutations: [],
+      drafts: {},
+      activeChatId: null,
+      hasMoreByChat: {},
+      olderLoadingByChat: {},
+      messagesLoadingByChat: {},
+      messagesErrorByChat: {},
+      isRealtimeEnabled: false,
+      isChatsLoading: false,
+      chatLoadError: null,
+    });
     clearWorkspaceCache();
     set({ session: null, user: null, profile: null });
   },

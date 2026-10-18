@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { encryptMessage, decryptMessage, encryptWithKey, decryptWithKey, type EncryptedData } from '@/lib/crypto';
 import { getPrivateKey, getPublicKeyFromServer, getSessionKey } from '@/lib/keyStorage';
 import { uploadChatMedia } from '@/lib/chatMedia';
+import { useAuthStore } from '@/store/useAuthStore';
 import type { Chat, Message } from '@/types';
 
 export interface PendingMutation {
@@ -36,6 +37,8 @@ interface ChatState {
   syncReaction: (chatId: string, messageId: string, emoji: string, add: boolean) => Promise<boolean>;
   toggleMute: (chatId: string) => Promise<boolean>;
   fetchChats: () => Promise<void>;
+  /** Догружает один чат по id (deep link/уведомление), если его нет в списке. */
+  ensureChat: (chatId: string) => Promise<boolean>;
   fetchMessages: (chatId: string) => Promise<void>;
   /** Подгрузка более старых сообщений (пагинация вверх). */
   loadOlderMessages: (chatId: string) => Promise<void>;
@@ -86,6 +89,13 @@ let isProcessingQueue = false;
 let queueRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let realtimeReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let realtimeReconnectAttempts = 0;
+/** Явная отписка: callback CLOSED не должен запускать переподключение. */
+let isUnsubscribing = false;
+let hasBeenSubscribedOnce = false;
+/** Пока канал был разорван, могли потеряться события — нужен catch-up. */
+let missedEventsWhileDisconnected = false;
+/** Последний запрос реакции на сообщение — защита от гонки ответов RPC. */
+const reactionRequestVersions = new Map<string, number>();
 
 /**
  * Сколько раз повторяем одну мутацию очереди, прежде чем пометить сообщение
@@ -100,6 +110,93 @@ const MESSAGE_PAGE_SIZE = 50;
 function looksLikeNetworkError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String((error as any)?.message || error || '');
   return /Failed to fetch|Network request failed|Network Error|timeout|timed out|connection|ECONN|ENOTFOUND|socket/i.test(message);
+}
+
+/** Стабильный порядок сообщений: по времени, затем по id. */
+function compareMessages(a: Message, b: Message): number {
+  const aTime = new Date(a.createdAt).getTime();
+  const bTime = new Date(b.createdAt).getTime();
+  if (aTime !== bTime) return aTime - bTime;
+  return a.id.localeCompare(b.id);
+}
+
+/**
+ * После успешного upsert приводит локальную optimistic-копию к серверной
+ * строке. Если серверная строка уже была загружена (потерянный ответ/другое
+ * устройство), временная копия удаляется — иначе в списке будет два пузыря
+ * с одинаковым id.
+ */
+function reconcileSentMessage(chatId: string, tempId: string, serverId: string): void {
+  const store = useChatStore.getState();
+  const list = store.messagesByChat[chatId] || [];
+  const duplicate = list.find(
+    (m) => m.id !== tempId && (m.id === serverId || m.clientMessageId === tempId)
+  );
+
+  if (duplicate) {
+    if (list.some((m) => m.id === tempId)) {
+      store.deleteMessage(chatId, tempId);
+    }
+    store.updateMessage(chatId, duplicate.id, {
+      status: 'delivered',
+      clientMessageId: tempId,
+    });
+    return;
+  }
+
+  store.updateMessage(chatId, tempId, {
+    id: serverId,
+    status: 'delivered',
+    clientMessageId: tempId,
+  });
+}
+
+/**
+ * Текущий пользователь для чат-операций.
+ *
+ * ВАЖНО: supabase.auth.getUser() ходит в сеть и при офлайне возвращает null.
+ * Раньше из-за этого sendMessage терял сообщение («Нужно войти в аккаунт»)
+ * вместо того, чтобы поставить его в очередь. Берём пользователя из уже
+ * восстановленной локальной сессии, а getUser оставляем только как fallback.
+ */
+async function getChatUserId(): Promise<string | null> {
+  const cached = useAuthStore.getState().user?.id;
+  if (cached) return cached;
+
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user?.id) return session.user.id;
+  } catch {
+    // Сеть недоступна — ниже вернём null.
+  }
+
+  try {
+    const { data } = await supabase.auth.getUser();
+    return data.user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Push-уведомление участникам. Deployed send-notification требует messageId
+ * для type=message (иначе 400), поэтому передаём id сохранённой строки.
+ * Ошибка push никогда не должна ломать отправку самого сообщения.
+ */
+async function notifyAboutMessage(
+  chatId: string,
+  senderId: string,
+  messageText: string,
+  messageId?: string,
+): Promise<void> {
+  if (!messageId) return;
+  try {
+    await supabase.functions.invoke('send-notification', {
+      body: { chatId, senderId, messageText, type: 'message', messageId },
+    });
+  } catch (error) {
+    if (__DEV__) console.warn('[PushNotification] Failed to send notification:', error);
+  }
 }
 
 export interface MediaMessageInput {
@@ -217,6 +314,7 @@ async function formatMessageRecord(record: any, currentUserId: string): Promise<
     isLocked: record.is_locked || undefined,
     unlockAt: record.unlock_at || undefined,
     editedAt: record.edited_at || undefined,
+    clientMessageId: record.client_message_id || undefined,
   };
 }
 
@@ -299,17 +397,36 @@ export const useChatStore = create<ChatState>()(
       addMessage: (chatId, message) =>
         set((state) => {
           const currentMessages = state.messagesByChat[chatId] || [];
-          // Avoid duplicates
+          // Avoid duplicates by real id.
           if (currentMessages.some(m => m.id === message.id)) return state;
+
+          // Idempotency: the server row may arrive while an optimistic copy
+          // with the same client_message_id is still on screen. Reconcile them
+          // instead of rendering two bubbles.
+          const clientDuplicate = message.clientMessageId
+            ? currentMessages.find(m => m.clientMessageId === message.clientMessageId)
+            : undefined;
+          if (clientDuplicate) {
+            const reconciled = currentMessages
+              .map(m => (m.id === clientDuplicate.id ? { ...m, ...message } : m))
+              .sort(compareMessages);
+            return {
+              messagesByChat: { ...state.messagesByChat, [chatId]: reconciled },
+              chats: state.chats.map(chat => chat.id === chatId
+                ? { ...chat, lastMessage: message, updatedAt: message.createdAt }
+                : chat),
+            };
+          }
 
           const currentChat = state.chats.find(chat => chat.id === chatId);
           const shouldUpdatePreview = !currentChat?.lastMessage ||
             new Date(message.createdAt).getTime() >= new Date(currentChat.lastMessage.createdAt).getTime();
-          
+          const nextMessages = [...currentMessages, message].sort(compareMessages);
+
           return {
             messagesByChat: {
               ...state.messagesByChat,
-              [chatId]: [...currentMessages, message],
+              [chatId]: nextMessages,
             },
             chats: shouldUpdatePreview
               ? state.chats.map(chat => chat.id === chatId
@@ -321,20 +438,39 @@ export const useChatStore = create<ChatState>()(
       updateMessage: (chatId, messageId, updates) =>
         set((state) => {
           const chatMessages = state.messagesByChat[chatId] || [];
+          const nextMessages = chatMessages.map(m => m.id === messageId ? { ...m, ...updates } : m);
           return {
             messagesByChat: {
               ...state.messagesByChat,
-              [chatId]: chatMessages.map(m => m.id === messageId ? { ...m, ...updates } : m)
-            }
+              [chatId]: nextMessages,
+            },
+            // Keep the chat-list preview in sync with edits, delivery status
+            // and the temp-id → real-id transition.
+            chats: state.chats.map(chat => {
+              if (chat.id !== chatId || chat.lastMessage?.id !== messageId) return chat;
+              return {
+                ...chat,
+                lastMessage: { ...chat.lastMessage, ...updates },
+                updatedAt: (updates.createdAt as string | undefined) || chat.updatedAt,
+              };
+            }),
           };
         }),
       deleteMessage: (chatId, messageId) => set((state) => {
         const chatMessages = state.messagesByChat[chatId] || [];
+        const nextMessages = chatMessages.filter(m => m.id !== messageId);
         return {
           messagesByChat: {
             ...state.messagesByChat,
-            [chatId]: chatMessages.filter(m => m.id !== messageId),
-          }
+            [chatId]: nextMessages,
+          },
+          chats: state.chats.map(chat => {
+            if (chat.id !== chatId || chat.lastMessage?.id !== messageId) return chat;
+            return {
+              ...chat,
+              lastMessage: nextMessages.length > 0 ? nextMessages[nextMessages.length - 1] : null,
+            };
+          }),
         };
       }),
       addReaction: (chatId, messageId, emoji, userId) => {
@@ -391,12 +527,18 @@ export const useChatStore = create<ChatState>()(
           });
 
         try {
+          const requestVersion = (reactionRequestVersions.get(messageId) || 0) + 1;
+          reactionRequestVersions.set(messageId, requestVersion);
+
           const { data, error } = await supabase.rpc('set_reaction', {
             p_message_id: messageId,
             p_emoji: emoji,
             p_add: add,
           });
           if (error) throw error;
+          // Пока запрос летел, пользователь мог поставить другую реакцию.
+          // Применяем только ответ на самый свежий запрос.
+          if (reactionRequestVersions.get(messageId) !== requestVersion) return true;
           applyServerState((data || {}) as Record<string, string[]>);
           return true;
         } catch (error) {
@@ -426,8 +568,8 @@ export const useChatStore = create<ChatState>()(
         }
       },
       toggleMute: async (chatId) => {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return false;
+        const userId = await getChatUserId();
+        if (!userId) return false;
 
         const current = get().chats.find((chat) => chat.id === chatId);
         if (!current) return false;
@@ -443,7 +585,7 @@ export const useChatStore = create<ChatState>()(
           .from('chat_participants')
           .update({ is_muted: nextMuted })
           .eq('chat_id', chatId)
-          .eq('user_id', user.id);
+          .eq('user_id', userId);
 
         if (error) {
           set((state) => ({
@@ -459,11 +601,12 @@ export const useChatStore = create<ChatState>()(
       fetchChats: async () => {
         set({ isChatsLoading: true, chatLoadError: null });
         try {
-          const { data: { user } } = await supabase.auth.getUser();
-          if (!user) {
+          const userId = await getChatUserId();
+          if (!userId) {
             set({ isChatsLoading: false });
             return;
           }
+          const user = { id: userId };
 
           // First get chat IDs where current user is a participant
           const { data: myParticipations, error: partError } = await supabase
@@ -520,12 +663,25 @@ export const useChatStore = create<ChatState>()(
           if (error) throw error;
 
           if (data) {
-            const { data: latestMessages, error: latestMessagesError } = await supabase
+            let latestMessagesResult = await supabase
               .from('messages')
               .select('id, chat_id, sender_id, content, type, status, created_at, metadata, is_locked, unlock_at')
               .in('chat_id', myChatIds)
+              .is('deleted_at', null)
               .order('created_at', { ascending: false })
               .limit(Math.max(100, myChatIds.length * 20));
+
+            // Совместимость со старыми стендами без deleted_at.
+            if (latestMessagesResult.error?.message?.includes('deleted_at')) {
+              latestMessagesResult = await supabase
+                .from('messages')
+                .select('id, chat_id, sender_id, content, type, status, created_at, metadata, is_locked, unlock_at')
+                .in('chat_id', myChatIds)
+                .order('created_at', { ascending: false })
+                .limit(Math.max(100, myChatIds.length * 20));
+            }
+
+            const { data: latestMessages, error: latestMessagesError } = latestMessagesResult;
 
             if (latestMessagesError) {
               if (__DEV__) console.warn('[Supabase] Failed to fetch chat previews:', latestMessagesError);
@@ -591,7 +747,15 @@ export const useChatStore = create<ChatState>()(
               };
             });
 
-            // Deduplicate DM chats - keep only the newest one per participant
+            // Deduplicate DM chats - keep only the most recently active one per
+            // participant. Сортировка важна: PostgREST не гарантирует порядок,
+            // а раньше «первым» мог оказаться старый пустой дубликат.
+            const activityAt = (chat: Chat) => {
+              const stamp = chat.lastMessage?.createdAt || chat.updatedAt || chat.createdAt;
+              const time = new Date(stamp).getTime();
+              return Number.isFinite(time) ? time : 0;
+            };
+            formattedChats.sort((a, b) => activityAt(b) - activityAt(a));
             const seen = new Set<string>();
             const deduped = formattedChats.filter(chat => {
               if (chat.isGroup) return true;
@@ -630,14 +794,103 @@ export const useChatStore = create<ChatState>()(
           });
         }
       },
+      ensureChat: async (chatId) => {
+        if (!chatId) return false;
+        if (get().chats.some((chat) => chat.id === chatId)) return true;
+
+        try {
+          const userId = await getChatUserId();
+          if (!userId) return false;
+          const user = { id: userId };
+
+          let chatResult = await supabase
+            .from('chats')
+            .select(`
+              *,
+              participants:chat_participants(
+                role,
+                is_muted,
+                profile:profiles(*)
+              )
+            `)
+            .eq('id', chatId)
+            .maybeSingle();
+
+          if (chatResult.error?.message?.includes('is_muted')) {
+            chatResult = await supabase
+              .from('chats')
+              .select(`
+                *,
+                participants:chat_participants(
+                  role,
+                  profile:profiles(*)
+                )
+              `)
+              .eq('id', chatId)
+              .maybeSingle();
+          }
+
+          const { data, error } = chatResult;
+          if (error) throw error;
+          if (!data) return false;
+
+          const myParticipant = (data.participants || []).find((p: any) => p.profile?.id === user.id);
+          if (!myParticipant) return false;
+
+          const participants = (data.participants || [])
+            .filter((p: any) => data.type === 'group' || p.profile?.id !== user.id)
+            .map((p: any) => ({
+              id: p.profile?.id || '',
+              name: p.profile?.full_name || p.profile?.username || 'Unknown',
+              username: p.profile?.username || '',
+              avatar: p.profile?.avatar_url,
+              isOnline: p.profile?.status === 'online',
+              role: p.role,
+            }));
+
+          const displayName = data.type === 'group'
+            ? data.name
+            : participants[0]?.name || 'Unknown';
+
+          const chat: Chat = {
+            id: data.id,
+            participants,
+            isGroup: data.type === 'group',
+            groupName: data.name,
+            groupAvatar: data.avatar_url,
+            groupDescription: data.description || undefined,
+            onlyAdminsCanSend: data.settings?.onlyAdminsCanSend === true,
+            username: data.type === 'group' ? data.username : participants[0]?.username,
+            displayName,
+            lastMessage: null,
+            unreadCount: 0,
+            isPinned: false,
+            isMuted: myParticipant?.is_muted === true,
+            isEncrypted: data.is_encrypted || false,
+            pinnedMessageId: data.pinned_message_id ?? null,
+            createdAt: data.created_at,
+            updatedAt: data.updated_at || data.created_at,
+          };
+
+          set((state) => ({
+            chats: state.chats.some((item) => item.id === chat.id)
+              ? state.chats
+              : [chat, ...state.chats],
+          }));
+          return true;
+        } catch (error) {
+          if (__DEV__) console.warn('[Supabase] Failed to load chat by id:', error);
+          return false;
+        }
+      },
       fetchMessages: async (chatId) => {
         set((state) => ({
           messagesLoadingByChat: { ...state.messagesLoadingByChat, [chatId]: true },
           messagesErrorByChat: { ...state.messagesErrorByChat, [chatId]: null },
         }));
         try {
-          const { data: userData } = await supabase.auth.getUser();
-          if (!userData.user) {
+          const userId = await getChatUserId();
+          if (!userId) {
             set((state) => ({
               messagesLoadingByChat: { ...state.messagesLoadingByChat, [chatId]: false },
             }));
@@ -650,6 +903,7 @@ export const useChatStore = create<ChatState>()(
             .from('messages')
             .select('*, sender:profiles!sender_id(id, username, avatar_url)')
             .eq('chat_id', chatId)
+            .is('deleted_at', null)
             .order('created_at', { ascending: false })
             .limit(MESSAGE_PAGE_SIZE);
 
@@ -666,11 +920,36 @@ export const useChatStore = create<ChatState>()(
 
           if (error) throw error;
 
-          const rows = (data || []).slice().reverse();
+          const rows = (data || []).filter((m: any) => !m.deleted_at).slice().reverse();
           const formatted = await Promise.all(
-            rows.map((m: any) => formatMessageRecord(m, userData.user!.id))
+            rows.map((m: any) => formatMessageRecord(m, userId))
           );
-          get().setMessages(chatId, formatted);
+
+          // Не затираем локальные сообщения, которых ещё нет на сервере
+          // (pending/failed + уже подгруженные старые страницы истории).
+          const serverIds = new Set(formatted.map((m) => m.id));
+          const serverClientIds = new Set(
+            formatted.map((m) => m.clientMessageId).filter((id): id is string => Boolean(id))
+          );
+          const oldestServerTime = formatted.length > 0
+            ? new Date(formatted[0].createdAt).getTime()
+            : Number.POSITIVE_INFINITY;
+
+          set((state) => {
+            const local = state.messagesByChat[chatId] || [];
+            const preserved = local.filter((m) => {
+              if (serverIds.has(m.id)) return false;
+              if (m.clientMessageId && serverClientIds.has(m.clientMessageId)) return false;
+              if (m.status === 'pending' || m.status === 'failed') return true;
+              return new Date(m.createdAt).getTime() < oldestServerTime;
+            });
+            const merged = [...preserved, ...formatted].sort(compareMessages);
+            return {
+              messagesByChat: { ...state.messagesByChat, [chatId]: merged },
+              messagesLoadingByChat: { ...state.messagesLoadingByChat, [chatId]: false },
+              messagesErrorByChat: { ...state.messagesErrorByChat, [chatId]: null },
+            };
+          });
           set((state) => ({
             hasMoreByChat: { ...state.hasMoreByChat, [chatId]: rows.length === MESSAGE_PAGE_SIZE },
           }));
@@ -697,13 +976,14 @@ export const useChatStore = create<ChatState>()(
           olderLoadingByChat: { ...state.olderLoadingByChat, [chatId]: true },
         }));
         try {
-          const { data: userData } = await supabase.auth.getUser();
-          if (!userData.user) return;
+          const userId = await getChatUserId();
+          if (!userId) return;
 
           let { data, error } = await supabase
             .from('messages')
             .select('*, sender:profiles!sender_id(id, username, avatar_url)')
             .eq('chat_id', chatId)
+            .is('deleted_at', null)
             .lt('created_at', oldest)
             .order('created_at', { ascending: false })
             .limit(MESSAGE_PAGE_SIZE);
@@ -720,9 +1000,9 @@ export const useChatStore = create<ChatState>()(
 
           if (error) throw error;
 
-          const rows = (data || []).slice().reverse();
+          const rows = (data || []).filter((m: any) => !m.deleted_at).slice().reverse();
           const formatted = await Promise.all(
-            rows.map((m: any) => formatMessageRecord(m, userData.user!.id))
+            rows.map((m: any) => formatMessageRecord(m, userId))
           );
 
           set((state) => {
@@ -743,8 +1023,8 @@ export const useChatStore = create<ChatState>()(
         }
       },
       sendMessage: async (chatId, content, replyTo, existingTempId, fromQueue = false): Promise<SendResult> => {
-        const { data: userData } = await supabase.auth.getUser();
-        if (!userData.user) return { status: 'failed', error: 'Нужно войти в аккаунт.' };
+        const senderId = await getChatUserId();
+        if (!senderId) return { status: 'failed', error: 'Нужно войти в аккаунт.' };
 
         // Sanitize and limit message length
         const sanitized = content.trim().slice(0, 4000);
@@ -755,12 +1035,13 @@ export const useChatStore = create<ChatState>()(
         const tempMessage: Message = {
           id: tempId,
           chatId,
-          senderId: userData.user.id,
+          senderId,
           text: sanitized,
           createdAt: new Date().toISOString(),
           status: 'pending',
           type: 'text',
-          replyTo
+          replyTo,
+          clientMessageId: tempId,
         };
 
         // Optimistic UI update. Queue retries reuse the original temp message.
@@ -798,7 +1079,7 @@ export const useChatStore = create<ChatState>()(
         try {
           const insertBody = {
             chat_id: chatId,
-            sender_id: userData.user.id,
+            sender_id: senderId,
             client_message_id: tempId,
             content: sanitized,
             metadata: replyTo ? { replyTo } : null,
@@ -811,29 +1092,17 @@ export const useChatStore = create<ChatState>()(
 
           if (error) throw error;
 
-          // Replace temp ID with real database ID
+          // Replace temp ID with real database ID (reconcile lost-response retries).
           if (data) {
-            get().updateMessage(chatId, tempId, {
-              id: data.id,
+            reconcileSentMessage(chatId, tempId, data.id);
+            get().updateMessage(chatId, data.id, {
               status: 'delivered',
               metadata: replyTo ? { replyTo } : undefined,
             });
           }
 
-          // Send push notification to other participants
-          try {
-            await supabase.functions.invoke('send-notification', {
-              body: {
-                chatId,
-                senderId: userData.user.id,
-                messageText: sanitized,
-                type: 'message',
-              },
-            });
-          } catch (notifError) {
-            // Don't fail the message send if notification fails
-            if (__DEV__) console.warn('[PushNotification] Failed to send notification:', notifError);
-          }
+          // Push участникам (не влияет на успех отправки).
+          await notifyAboutMessage(chatId, senderId, sanitized, data?.id);
 
           return { status: 'sent', messageId: data?.id };
         } catch (error) {
@@ -849,8 +1118,8 @@ export const useChatStore = create<ChatState>()(
         }
       },
       sendMediaMessage: async (input, existingTempId, fromQueue = false): Promise<MediaSendResult> => {
-        const { data: userData } = await supabase.auth.getUser();
-        if (!userData.user) return { status: 'failed', error: 'Not authenticated' };
+        const senderId = await getChatUserId();
+        if (!senderId) return { status: 'failed', error: 'Нужно войти в аккаунт.' };
 
         const tempId = existingTempId || `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const metadata = input.metadata || {};
@@ -867,12 +1136,13 @@ export const useChatStore = create<ChatState>()(
         const tempMessage: Message = {
           id: tempId,
           chatId: input.chatId,
-          senderId: userData.user.id,
+          senderId,
           text: input.text || input.uri,
           createdAt: new Date().toISOString(),
           status: 'pending',
           type: input.type,
           metadata: localMetadata,
+          clientMessageId: tempId,
         };
 
         if (!get().messagesByChat[input.chatId]?.some(message => message.id === tempId)) {
@@ -898,7 +1168,7 @@ export const useChatStore = create<ChatState>()(
 
           const insertBody: Record<string, unknown> = {
             chat_id: input.chatId,
-            sender_id: userData.user.id,
+            sender_id: senderId,
             client_message_id: tempId,
             content: upload.url,
             type: input.type,
@@ -925,7 +1195,7 @@ export const useChatStore = create<ChatState>()(
             if (error && isSchemaCompatibilityError(error)) {
               const reducedBody: Record<string, unknown> = {
                 chat_id: input.chatId,
-                sender_id: userData.user.id,
+                sender_id: senderId,
                 content: upload.url,
               };
               ({ data, error } = await supabase
@@ -947,7 +1217,7 @@ export const useChatStore = create<ChatState>()(
                 .from('messages')
                 .insert({
                   chat_id: input.chatId,
-                  user_id: userData.user.id,
+                  user_id: senderId,
                   text: legacyMediaPayload,
                 })
                 .select()
@@ -957,12 +1227,18 @@ export const useChatStore = create<ChatState>()(
           if (error) throw error;
 
           if (data) {
-            get().updateMessage(input.chatId, tempId, {
-              id: data.id,
+            reconcileSentMessage(input.chatId, tempId, data.id);
+            get().updateMessage(input.chatId, data.id, {
               text: upload.url,
               status: 'delivered',
               metadata,
             });
+            await notifyAboutMessage(
+              input.chatId,
+              senderId,
+              input.text || 'Вложение',
+              data.id,
+            );
             return { status: 'sent', messageId: data.id };
           }
 
@@ -1059,9 +1335,11 @@ export const useChatStore = create<ChatState>()(
       },
       deleteMessageForEveryone: async (chatId, messageId, opts) => {
         const message = get().messagesByChat[chatId]?.find((item) => item.id === messageId);
-        if (!message) return { ok: false, error: 'Сообщение не найдено.' };
+        // Из очереди удаляем даже если локальная копия уже убрана: повтор
+        // офлайн-удаления не должен зависеть от наличия пузыря в памяти.
+        if (!message && !opts?.fromQueue) return { ok: false, error: 'Сообщение не найдено.' };
 
-        get().deleteMessage(chatId, messageId);
+        if (message) get().deleteMessage(chatId, messageId);
         try {
           const { error } = await supabase.from('messages').delete().eq('id', messageId);
           if (error) throw error;
@@ -1071,7 +1349,7 @@ export const useChatStore = create<ChatState>()(
             get().queueMutation({ type: 'delete', chatId, payload: { messageId } });
             return { ok: true };
           }
-          if (!opts?.fromQueue) {
+          if (!opts?.fromQueue && message) {
             // Возвращаем сообщение в список, чтобы UI не расходился с сервером.
             get().addMessage(chatId, message);
           }
@@ -1112,20 +1390,21 @@ export const useChatStore = create<ChatState>()(
         }
       },
       sendEncryptedMessage: async (chatId, content, replyTo, existingTempId, fromQueue = false): Promise<SendResult> => {
-        const { data: userData } = await supabase.auth.getUser();
-        if (!userData.user) return { status: 'failed', error: 'Нужно войти в аккаунт.' };
+        const senderId = await getChatUserId();
+        if (!senderId) return { status: 'failed', error: 'Нужно войти в аккаунт.' };
 
         const tempId = existingTempId || `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const retryInput = { kind: 'encrypted' as const, content, replyTo };
         const tempMessage: Message = {
           id: tempId,
           chatId,
-          senderId: userData.user.id,
+          senderId,
           text: content,
           createdAt: new Date().toISOString(),
           status: 'pending',
           type: 'text',
-          replyTo
+          replyTo,
+          clientMessageId: tempId,
         };
 
         // Optimistic UI update — sender sees their own plaintext immediately.
@@ -1166,11 +1445,11 @@ export const useChatStore = create<ChatState>()(
           const chat = get().chats.find(c => c.id === chatId);
           if (!chat) throw new Error('Chat not found');
 
-          const recipient = chat.participants.find(p => p.id !== userData.user!.id);
+          const recipient = chat.participants.find(p => p.id !== senderId);
           if (!recipient) throw new Error('Recipient not found');
 
           // Get private key
-          const privateKey = await getPrivateKey(userData.user.id);
+          const privateKey = await getPrivateKey(senderId);
           if (!privateKey) throw new Error('Private key not found');
 
           // Get recipient's public key
@@ -1182,7 +1461,7 @@ export const useChatStore = create<ChatState>()(
 
           const insertBody = {
             chat_id: chatId,
-            sender_id: userData.user.id,
+            sender_id: senderId,
             client_message_id: tempId,
             content: JSON.stringify(encrypted),
             is_encrypted: true,
@@ -1199,11 +1478,12 @@ export const useChatStore = create<ChatState>()(
 
           // Replace temp ID with real database ID (keep plaintext visible to sender)
           if (data) {
-            get().updateMessage(chatId, tempId, {
-              id: data.id,
+            reconcileSentMessage(chatId, tempId, data.id);
+            get().updateMessage(chatId, data.id, {
               status: 'delivered',
               metadata: replyTo ? { replyTo } : undefined,
             });
+            await notifyAboutMessage(chatId, senderId, content, data.id);
           }
 
           return { status: 'sent', messageId: data?.id };
@@ -1220,20 +1500,23 @@ export const useChatStore = create<ChatState>()(
       subscribeToMessages: () => {
         if (get().isRealtimeEnabled && messageChannel) return;
 
+        isUnsubscribing = false;
+
         // Пересоздание канала (первый запуск или после разрыва) — старый сносим.
         if (messageChannel) {
-          supabase.removeChannel(messageChannel);
+          const staleChannel = messageChannel;
           messageChannel = null;
+          void supabase.removeChannel(staleChannel);
         }
 
-        messageChannel = supabase
+        const channel = supabase
           .channel('public:messages')
           .on(
             'postgres_changes',
             { event: '*', schema: 'public', table: 'messages' },
             async (payload) => {
-              const currentUser = (await supabase.auth.getUser()).data.user;
-              if (!currentUser) return;
+              const currentUserId = await getChatUserId();
+              if (!currentUserId) return;
 
               if (payload.eventType === 'INSERT') {
                 const newMessage = payload.new as any;
@@ -1250,13 +1533,13 @@ export const useChatStore = create<ChatState>()(
                 // Дубликат уже применённого события.
                 if (chatMessages.some((m) => m.id === newMessage.id)) return;
 
-                const formattedMessage = await formatMessageRecord(newMessage, currentUser.id);
+                const formattedMessage = await formatMessageRecord(newMessage, currentUserId);
                 get().addMessage(newMessage.chat_id, formattedMessage);
 
                 // Бейдж непрочитанных: чужое сообщение в чате, который сейчас
                 // не открыт. В открытом чате прочтение отметит экран.
                 if (
-                  newMessage.sender_id !== currentUser.id &&
+                  newMessage.sender_id !== currentUserId &&
                   newMessage.chat_id !== get().activeChatId
                 ) {
                   set((state) => ({
@@ -1298,7 +1581,9 @@ export const useChatStore = create<ChatState>()(
               } else if (payload.eventType === 'DELETE') {
                 const oldMessage = payload.old as any;
                 if (!oldMessage?.id) return;
-                // REPLICA IDENTITY FULL: chat_id приходит в payload, скан не нужен.
+                // Supabase Realtime отдаёт в old только PK даже при
+                // REPLICA IDENTITY FULL, поэтому chat_id приходится искать
+                // по уже загруженным сообщениям.
                 if (oldMessage.chat_id) {
                   get().deleteMessage(oldMessage.chat_id, oldMessage.id);
                   return;
@@ -1317,23 +1602,46 @@ export const useChatStore = create<ChatState>()(
               if (__DEV__) console.log('[Supabase Realtime] Subscribed to messages');
               realtimeReconnectAttempts = 0;
               set({ isRealtimeEnabled: true });
+
+              // После разрыва часть событий могла потеряться: подтягиваем
+              // список чатов и открытую переписку (catch-up).
+              const needsCatchUp = hasBeenSubscribedOnce && missedEventsWhileDisconnected;
+              hasBeenSubscribedOnce = true;
+              missedEventsWhileDisconnected = false;
+              if (needsCatchUp) {
+                void get().fetchChats();
+                const activeChatId = get().activeChatId;
+                if (activeChatId) void get().fetchMessages(activeChatId);
+              }
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+              // Отписка вручную или старый канал после пересоздания не должны
+              // воскрешать подписку.
+              if (isUnsubscribing || messageChannel !== channel) return;
               if (__DEV__) console.warn(`[Supabase Realtime] Channel ${status}`);
+              missedEventsWhileDisconnected = true;
               set({ isRealtimeEnabled: false });
               scheduleRealtimeReconnect();
             }
           });
+
+        messageChannel = channel;
       },
       unsubscribeFromMessages: () => {
+        isUnsubscribing = true;
         if (realtimeReconnectTimer) {
           clearTimeout(realtimeReconnectTimer);
           realtimeReconnectTimer = null;
         }
         if (messageChannel) {
-          supabase.removeChannel(messageChannel);
+          const channel = messageChannel;
           messageChannel = null;
           set({ isRealtimeEnabled: false });
+          void Promise.resolve(supabase.removeChannel(channel)).finally(() => {
+            isUnsubscribing = false;
+          });
           if (__DEV__) console.log('[Supabase Realtime] Unsubscribed from messages');
+        } else {
+          isUnsubscribing = false;
         }
       },
       // Offline queue
@@ -1349,6 +1657,16 @@ export const useChatStore = create<ChatState>()(
         }
       },
       queueMutation: (mutation) => {
+        // Двойной тап «Повторить» не должен ставить одну и ту же мутацию
+        // дважды (иначе вложение загрузится/отправится повторно).
+        const duplicate = get().pendingMutations.some(
+          (m) =>
+            m.type === mutation.type &&
+            m.chatId === mutation.chatId &&
+            JSON.stringify(m.payload) === JSON.stringify(mutation.payload)
+        );
+        if (duplicate) return;
+
         const id = `mut-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const newMutation: PendingMutation = {
           ...mutation,
@@ -1373,6 +1691,12 @@ export const useChatStore = create<ChatState>()(
         isProcessingQueue = true;
 
         try {
+          // На старте приложения сессия может ещё восстанавливаться. Без этой
+          // проверки getUser() вернёт null, попытки сгорят, а мутации будут
+          // удалены как «неудачные».
+          const { data: { session } } = await supabase.auth.getSession();
+          if (!session) return;
+
           const mutations = [...pendingMutations].sort((a, b) => a.timestamp - b.timestamp);
 
           for (const mutation of mutations) {
@@ -1403,32 +1727,47 @@ export const useChatStore = create<ChatState>()(
               let success = false;
 
               switch (mutation.type) {
-                case 'send_message':
-                  await get().sendMessage(
+                case 'send_message': {
+                  const result = await get().sendMessage(
                     mutation.chatId,
                     mutation.payload.content as string,
                     mutation.payload.replyTo as string | undefined,
                     mutation.payload.tempId as string,
                     true,
                   );
+                  if (result.status !== 'sent') {
+                    throw new Error(result.error || 'Message send failed');
+                  }
                   success = true;
                   break;
-                case 'send_encrypted':
-                  await get().sendEncryptedMessage(
+                }
+                case 'send_encrypted': {
+                  const result = await get().sendEncryptedMessage(
                     mutation.chatId,
                     mutation.payload.content as string,
                     mutation.payload.replyTo as string | undefined,
                     mutation.payload.tempId as string,
                     true,
                   );
+                  if (result.status !== 'sent') {
+                    throw new Error(result.error || 'Encrypted send failed');
+                  }
                   success = true;
                   break;
+                }
                 case 'send_media':
                 case 'send_image':
                 case 'send_gif': {
                   const input = (mutation.payload.input ?? mutation.payload.message) as MediaMessageInput | undefined;
                   if (input) {
-                    await get().sendMediaMessage(input, mutation.payload.tempId as string, true);
+                    const result = await get().sendMediaMessage(
+                      input,
+                      mutation.payload.tempId as string,
+                      true,
+                    );
+                    if (result.status !== 'sent') {
+                      throw new Error(result.error || 'Attachment send failed');
+                    }
                   } else if (__DEV__) {
                     console.warn('[ChatStore] Queue mutation without attachment payload:', mutation.id);
                   }

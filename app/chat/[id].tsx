@@ -16,6 +16,7 @@ import {
   Modal,
   ScrollView,
   ActivityIndicator,
+  AppState,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -74,6 +75,7 @@ export default function ChatRoomScreen() {
     Boolean(id && state.olderLoadingByChat[id as string])
   );
   const fetchChats = useChatStore((state) => state.fetchChats);
+  const ensureChat = useChatStore((state) => state.ensureChat);
   const fetchMessages = useChatStore((state) => state.fetchMessages);
   const isChatsLoading = useChatStore((state) => state.isChatsLoading);
   const isMessagesLoading = useChatStore((state) =>
@@ -130,6 +132,7 @@ export default function ChatRoomScreen() {
   const [isProfileVisible, setIsProfileVisible] = useState(false);
   const [isGroupSettingsVisible, setIsGroupSettingsVisible] = useState(false);
   const [contactName, setContactName] = useState<string | null>(null);
+  const [isChatLookupLoading, setIsChatLookupLoading] = useState(false);
 
   // New features state
   const [replyingToMessage, setReplyingToMessage] = useState<Message | null>(null);
@@ -259,6 +262,21 @@ export default function ChatRoomScreen() {
     }
   }, [id]);
 
+  // Deep link / push notification may point to a chat that is not in the
+  // cached list yet (cold start, legacy duplicate DM). Load it by id instead
+  // of flashing "Чат не найден".
+  useEffect(() => {
+    if (!id || chat || isChatsLoading) return undefined;
+    let cancelled = false;
+    setIsChatLookupLoading(true);
+    void ensureChat(id as string).finally(() => {
+      if (!cancelled) setIsChatLookupLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [chat, ensureChat, id, isChatsLoading]);
+
   // Realtime-подписка нужна и на этом экране: при прямом открытии чата
   // вкладка со списком чатов может быть ещё не смонтирована.
   useEffect(() => {
@@ -281,6 +299,25 @@ export default function ChatRoomScreen() {
     }, [id, markChatRead, setActiveChat]),
   );
 
+  // В фоне чат не считается активным (иначе realtime-сообщения не поднимают
+  // бейдж, а mark_chat_read бесконечно сдвигает last_read_at). При возврате
+  // восстанавливаем активность и догружаем пропущенное.
+  useEffect(() => {
+    if (!id) return undefined;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        if (isChatFocusedRef.current) {
+          setActiveChat(id as string);
+          void markChatRead(id as string);
+          void fetchMessages(id as string);
+        }
+      } else {
+        setActiveChat(null);
+      }
+    });
+    return () => subscription.remove();
+  }, [fetchMessages, id, markChatRead, setActiveChat]);
+
   // Новое сообщение в открытом чате — сразу отмечаем прочитанным.
   useEffect(() => {
     if (id && isChatFocusedRef.current) {
@@ -295,8 +332,17 @@ export default function ChatRoomScreen() {
       return;
     }
 
-    // Use encrypted sending if chat is encrypted
-    const result = chat?.isEncrypted && hasEncryptionKeys
+    // Зашифрованный чат нельзя молча отправить открытым текстом: если ключей
+    // нет (новое устройство, очистка данных), блокируем отправку.
+    if (chat?.isEncrypted && !hasEncryptionKeys) {
+      platformAlert(
+        'Шифрование недоступно',
+        'На этом устройстве нет ключей шифрования. Сообщение не отправлено, чтобы не раскрыть текст.',
+      );
+      return;
+    }
+
+    const result = chat?.isEncrypted
       ? await sendEncryptedMessage(id as string, text, replyingToMessage?.id)
       : await sendMessage(id as string, text, replyingToMessage?.id);
 
@@ -747,8 +793,9 @@ export default function ChatRoomScreen() {
   };
 
   if (!chat) {
-    // Список чатов ещё грузится — не показываем «Чат не найден» слишком рано.
-    if (isChatsLoading) {
+    // Список чатов ещё грузится (или чат догружается по deep link) —
+    // не показываем «Чат не найден» слишком рано.
+    if (isChatsLoading || isChatLookupLoading) {
       return (
         <View style={[styles.container, { backgroundColor: isDark ? '#000000' : '#F5F5F5' }]}>
           <SafeAreaView style={{ flex: 1 }}>
@@ -1012,7 +1059,7 @@ export default function ChatRoomScreen() {
             const isOwn = item.senderId === user?.id;
             
             // Determine if we should show the tail (if previous message is from same sender)
-            const previousMessage = messages[index + 1];
+            const previousMessage = filteredMessages[index + 1];
             const showTail = !previousMessage || previousMessage.senderId !== item.senderId;
             
             const senderUser = chat.participants.find(p => p.id === item.senderId);

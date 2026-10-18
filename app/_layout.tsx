@@ -92,6 +92,8 @@ export default function RootLayout() {
   const segments = useSegments();
   const setOnlineStatus = useChatStore((state) => state.setOnlineStatus);
   const processQueue = useChatStore((state) => state.processQueue);
+  const fetchChats = useChatStore((state) => state.fetchChats);
+  const fetchMessages = useChatStore((state) => state.fetchMessages);
   const networkState = useNetworkState();
   const isOnline = networkState.isConnected !== false;
 
@@ -110,13 +112,19 @@ export default function RootLayout() {
       void processQueue();
     }, 30_000);
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void processQueue();
+      if (state === 'active') {
+        // Realtime мог пропустить события, пока приложение было в фоне.
+        void processQueue();
+        void fetchChats();
+        const activeChatId = useChatStore.getState().activeChatId;
+        if (activeChatId) void fetchMessages(activeChatId);
+      }
     });
     return () => {
       clearInterval(interval);
       subscription.remove();
     };
-  }, [session, processQueue]);
+  }, [session, processQueue, fetchChats, fetchMessages]);
 
   usePushNotifications();
 
