@@ -1,5 +1,20 @@
 $ErrorActionPreference = 'Stop'
 
+# ------------------------------------------------------------------
+# Read-only health check of the Supabase backend using the public
+# (anon / publishable) key from messenger-app/.env.
+#
+# Important: /storage/v1/bucket/{id} requires a secret key, so the old
+# version of this script reported "chat-media missing" even when the
+# bucket existed. Bucket existence is now checked through the public
+# object endpoint, which answers:
+#   "Bucket not found"  -> bucket does not exist
+#   "Object not found"  -> bucket exists (only the probe object is absent)
+#
+# Keep this file ASCII-only: Windows PowerShell 5.1 reads .ps1 files
+# with the system code page unless they have a UTF-8 BOM.
+# ------------------------------------------------------------------
+
 $envFile = Join-Path $PSScriptRoot '..\.env'
 if (-not (Test-Path -LiteralPath $envFile)) {
   throw "Missing .env in messenger-app root."
@@ -18,49 +33,83 @@ if ([string]::IsNullOrWhiteSpace($supabaseUrl) -or [string]::IsNullOrWhiteSpace(
   throw "EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY are required in .env."
 }
 
-$headers = @{
-  apikey = $anonKey
-  Authorization = "Bearer $anonKey"
+$headers = @{ apikey = $anonKey; Authorization = "Bearer $anonKey" }
+$baseUrl = $supabaseUrl.TrimEnd('/')
+$failures = 0
+$repairHint = 'apply supabase/migrations/202610180001_core_repair.sql in the SQL Editor'
+
+function Get-ErrorBody {
+  param($ErrorRecord)
+  $body = $ErrorRecord.ErrorDetails.Message
+  if (-not $body) {
+    try {
+      $stream = $ErrorRecord.Exception.Response.GetResponseStream()
+      $reader = New-Object System.IO.StreamReader($stream)
+      $body = $reader.ReadToEnd()
+    } catch { $body = '' }
+  }
+  return $body
 }
 
-function Test-Endpoint {
-  param(
-    [string]$Name,
-    [string]$Uri,
-    [string]$SuccessMessage,
-    [string]$FailureMessage
-  )
-
+function Test-RestTable {
+  param([string]$Table, [string]$Columns, [string]$Hint)
+  $uri = "$baseUrl/rest/v1/${Table}?select=${Columns}&limit=0"
   try {
-    $response = Invoke-WebRequest -Uri $Uri -Headers $headers -Method Get -UseBasicParsing
-    if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 300) {
-      Write-Host "[OK] $Name - $SuccessMessage" -ForegroundColor Green
-      return $true
-    }
-    Write-Host "[FAIL] $Name - HTTP $($response.StatusCode): $FailureMessage" -ForegroundColor Red
-    return $false
+    Invoke-WebRequest -Uri $uri -Headers $headers -Method Get -UseBasicParsing -TimeoutSec 25 | Out-Null
+    Write-Host "[OK]   table $Table - available" -ForegroundColor Green
+    return $true
   } catch {
     $status = $null
-    if ($_.Exception.Response) {
-      try { $status = [int]$_.Exception.Response.StatusCode } catch {}
+    if ($_.Exception.Response) { try { $status = [int]$_.Exception.Response.StatusCode } catch {} }
+    $body = Get-ErrorBody $_
+    if ($status -eq 404) {
+      Write-Host "[FAIL] table $Table - missing. $Hint" -ForegroundColor Red
+    } else {
+      Write-Host "[FAIL] table $Table - HTTP $status $body" -ForegroundColor Red
     }
-    $statusText = if ($status) { "HTTP $status" } else { $_.Exception.Message }
-    Write-Host "[FAIL] $Name - $statusText. $FailureMessage" -ForegroundColor Red
     return $false
   }
 }
 
-$baseUrl = $supabaseUrl.TrimEnd('/')
-$messagesUri = $baseUrl + '/rest/v1/messages?select=id,chat_id,sender_id,content,type,metadata,client_message_id' + '&limit=1'
-$bucketUri = $baseUrl + '/storage/v1/bucket/chat-media'
+function Test-StorageBucket {
+  param([string]$Bucket)
+  $uri = "$baseUrl/storage/v1/object/public/$Bucket/__health_check_probe__"
+  try {
+    Invoke-WebRequest -Uri $uri -Headers $headers -Method Get -UseBasicParsing -TimeoutSec 25 | Out-Null
+    Write-Host "[OK]   bucket $Bucket - available" -ForegroundColor Green
+    return $true
+  } catch {
+    $body = Get-ErrorBody $_
+    if ($body -match 'NoSuchBucket' -or $body -match 'Bucket not found') {
+      Write-Host "[FAIL] bucket $Bucket - does not exist ($repairHint)" -ForegroundColor Red
+      return $false
+    }
+    # NoSuchKey / Object not found => the bucket itself exists.
+    Write-Host "[OK]   bucket $Bucket - exists" -ForegroundColor Green
+    return $true
+  }
+}
 
-$messagesOk = Test-Endpoint -Name 'messages schema' -Uri $messagesUri -SuccessMessage 'canonical columns are available' -FailureMessage 'apply supabase/migrations/202609200003_chat_media_schema_repair.sql in SQL Editor'
-$bucketOk = Test-Endpoint -Name 'chat-media bucket' -Uri $bucketUri -SuccessMessage 'bucket is available' -FailureMessage 'create chat-media bucket and apply Storage policies from the same migration'
+Write-Host '--- messages schema ---' -ForegroundColor Cyan
+if (-not (Test-RestTable -Table 'messages' `
+    -Columns 'id,chat_id,sender_id,content,type,metadata,client_message_id' `
+    -Hint $repairHint)) { $failures++ }
 
-if ($messagesOk -and $bucketOk) {
-  Write-Host 'Supabase chat media prerequisites are ready.' -ForegroundColor Green
+Write-Host '--- storage buckets ---' -ForegroundColor Cyan
+foreach ($bucket in @('chat-media', 'avatars', 'covers', 'project-files')) {
+  if (-not (Test-StorageBucket -Bucket $bucket)) { $failures++ }
+}
+
+Write-Host '--- tables required by the client ---' -ForegroundColor Cyan
+if (-not (Test-RestTable -Table 'push_tokens' -Columns 'token,platform,is_active' `
+    -Hint "$repairHint (push notifications cannot work without it)")) { $failures++ }
+if (-not (Test-RestTable -Table 'call_participants' -Columns 'call_id,user_id,is_video_enabled' `
+    -Hint "$repairHint (incoming calls cannot be accepted without it)")) { $failures++ }
+
+if ($failures -eq 0) {
+  Write-Host 'Supabase prerequisites are ready.' -ForegroundColor Green
   exit 0
 }
 
-Write-Host 'Supabase prerequisites are incomplete; media sends may fail until the migration is applied.' -ForegroundColor Yellow
+Write-Host "Failures: $failures. $repairHint." -ForegroundColor Yellow
 exit 1

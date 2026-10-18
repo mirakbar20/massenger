@@ -93,7 +93,8 @@
 | `calls` | `caller_id/status/type/chat_id/ended_at/duration` есть |
 | **`call_participants`** | **ТАБЛИЦЫ НЕТ (404)** — а клиент в неё пишет (`store/useCallStore.ts:73,113`, `app/call/incoming.tsx:136`) |
 | **`push_tokens`** | **ТАБЛИЦЫ НЕТ (404)** — push-уведомления невозможны (`hooks/usePushNotifications.ts`, `store/useAuthStore.ts:179`) |
-| **Storage bucket `chat-media`** | **НЕТ (HTTP 400)**, список бакетов пуст → **фото/файлы/голосовые/видео не отправляются** |
+| Storage bucket `chat-media` | **существует** (проверено через публичный object-эндпоинт: «Object not found», а не «Bucket not found»). Прежний вывод «бакета нет» был **ложной тревогой**: скрипт `verify-supabase-chat-schema.ps1` спрашивал админский эндпоинт `/storage/v1/bucket/{id}` публичным ключом и считал любой не-2xx ответ отсутствием бакета. Скрипт переписан |
+| Storage buckets `avatars`, `covers`, `project-files` | **НЕТ** → не работают смена аватара/обложки и загрузка файлов проекта |
 | `voice_rooms` | есть `access_code/is_private`; проверка кода — только на клиенте (`app/(tabs)/voice.tsx:161-172`) |
 | `workflow_runs` | есть, **нет** `output`; `bots` — нет `api_token`, `industry` |
 | `user_sessions` | таблица есть (клиент её не использует; `device_name` отсутствует) |
@@ -134,7 +135,7 @@
 
 | № | Дефект | Файл:строка |
 |---|---|---|
-| 1 | Медиа не отправляется: bucket `chat-media` отсутствует; код upload есть, но падает | `lib/chatMedia.ts:11,43-48`; подтверждено HTTP 400 |
+| 1 | Медиа: причина сбоя — не бакет `chat-media` (он есть), а отсутствие бакетов `avatars`/`covers`/`project-files` и политик; проверить путь upload/политики после репаира | `lib/chatMedia.ts:11,43-48`; `hooks/useImageUpload.ts:25` |
 | 2 | `processQueue`: нет ветвей `send_gif/edit/delete`, `case 'send_image'` — пустой `break` → мутация в очереди зависает навсегда (без инкремента retries) | `store/useChatStore.ts:1115-1126` |
 | 3 | Очередь запускается только на переходе offline→online. При старте приложения с `isOnline=true` она не проигрывается вовсе | `store/useChatStore.ts:1032-1038`; `app/_layout.tsx:93-101` |
 | 4 | Постоянная ошибка отправки текста → сообщение **молча удаляется**, пользователь не уведомлён | `store/useChatStore.ts:680-684, 936-939` |
@@ -172,18 +173,18 @@
 
 ## 6. Предлагаемый порядок работ
 
-### Фаза 0. «Фундамент» (без неё остальное бессмысленно)
+### Фаза 0. «Фундамент» (без неё остальное бессмысленно) — ВЫПОЛНЕНО ЧАСТИЧНО
 
-1. **Инициализировать git** и закоммитить текущее состояние — иначе любые правки необратимы.
-2. **Одна идемпотентная серверная миграция-репаир** `supabase/migrations/<новая>_core_repair.sql`:
-   - bucket `chat-media` (public=false или public=true — решить) + политики upload/read/update/delete;
-   - таблица `push_tokens` + RLS + `notify_chat_participants`;
-   - таблица `call_participants` + RLS без рекурсии;
-   - снятие legacy-политик `USING(true)` для `anon`;
-   - закрытие эскалации роли в `chat_participants`;
-   - `REPLICA IDENTITY FULL` для `messages` + добавление `messages` в `supabase_realtime`;
-   - недостающие колонки: `workflow_runs.output`, `bots.api_token` (или убрать использование), `profiles.phone/created_at`.
-3. Прогнать `scripts/verify-supabase-chat-schema.ps1` — все галочки должны стать зелёными.
+1. ✅ **Git-снимок сделан**: коммит `49d41ad`, тег `pre-fix-2026-10-18`, рабочее дерево чистое
+   (перед этим из индекса убран `supabase/.temp/*`, APK исключены через `.gitignore`).
+2. 📄 **Миграция-репаир подготовлена**: `supabase/migrations/202610180001_core_repair.sql` (идемпотентная).
+   Она создаёт бакеты `avatars`/`covers`/`project-files` и политики для всех четырёх,
+   таблицы `push_tokens` и `call_participants`, политики `calls`, полный уникальный индекс
+   идемпотентности, Realtime для `messages`/`calls`/`call_participants`, `profiles.phone`
+   и триггер-запрет самоповышения до админа в `chat_participants`.
+3. ✅ **Скрипт проверки исправлен** — `scripts/verify-supabase-chat-schema.ps1` больше не даёт
+   ложных минусов (текущий честный результат: 5 проблем: 3 бакета + 2 таблицы).
+4. ⏳ **Осталось применить миграцию на прод-базу** и повторить проверку до нуля проблем.
 
 ### Фаза 1. Ядро чата (главное для «ощущения рабочего мессенджера»)
 
@@ -219,9 +220,10 @@
 
 ## 7. Что нужно от владельца проекта
 
-1. **Доступ к Supabase**: SQL Editor (или service-role / DB-пароль) — без этого миграции не применить.
-2. **Решение по `chat-media`**: публичный bucket (проще, но URL вложения утекает) или приватный с signed URL
-   (безопаснее, требует правок клиента).
+1. **Доступ к Supabase**: service-role ключ или DB-пароль (либо самостоятельное применение SQL
+   из `supabase/migrations/202610180001_core_repair.sql` в SQL Editor) — без этого миграции не применить.
+2. Решение по `chat-media` принято: **публичный** bucket (как в текущем клиенте). Для `project-files`
+   оставлен приватный доступ через signed URL.
 3. **Тестовые аккаунты** (2 шт.) для сквозных проверок и устройство/эмулятор для Android-QA.
 4. **Согласие на инициализацию git** в папке проекта.
 5. Подтверждение приоритета: начинать с Фазы 0–1 (стабильность) или сразу с продуктовых фич.
