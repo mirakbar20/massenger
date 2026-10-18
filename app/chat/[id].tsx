@@ -2,7 +2,7 @@
 // Chat Room Screen — Dynamic route for individual chats
 // ============================================================
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -19,7 +19,7 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
@@ -59,7 +59,20 @@ export default function ChatRoomScreen() {
   const deleteMessage = useChatStore((state) => state.deleteMessage);
   const sendMessage = useChatStore((state) => state.sendMessage);
   const sendMediaMessage = useChatStore((state) => state.sendMediaMessage);
-  const retryMediaMessage = useChatStore((state) => state.retryMediaMessage);
+  const retryMessage = useChatStore((state) => state.retryMessage);
+  const editMessage = useChatStore((state) => state.editMessage);
+  const deleteMessageForEveryone = useChatStore((state) => state.deleteMessageForEveryone);
+  const pinMessage = useChatStore((state) => state.pinMessage);
+  const markChatRead = useChatStore((state) => state.markChatRead);
+  const setActiveChat = useChatStore((state) => state.setActiveChat);
+  const loadOlderMessages = useChatStore((state) => state.loadOlderMessages);
+  const subscribeToMessages = useChatStore((state) => state.subscribeToMessages);
+  const hasMoreMessages = useChatStore((state) =>
+    Boolean(id && state.hasMoreByChat[id as string])
+  );
+  const olderMessagesLoading = useChatStore((state) =>
+    Boolean(id && state.olderLoadingByChat[id as string])
+  );
   const fetchChats = useChatStore((state) => state.fetchChats);
   const fetchMessages = useChatStore((state) => state.fetchMessages);
   const isChatsLoading = useChatStore((state) => state.isChatsLoading);
@@ -80,16 +93,25 @@ export default function ChatRoomScreen() {
   const name = chat?.isGroup ? chat.groupName : otherUser?.name;
   const avatar = chat?.isGroup ? chat.groupAvatar : otherUser?.avatar;
   const isOnline = chat?.isGroup ? false : otherUser?.isOnline;
+  // Закреп хранится на сервере (chats.pinned_message_id).
+  const pinnedMessageId = chat?.pinnedMessageId ?? null;
 
   const flatListRef = useRef<FlatList<Message>>(null);
   // Keeps the list pinned to the newest message only while the user is at the
   // bottom, so reading history is never interrupted by an incoming message.
   const listAtBottomRef = useRef(true);
+  // Экран в фокусе? Нужно, чтобы не отмечать прочитанным чат, который
+  // остался смонтированным под другим экраном или в фоне.
+  const isChatFocusedRef = useRef(false);
 
   const handleListScroll = (event: any) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     const distanceFromBottom = contentSize.height - layoutMeasurement.height - contentOffset.y;
     listAtBottomRef.current = distanceFromBottom <= 80;
+    // Догружаем историю, когда пользователь докрутил до самого верха.
+    if (contentOffset.y < 60 && hasMoreMessages && !olderMessagesLoading) {
+      void loadOlderMessages(id as string);
+    }
   };
 
   const handleListContentChange = () => {
@@ -113,7 +135,6 @@ export default function ChatRoomScreen() {
   const [replyingToMessage, setReplyingToMessage] = useState<Message | null>(null);
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
-  const [pinnedMessageId, setPinnedMessageId] = useState<string | null>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [forwardModalVisible, setForwardModalVisible] = useState(false);
@@ -238,7 +259,36 @@ export default function ChatRoomScreen() {
     }
   }, [id]);
 
-  const handleSend = (text: string) => {
+  // Realtime-подписка нужна и на этом экране: при прямом открытии чата
+  // вкладка со списком чатов может быть ещё не смонтирована.
+  useEffect(() => {
+    if (!id) return;
+    subscribeToMessages();
+  }, [id, subscribeToMessages]);
+
+  // Отметка прочтения: только когда экран реально в фокусе. При уходе
+  // сообщаем store, что активного чата нет — бейджи снова начнут расти.
+  useFocusEffect(
+    useCallback(() => {
+      if (!id) return undefined;
+      isChatFocusedRef.current = true;
+      setActiveChat(id as string);
+      void markChatRead(id as string);
+      return () => {
+        isChatFocusedRef.current = false;
+        setActiveChat(null);
+      };
+    }, [id, markChatRead, setActiveChat]),
+  );
+
+  // Новое сообщение в открытом чате — сразу отмечаем прочитанным.
+  useEffect(() => {
+    if (id && isChatFocusedRef.current) {
+      void markChatRead(id as string);
+    }
+  }, [id, messages.length, markChatRead]);
+
+  const handleSend = async (text: string) => {
     if (!user) return;
     if (!canSendToChat) {
       platformAlert('Сообщения ограничены', 'В этой группе писать могут только администраторы.');
@@ -246,10 +296,12 @@ export default function ChatRoomScreen() {
     }
 
     // Use encrypted sending if chat is encrypted
-    if (chat?.isEncrypted && hasEncryptionKeys) {
-      sendEncryptedMessage(id as string, text, replyingToMessage?.id);
-    } else {
-      sendMessage(id as string, text, replyingToMessage?.id);
+    const result = chat?.isEncrypted && hasEncryptionKeys
+      ? await sendEncryptedMessage(id as string, text, replyingToMessage?.id)
+      : await sendMessage(id as string, text, replyingToMessage?.id);
+
+    if (result?.status === 'failed') {
+      platformAlert('Сообщение не отправлено', result.error || 'Проверьте соединение и попробуйте ещё раз.');
     }
 
     // Scroll to bottom
@@ -473,12 +525,12 @@ export default function ChatRoomScreen() {
     }, 100);
   };
 
-  const handleRetryMedia = async (message: Message) => {
-    const result = await retryMediaMessage(id as string, message.id);
+  const handleRetryMessage = async (message: Message) => {
+    const result = await retryMessage(id as string, message.id);
     if (result.status === 'failed') {
-      platformAlert('Повторная отправка не удалась', result.error || 'Локальный файл больше недоступен.');
+      platformAlert('Повторная отправка не удалась', result.error || 'Данные для повтора больше недоступны.');
     } else if (result.status === 'queued') {
-      platformAlert('Ожидает сети', 'Вложение снова добавлено в очередь и отправится после восстановления соединения.');
+      platformAlert('Ожидает сети', 'Сообщение снова добавлено в очередь и отправится после восстановления соединения.');
     }
   };
 
@@ -550,15 +602,19 @@ export default function ChatRoomScreen() {
     try {
       const { data, error } = await supabase
         .from('messages')
-        .insert({
-          chat_id: id as string,
-          sender_id: user.id,
-          content: pendingChronoText,
-          type: 'text',
-          status: 'sent',
-          unlock_at: unlockAt,
-          is_locked: true,
-        })
+        .upsert(
+          {
+            chat_id: id as string,
+            sender_id: user.id,
+            client_message_id: newMessage.id,
+            content: pendingChronoText,
+            type: 'text',
+            status: 'sent',
+            unlock_at: unlockAt,
+            is_locked: true,
+          },
+          { onConflict: 'sender_id,client_message_id' },
+        )
         .select()
         .single();
       if (error) throw error;
@@ -865,7 +921,7 @@ export default function ChatRoomScreen() {
                 <Text style={{ color: colors.primary, fontSize: 11, fontWeight: '700' }}>Закреплённое сообщение</Text>
                 <Text style={{ color: colors.text, fontSize: 13 }} numberOfLines={1}>{pinned.text}</Text>
               </View>
-              <Pressable hitSlop={8} onPress={() => setPinnedMessageId(null)}>
+              <Pressable hitSlop={8} onPress={() => { void pinMessage(id as string, null); }}>
                 <Ionicons name="close" size={16} color={colors.textTertiary} />
               </Pressable>
             </Pressable>
@@ -881,6 +937,12 @@ export default function ChatRoomScreen() {
           scrollEventThrottle={16}
           onScroll={handleListScroll}
           onContentSizeChange={handleListContentChange}
+          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+          ListHeaderComponent={olderMessagesLoading ? (
+            <View style={{ paddingVertical: 12, alignItems: 'center' }}>
+              <ActivityIndicator size="small" color={colors.primary} />
+            </View>
+          ) : null}
           onScrollToIndexFailed={(info) => {
             setTimeout(() => {
               flatListRef.current?.scrollToOffset({
@@ -992,7 +1054,7 @@ export default function ChatRoomScreen() {
                 onSwipeToReply={(msg) => {
                   setReplyingToMessage(msg);
                 }}
-                onRetry={handleRetryMedia}
+                onRetry={handleRetryMessage}
               />
             );
           }}
@@ -1012,13 +1074,11 @@ export default function ChatRoomScreen() {
             editingMessage={editingMessage}
             onCancelEdit={() => setEditingMessage(null)}
             onEditConfirm={async (msgId, newText) => {
-              try {
-                const { error } = await supabase.from('messages').update({ content: newText }).eq('id', msgId);
-                if (error) throw error;
-                updateMessage(id as string, msgId, { text: newText });
+              const result = await editMessage(id as string, msgId, newText);
+              if (result.ok) {
                 setEditingMessage(null);
-              } catch (err: any) {
-                platformAlert('Ошибка', err?.message || 'Не удалось изменить сообщение.');
+              } else {
+                platformAlert('Ошибка', result.error || 'Не удалось изменить сообщение.');
               }
             }}
             onSend={(text, isImage) => {
@@ -1163,7 +1223,10 @@ export default function ChatRoomScreen() {
             {/* Pin */}
             <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
               if (selectedMessage) {
-                setPinnedMessageId(pinnedMessageId === selectedMessage.id ? null : selectedMessage.id);
+                void pinMessage(
+                  id as string,
+                  pinnedMessageId === selectedMessage.id ? null : selectedMessage.id,
+                );
               }
               contextMenuModalRef.current?.dismiss();
             }}>
@@ -1176,11 +1239,9 @@ export default function ChatRoomScreen() {
             {selectedMessage?.senderId === user?.id && (
               <Pressable style={[styles.aiActionButton, { backgroundColor: 'rgba(255,59,48,0.1)' }]} onPress={async () => {
                   if (selectedMessage) {
-                    const { error } = await supabase.from('messages').delete().eq('id', selectedMessage.id);
-                    if (error) {
-                      platformAlert('Ошибка', 'Сообщение не удалено. Проверьте соединение и права доступа.');
-                    } else {
-                      deleteMessage(id as string, selectedMessage.id);
+                    const result = await deleteMessageForEveryone(id as string, selectedMessage.id);
+                    if (!result.ok) {
+                      platformAlert('Ошибка', result.error || 'Сообщение не удалено. Проверьте соединение и права доступа.');
                     }
                   }
                   contextMenuModalRef.current?.dismiss();

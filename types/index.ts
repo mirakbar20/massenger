@@ -63,6 +63,8 @@ export interface Message {
   // Advanced Features
   reactions?: Record<string, string[]>; // { '👍': ['user_id_1', 'user_id_2'] }
   translatedText?: string;
+  /** Время последнего редактирования (messages.edited_at). */
+  editedAt?: string;
 }
 
 // --- Bots & AI ---
@@ -112,6 +114,8 @@ export interface Chat {
   isSecret?: boolean;
   isEncrypted?: boolean;
   wallpaper?: string;
+  /** Серверный закреп сообщения (chats.pinned_message_id). */
+  pinnedMessageId?: string | null;
   createdAt: string;
   updatedAt: string;
 }

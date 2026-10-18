@@ -9,7 +9,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { AppState, useColorScheme } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import 'react-native-reanimated';
 import '@/lib/i18n';
@@ -99,6 +99,24 @@ export default function RootLayout() {
   useEffect(() => {
     setOnlineStatus(isOnline);
   }, [isOnline, setOnlineStatus, processQueue]);
+
+  // Очередь отправки должна проигрываться при старте приложения, после
+  // возврата из фона и по таймеру — раньше она ждала только события
+  // offline→online, поэтому сообщения из прошлой сессии «висели» вечно.
+  useEffect(() => {
+    if (!session) return;
+    void processQueue();
+    const interval = setInterval(() => {
+      void processQueue();
+    }, 30_000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void processQueue();
+    });
+    return () => {
+      clearInterval(interval);
+      subscription.remove();
+    };
+  }, [session, processQueue]);
 
   usePushNotifications();
 
