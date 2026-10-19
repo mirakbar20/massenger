@@ -65,7 +65,7 @@
       "@config-plugins/react-native-webrtc",
       "expo-status-bar",
       "expo-web-browser",
-      "expo-asset",
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true
