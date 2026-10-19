@@ -417,6 +417,10 @@ E2E Phase 3 (Expo web, QA Alice/Bob):
    offline только по 2-минутному таймауту.
 4. **Jira/Linear webhooks** закрыты по умолчанию и не работают без `JIRA_WEBHOOK_SECRET` /
    `LINEAR_WEBHOOK_SECRET`; это корректное безопасное поведение, а не ошибка сборки.
+   ✅ **19.10.2026** функции переведены на штатные подписи: Jira `X-Hub-Signature`, Linear
+   `Linear-Signature`; classic Jira webhook может использовать `?secret=`. HMAC, отказ при неверной
+   подписи и Realtime broadcast проверены с временными секретами, затем секреты удалены. Инструкция:
+   `INTEGRATIONS_SETUP.md`.
 5. **`chat-media` остаётся публичным** bucket по решению владельца; ссылки на вложения не подписываются.
 6. Корневые `ROADMAP.md`, `xcx/` и APK не входят в git `messenger-app`; аудит приложения их не
    удаляет, чтобы не трогать файлы вне репозитория.

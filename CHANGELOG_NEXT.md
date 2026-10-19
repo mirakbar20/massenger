@@ -25,6 +25,10 @@ This file intentionally starts empty. Add an item only after the user flow, migr
 - Remote read-only health check: messages canonical columns are available, but Supabase returns HTTP 400 for chat-media; the repair migration still needs to be applied for actual uploads.
 - `npm run typecheck` passes.
 - Android arm64 release APK built successfully at `build-output/messenger-release.apk`; this constrained local build skipped the hanging `lintVitalAnalyzeRelease` task and still ran the release packaging pipeline.
+- Push readiness: `expo-notifications` config plugin connected, EAS project id read from `app.json`, `send-notification` hardened (JWT/sender/chat checks, no client `system` type, Expo error handling). Real delivery still requires FCM/APNs credentials and devices; see `PUSH_SETUP.md`.
+- Release readiness: EAS profiles `preview` (APK), `production` (AAB), `production-apk` (APK), remote version source, and `RELEASE_CHECKLIST.md` added.
+- Jira/Linear webhooks now verify standard HMAC signatures (`X-Hub-Signature`, `Linear-Signature`), support classic Jira `?secret=`, and tasks screen refreshes from Realtime broadcasts. See `INTEGRATIONS_SETUP.md`.
+- Two-device call QA checklist added in `CALL_QA.md`; native screen share and push-call verification remain blocked by devices/credentials.
 
 ## Required before calling P0 closed
 

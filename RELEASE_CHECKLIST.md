@@ -14,7 +14,7 @@ App ID: `com.messenger.app`
 - [x] Push-код готов: `expo-notifications` plugin, project ID из `app.json`, Edge Function v5.
 - [x] EAS-профили: `preview` (APK), `production` (AAB), `production-apk` (APK).
 - [ ] FCM/APNs credentials и физические устройства — см. `PUSH_SETUP.md`.
-- [ ] Jira/Linear webhook secrets.
+- [ ] Jira/Linear webhook secrets (код и broadcast проверены, нужны production-секреты).
 - [ ] Google API key, если нужен публичный Google Drive.
 - [ ] Подписанная production-сборка и store-метаданные.
 
@@ -47,6 +47,9 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-supabase-chat-schema.ps1
 - `GOOGLE_API_KEY` или `GEMINI_API_KEY` для AI
 - `JIRA_WEBHOOK_SECRET` — если включены Jira webhooks
 - `LINEAR_WEBHOOK_SECRET` — если включены Linear webhooks
+
+Jira dynamic webhook подписывает тело через `X-Hub-Signature`; Linear — через `Linear-Signature`.
+Classic Jira webhook без подписи использует `?secret=...`. Полная инструкция: `INTEGRATIONS_SETUP.md`.
 
 Секреты не хранить в репозитории и не передавать в чат.
 
@@ -106,7 +109,7 @@ npx eas build -p ios --profile production
 - [ ] Presence: online/offline, скрытый `lastSeen`, «активность скрыта».
 - [ ] Push: сообщение, звонок, выключенные уведомления.
 - [ ] Аудио/видеозвонок на двух устройствах, screen share, завершение и missed-call.
-- [ ] Jira/Linear webhooks (если включены) с корректным secret.
+- [ ] Jira/Linear webhooks (если включены): валидная подпись, неверная подпись, обновление задач.
 - [ ] Premium/payment CTA отсутствует; `isPremium` используется только как статус.
 - [ ] Deep links `messengerapp://...`, QR, Share.
 - [ ] Тёмная/светлая тема, локализация, Android back gesture.
@@ -134,7 +137,9 @@ npx eas build -p ios --profile production
 
 1. FCM/APNs credentials и физические устройства.
 2. Второе устройство/аккаунт для двустороннего call QA.
-3. `JIRA_WEBHOOK_SECRET` / `LINEAR_WEBHOOK_SECRET`.
+3. `JIRA_WEBHOOK_SECRET` / `LINEAR_WEBHOOK_SECRET`: код, HMAC-проверка и Realtime broadcast уже
+   проверены; осталось задать production-секреты и подключить webhooks в Jira/Linear (см.
+   `INTEGRATIONS_SETUP.md`).
 4. Google API key, если нужен Drive-доступ без OAuth.
 5. Supabase PAT ещё активен; отозвать после последних backend-изменений.
 6. Корневые `ROADMAP.md`, `xcx/`, APK — решение владельца: удалить или архивировать.

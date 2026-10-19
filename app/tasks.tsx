@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useTaskTrackerAPI, JiraIssue, LinearIssue } from '@/hooks/useTaskTrackerAPI';
+import { supabase } from '@/lib/supabase';
 
 type Tab = 'linear' | 'jira';
 
@@ -37,6 +38,26 @@ export default function TasksScreen() {
       fetchJiraIssues();
     }
   }, [activeTab, isLinearConnected, isJiraConnected]);
+
+  // Jira/Linear Edge Functions broadcast a short event after a signed webhook
+  // arrives. Refresh the visible tracker data instead of polling.
+  useEffect(() => {
+    if (!isLinearConnected && !isJiraConnected) return;
+
+    const channel = supabase
+      .channel('integrations')
+      .on('broadcast', { event: 'linear_update' }, () => {
+        if (isLinearConnected) void fetchLinearIssues();
+      })
+      .on('broadcast', { event: 'jira_update' }, () => {
+        if (isJiraConnected) void fetchJiraIssues();
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [fetchLinearIssues, fetchJiraIssues, isLinearConnected, isJiraConnected]);
 
   const cardBg = isDark ? '#161B22' : '#FFFFFF';
   const borderColor = isDark ? '#30363D' : '#E1E4E8';
