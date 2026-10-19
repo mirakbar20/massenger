@@ -104,8 +104,8 @@ export default function AudioVideoSettingsScreen() {
             onValueChange={(val) => settings.setSetting('cameraEnabled', val)}
           />
           <ToggleRow
-            title="Шумоподавление AI"
-            desc="Использовать алгоритмы интеллектуального подавления эха и фонового шума ветра/окружения."
+            title="Шумоподавление"
+            desc="Подавлять фоновый шум и эхо средствами браузера или устройства при захвате микрофона."
             value={settings.noiseSuppression}
             onValueChange={(val) => settings.setSetting('noiseSuppression', val)}
           />

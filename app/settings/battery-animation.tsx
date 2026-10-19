@@ -48,7 +48,7 @@ export default function BatteryAnimationSettingsScreen() {
     <>
       <Stack.Screen
         options={{
-          title: 'Энергосбережение и анимации',
+          title: 'Анимации интерфейса',
           headerShown: true,
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.text,
@@ -56,37 +56,13 @@ export default function BatteryAnimationSettingsScreen() {
         }}
       />
       <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={{ padding: 16 }}>
-        <Text style={[styles.sectionTitle, { color: colors.primary }]}>ПРОИЗВОДИТЕЛЬНОСТЬ И ЗАРЯД</Text>
+        <Text style={[styles.sectionTitle, { color: colors.primary }]}>ДОСТУПНОСТЬ</Text>
         <View style={[styles.section, { backgroundColor: surfaceBg, borderColor }]}>
           <ToggleRow
             title="Отключить анимации (Reduce animations)"
-            desc="Убирает лишние переходы интерфейса, повышая плавность на старых устройствах."
+            desc="Убирает лишние переходы интерфейса. Учитывается системная настройка «Уменьшение движения»."
             value={settings.reduceAnimations}
             onValueChange={(val) => settings.setSetting('reduceAnimations', val)}
-          />
-          <ToggleRow
-            title="Режим экономии заряда (Low power mode)"
-            desc="Ограничивает фоновые синхронизации и сетевую активность для сбережения батареи."
-            value={settings.lowPowerMode}
-            onValueChange={(val) => settings.setSetting('lowPowerMode', val)}
-          />
-          <ToggleRow
-            title="Анимированные фоны чатов"
-            desc="Включить плавные градиентные переливы на заднем плане диалогов."
-            value={settings.animatedBackgrounds}
-            onValueChange={(val) => settings.setSetting('animatedBackgrounds', val)}
-          />
-          <ToggleRow
-            title="Компактный режим списков"
-            desc="Отображать больше чатов и задач на одном экране за счет уменьшения отступов."
-            value={settings.compactMode}
-            onValueChange={(val) => settings.setSetting('compactMode', val)}
-          />
-          <ToggleRow
-            title="Автовоспроизведение медиа"
-            desc="Автоматически загружать и запускать воспроизведение GIF-анимаций и видеофайлов."
-            value={settings.mediaAutoplay}
-            onValueChange={(val) => settings.setSetting('mediaAutoplay', val)}
           />
         </View>
       </ScrollView>

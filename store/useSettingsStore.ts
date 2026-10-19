@@ -52,10 +52,6 @@ interface SettingsState {
 
   // Battery & Animation
   reduceAnimations: boolean;
-  lowPowerMode: boolean;
-  animatedBackgrounds: boolean;
-  compactMode: boolean;
-  mediaAutoplay: boolean;
 
   // Actions
   setSetting: <K extends keyof Omit<SettingsState, 'setSetting'>>(key: K, value: SettingsState[K]) => void;
@@ -111,10 +107,6 @@ export const useSettingsStore = create<SettingsState>()(
 
       // Battery & Animation
       reduceAnimations: false,
-      lowPowerMode: false,
-      animatedBackgrounds: true,
-      compactMode: false,
-      mediaAutoplay: true,
 
       setSetting: (key, value) => {
         set({ [key]: value });

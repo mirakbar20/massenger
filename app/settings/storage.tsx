@@ -56,13 +56,13 @@ export default function StorageSettings() {
       <ScrollView style={[styles.container, { backgroundColor: colors.background }]}>
         <Text style={[styles.headerText, { color: colors.primary }]}>АВТОЗАГРУЗКА МЕДИА</Text>
         <View style={[styles.section, { backgroundColor: colors.surface }]}>
-          {renderSwitchRow('Через мобильную сеть', 'Фото, видео и файлы', autoDownloadCellular, 'autoDownloadCellular')}
-          {renderSwitchRow('Через Wi-Fi', 'Фото, видео и файлы', autoDownloadWiFi, 'autoDownloadWiFi')}
+          {renderSwitchRow('Через мобильную сеть', 'Фото и видео загружаются автоматически', autoDownloadCellular, 'autoDownloadCellular')}
+          {renderSwitchRow('Через Wi-Fi', 'Фото и видео загружаются автоматически', autoDownloadWiFi, 'autoDownloadWiFi')}
         </View>
 
         <Text style={[styles.headerText, { color: colors.primary }]}>ЭКОНОМИЯ ТРАФИКА</Text>
         <View style={[styles.section, { backgroundColor: colors.surface }]}>
-          {renderSwitchRow('Экономия при звонках', 'Снижает использование данных', dataSaver, 'dataSaver')}
+          {renderSwitchRow('Экономия трафика', 'Не загружать медиа автоматически и снижать качество видео в звонках', dataSaver, 'dataSaver')}
         </View>
 
         <View style={[styles.section, { backgroundColor: colors.surface, marginTop: Layout.spacing.xl }]}>

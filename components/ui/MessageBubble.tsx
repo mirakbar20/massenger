@@ -21,6 +21,7 @@ import { translateText } from '@/utils/translation';
 import { ActivityIndicator } from 'react-native';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import { NetworkStateType, useNetworkState } from 'expo-network';
 
 interface MessageBubbleProps {
   message: Message;
@@ -177,7 +178,39 @@ export const MessageBubble = React.memo(function MessageBubble({
 }: MessageBubbleProps) {
   const { colors, isDark } = useAppTheme();
   const [isRevealed, setIsRevealed] = React.useState(false);
-  const { nativeLanguage, autoTranslatePremium } = useSettingsStore();
+  const [isMediaRevealed, setIsMediaRevealed] = React.useState(false);
+  const {
+    nativeLanguage,
+    autoTranslatePremium,
+    dataSaver,
+    autoDownloadWiFi,
+    autoDownloadCellular,
+  } = useSettingsStore();
+  const networkState = useNetworkState();
+  const networkType = networkState.type;
+  // Never hide the user's own outgoing media: they just picked/sent it. For
+  // incoming media, wait until the network type is known instead of racing the
+  // first render and downloading over cellular.
+  const networkKnown =
+    networkType !== undefined &&
+    networkType !== NetworkStateType.UNKNOWN &&
+    networkType !== NetworkStateType.NONE;
+  // Browsers do not expose a reliable connection type. Keep web usable when
+  // the type is unknown; native waits for the type so the first frame cannot
+  // race a cellular download.
+  const unknownNetworkAllowed = Platform.OS === 'web' && networkState.isConnected !== false;
+  const autoDownloadAllowed = isOwn
+    ? true
+    : dataSaver
+      ? false
+      : !networkKnown
+        ? unknownNetworkAllowed
+        : networkType === NetworkStateType.WIFI
+          ? autoDownloadWiFi
+          : networkType === NetworkStateType.CELLULAR
+            ? autoDownloadCellular
+            : true;
+  const isMediaHidden = !autoDownloadAllowed && !isMediaRevealed;
   const updateMessage = useChatStore(state => state.updateMessage);
   const [isTranslating, setIsTranslating] = React.useState(false);
   const [showOriginal, setShowOriginal] = React.useState(false);
@@ -304,18 +337,66 @@ export const MessageBubble = React.memo(function MessageBubble({
                 )}
               </>
             ) : message.type === 'video' ? (
-              <VideoNoteMessage message={message} isOwn={isOwn} colors={colors} />
+              isMediaHidden ? (
+                <Pressable
+                  style={[styles.videoNoteContainer, styles.mediaPlaceholder]}
+                  onPress={() => setIsMediaRevealed(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Загрузить видео"
+                >
+                  <Ionicons name="videocam-outline" size={30} color="#FFFFFF" />
+                  <Text style={styles.mediaPlaceholderTitleLight}>Видео не загружено</Text>
+                  <Text style={styles.mediaPlaceholderHintLight}>Нажмите, чтобы загрузить</Text>
+                </Pressable>
+              ) : (
+                <VideoNoteMessage message={message} isOwn={isOwn} colors={colors} />
+              )
             ) : message.type === 'image' || message.type === 'sticker' || message.type === 'gif' ? (
               <View style={styles.imageContainer}>
-                <AnimatedImage
-                  source={{ uri: message.text }}
-                  style={[styles.messageImage, isMasked && !isRevealed && { opacity: 0.1 }]}
-                  contentFit="cover"
-                  cachePolicy="memory-disk"
-                  recyclingKey={message.id}
-                  transition={0}
-                  sharedTransitionTag={message.type === 'image' ? `image-${message.id}` : undefined}
-                />
+                {isMediaHidden ? (
+                  <Pressable
+                    style={[
+                      styles.messageImage,
+                      styles.mediaPlaceholder,
+                      { backgroundColor: isOwn ? 'rgba(255,255,255,0.12)' : colors.surfaceSecondary },
+                    ]}
+                    onPress={() => setIsMediaRevealed(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Загрузить изображение"
+                  >
+                    <Ionicons
+                      name="image-outline"
+                      size={30}
+                      color={isOwn ? '#FFFFFF' : colors.primary}
+                    />
+                    <Text
+                      style={[
+                        styles.mediaPlaceholderTitle,
+                        { color: isOwn ? '#FFFFFF' : colors.text },
+                      ]}
+                    >
+                      Медиа не загружено
+                    </Text>
+                    <Text
+                      style={[
+                        styles.mediaPlaceholderHint,
+                        { color: isOwn ? 'rgba(255,255,255,0.8)' : colors.textSecondary },
+                      ]}
+                    >
+                      Нажмите, чтобы загрузить
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <AnimatedImage
+                    source={{ uri: message.text }}
+                    style={[styles.messageImage, isMasked && !isRevealed && { opacity: 0.1 }]}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    recyclingKey={message.id}
+                    transition={0}
+                    sharedTransitionTag={message.type === 'image' ? `image-${message.id}` : undefined}
+                  />
+                )}
                 {isMasked && !isRevealed && (
                   <View style={styles.maskedOverlay}>
                     <Ionicons name="eye-off" size={24} color="#FFF" />
@@ -587,6 +668,32 @@ const styles = StyleSheet.create({
     position: 'relative',
     width: 220,
     height: 220,
+  },
+  mediaPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    padding: 12,
+  },
+  mediaPlaceholderTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  mediaPlaceholderHint: {
+    fontSize: 11,
+    textAlign: 'center',
+  },
+  mediaPlaceholderTitleLight: {
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+    color: '#FFFFFF',
+  },
+  mediaPlaceholderHintLight: {
+    fontSize: 11,
+    textAlign: 'center',
+    color: 'rgba(255,255,255,0.8)',
   },
   videoNoteContainer: {
     width: 214,

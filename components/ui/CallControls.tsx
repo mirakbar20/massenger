@@ -13,6 +13,7 @@ interface CallControlsProps {
   isMuted: boolean;
   isCameraEnabled: boolean;
   isScreenSharing: boolean;
+  allowScreenShare?: boolean;
   onToggleMute: () => void;
   onToggleCamera: () => void;
   onFlipCamera: () => void;
@@ -24,6 +25,7 @@ export function CallControls({
   isMuted,
   isCameraEnabled,
   isScreenSharing,
+  allowScreenShare = true,
   onToggleMute,
   onToggleCamera,
   onFlipCamera,
@@ -76,20 +78,23 @@ export function CallControls({
           </TouchableOpacity>
         )}
 
-        {/* Screen Share Button */}
-        <TouchableOpacity
-          style={[
-            styles.controlButton,
-            { backgroundColor: isScreenSharing ? colors.primary : 'rgba(255,255,255,0.2)' },
-          ]}
-          onPress={onToggleScreenShare}
-        >
-          <Ionicons
-            name="desktop-outline"
-            size={28}
-            color={isScreenSharing ? '#fff' : '#fff'}
-          />
-        </TouchableOpacity>
+        {/* Screen Share Button — keep a stop control visible even if the
+            setting changed after sharing started. */}
+        {(allowScreenShare || isScreenSharing) && (
+          <TouchableOpacity
+            style={[
+              styles.controlButton,
+              { backgroundColor: isScreenSharing ? colors.primary : 'rgba(255,255,255,0.2)' },
+            ]}
+            onPress={onToggleScreenShare}
+          >
+            <Ionicons
+              name="desktop-outline"
+              size={28}
+              color={isScreenSharing ? '#fff' : '#fff'}
+            />
+          </TouchableOpacity>
+        )}
 
         {/* Hang Up Button */}
         <TouchableOpacity

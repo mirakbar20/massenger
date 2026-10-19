@@ -4,11 +4,12 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  Alert,
+  Share,
   useWindowDimensions,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import QRCode from 'react-native-qrcode-svg';
@@ -22,18 +23,91 @@ export default function QrCodeScreen() {
   const { profile } = useAuthStore();
   const { width } = useWindowDimensions();
 
-  const username = profile?.username || 'user';
-  const name = profile?.name || 'User';
-  const avatar = profile?.avatar || `https://ui-avatars.com/api/?name=${name}`;
-  const deepLink = `nexus://user/${username}`;
+  // On a cold deep load the session is restored before the profile query
+  // finishes. Rendering "@user" and a QR code with the wrong payload for a
+  // moment is worse than a short loading state.
+  if (!profile) {
+    return (
+      <>
+        <Stack.Screen
+          options={{
+            title: 'QR-код профиля',
+            headerShown: true,
+            headerStyle: { backgroundColor: colors.background },
+            headerTintColor: colors.text,
+            headerShadowVisible: false,
+          }}
+        />
+        <View style={[styles.container, { backgroundColor: colors.background }]}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={{ color: isDark ? '#8B949E' : '#586069', marginTop: 12 }}>
+            Загрузка профиля…
+          </Text>
+        </View>
+      </>
+    );
+  }
+
+  if (!profile.username) {
+    return (
+      <>
+        <Stack.Screen
+          options={{
+            title: 'QR-код профиля',
+            headerShown: true,
+            headerStyle: { backgroundColor: colors.background },
+            headerTintColor: colors.text,
+            headerShadowVisible: false,
+          }}
+        />
+        <View style={[styles.container, { backgroundColor: colors.background }]}>
+          <Ionicons name="at-outline" size={48} color={colors.textSecondary} />
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>Сначала задайте @username</Text>
+          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+            Без уникального имени QR-код и ссылка не смогут открыть диалог именно с вами.
+          </Text>
+          <Pressable
+            style={[styles.copyButton, { backgroundColor: colors.primary }]}
+            onPress={() => router.push('/settings/edit-profile' as any)}
+          >
+            <Text style={styles.copyButtonText}>Открыть профиль</Text>
+          </Pressable>
+        </View>
+      </>
+    );
+  }
+
+  const username = profile.username;
+  const name = profile.name || 'User';
+  const avatar = profile.avatar || `https://ui-avatars.com/api/?name=${name}`;
+  const deepLink = `messengerapp://user/${encodeURIComponent(username)}`;
 
   const handleCopyLink = async () => {
     await Clipboard.setStringAsync(deepLink);
-    platformAlert('Ссылка скопирована', `Юзернейм deep link скопирован в буфер обмена:\n${deepLink}`);
+    platformAlert('Ссылка скопирована', `Ссылка на профиль скопирована в буфер обмена:\n${deepLink}`);
   };
 
-  const handleShare = () => {
-    platformAlert('Поделиться', `Ссылка ${deepLink} скопирована. Вы можете отправить ее друзьям.`);
+  const handleShare = async () => {
+    const message = `Мой профиль в Messenger: ${deepLink}`;
+    try {
+      if (
+        Platform.OS === 'web' &&
+        (typeof navigator === 'undefined' || typeof navigator.share !== 'function')
+      ) {
+        await Clipboard.setStringAsync(message);
+        platformAlert('Ссылка скопирована', 'Браузер не поддерживает системное окно «Поделиться», поэтому ссылка скопирована в буфер обмена.');
+        return;
+      }
+      await Share.share({
+        title: 'Мой профиль в Messenger',
+        message,
+        url: deepLink,
+      });
+    } catch (error: any) {
+      if (error?.name === 'AbortError') return;
+      await Clipboard.setStringAsync(message).catch(() => {});
+      platformAlert('Ошибка', 'Не удалось открыть окно «Поделиться». Ссылка скопирована в буфер обмена.');
+    }
   };
 
   const cardBg = isDark ? '#1C2128' : '#FFF';
@@ -78,7 +152,7 @@ export default function QrCodeScreen() {
           </View>
 
           <Text style={{ color: isDark ? '#8B949E' : '#586069', fontSize: 12, textAlign: 'center', marginHorizontal: 20, marginTop: 12 }}>
-            Отсканируйте этот код через камеру Nexus, чтобы быстро открыть профиль или добавить в контакты.
+            Отсканируйте этот код в приложении Messenger или отправьте ссылку другу — она сразу откроет диалог с вами.
           </Text>
 
           <View style={styles.btnRow}>
@@ -115,6 +189,10 @@ const styles = StyleSheet.create({
   },
   name: { fontSize: 18, fontWeight: '700', marginTop: 12 },
   username: { fontSize: 14, fontWeight: '600', marginTop: 4 },
+  emptyTitle: { fontSize: 18, fontWeight: '700', marginTop: 16, textAlign: 'center' },
+  emptyText: { fontSize: 14, lineHeight: 20, marginTop: 8, textAlign: 'center', maxWidth: 320 },
+  copyButton: { marginTop: 20, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 10 },
+  copyButtonText: { color: '#000', fontSize: 15, fontWeight: '700' },
   qrBorderBox: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 12,

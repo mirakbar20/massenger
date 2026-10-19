@@ -7,6 +7,7 @@ import { Avatar } from './Avatar';
 import { useChatStore } from '@/store/useChatStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { useCallStore } from '@/store/useCallStore';
+import { useSettingsStore } from '@/store/useSettingsStore';
 import { platformAlert } from '@/lib/platformAlert';
 import { router } from 'expo-router';
 
@@ -20,6 +21,7 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
   const chats = useChatStore((state) => state.chats);
   const workspaceTasks = useWorkspaceStore((state) => chatId ? state.tasks[chatId] || [] : []);
   const startCall = useCallStore((state) => state.startCall);
+  const allowScreenShare = useSettingsStore((state) => state.screenSharing);
   const [activeTab, setActiveTab] = useState<'files' | 'plan'>('plan');
 
   const currentChat = chats.find(c => c.id === chatId);
@@ -172,12 +174,14 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
                     </Pressable>
                     <Text style={[styles.connectLabel, { color: colors.textSecondary }]}>Аудио</Text>
                   </View>
-                  <View style={styles.connectBtnWrapper}>
-                    <Pressable style={[styles.connectBtn, { backgroundColor: colors.surfaceSecondary }]} onPress={handleScreenShare}>
-                      <Ionicons name="desktop-outline" size={24} color={colors.icon} />
-                    </Pressable>
-                    <Text style={[styles.connectLabel, { color: colors.textSecondary }]}>Экран</Text>
-                  </View>
+                  {allowScreenShare && (
+                    <View style={styles.connectBtnWrapper}>
+                      <Pressable style={[styles.connectBtn, { backgroundColor: colors.surfaceSecondary }]} onPress={handleScreenShare}>
+                        <Ionicons name="desktop-outline" size={24} color={colors.icon} />
+                      </Pressable>
+                      <Text style={[styles.connectLabel, { color: colors.textSecondary }]}>Экран</Text>
+                    </View>
+                  )}
                 </View>
               </View>
             )}

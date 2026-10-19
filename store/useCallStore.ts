@@ -245,16 +245,32 @@ export const useCallStore = create<CallState>()((set, get) => ({
     // A call that was never accepted is "missed", not "ended".
     const finalStatus = activeCall.status === 'ringing' ? 'missed' : 'ended';
 
+    const endedAt = new Date().toISOString();
     const { error } = await supabase
       .from('calls')
       .update({
         status: finalStatus,
-        ended_at: new Date().toISOString(),
+        ended_at: endedAt,
         duration,
       })
       .eq('id', callId);
 
     if (error) throw error;
+
+    // Close the participant row too, so call history does not show a user as
+    // still being in a room that has already ended.
+    const userId = useAuthStore.getState().user?.id;
+    if (userId) {
+      const { error: participantError } = await supabase
+        .from('call_participants')
+        .update({ left_at: endedAt })
+        .eq('call_id', callId)
+        .eq('user_id', userId)
+        .is('left_at', null);
+      if (participantError && __DEV__) {
+        console.warn('[CallStore] Could not close call participant:', participantError.message);
+      }
+    }
 
     set({ activeCall: null });
   },

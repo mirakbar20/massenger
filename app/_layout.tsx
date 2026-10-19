@@ -31,6 +31,7 @@ import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useChatStore } from '@/store/useChatStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useNetworkState } from 'expo-network';
+import { registerCurrentSession } from '@/lib/sessionRegistry';
 
 export const unstable_settings = {
   initialRouteName: 'index',
@@ -101,6 +102,14 @@ export default function RootLayout() {
   useEffect(() => {
     setOnlineStatus(isOnline);
   }, [isOnline, setOnlineStatus, processQueue]);
+
+  // Mirror the signed-in device into public.user_sessions so Settings → Sessions
+  // can show a real list instead of pretending Supabase Auth exposes devices.
+  useEffect(() => {
+    if (session?.user?.id) {
+      void registerCurrentSession(session.user.id);
+    }
+  }, [session?.user?.id]);
 
   // Очередь отправки должна проигрываться при старте приложения, после
   // возврата из фона и по таймеру — раньше она ждала только события

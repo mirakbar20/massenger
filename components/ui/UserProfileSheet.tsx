@@ -16,6 +16,7 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { Avatar } from './Avatar';
 import { supabase } from '@/lib/supabase';
+import { fetchPresenceVisibility } from '@/lib/presence';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useChatStore } from '@/store/useChatStore';
 import { router } from 'expo-router';
@@ -41,6 +42,11 @@ interface UserData {
   bio: string;
   status: string;
   last_seen: string;
+  privacy_settings?: {
+    lastSeen?: 'all' | 'contacts' | 'none';
+    readReceipts?: boolean;
+    groupInvites?: 'all' | 'contacts' | 'none';
+  } | null;
 }
 
 export function UserProfileSheet({ visible, onClose, userId, userName, userAvatar, onStartCall, chatId }: UserProfileProps) {
@@ -49,6 +55,7 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
   const currentChat = useChatStore((state) => chatId ? state.chats.find((chat) => chat.id === chatId) : undefined);
   const toggleMute = useChatStore((state) => state.toggleMute);
   const [userData, setUserData] = useState<UserData | null>(null);
+  const [canSeePresence, setCanSeePresence] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showMoreActions, setShowMoreActions] = useState(false);
 
@@ -76,7 +83,16 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
         .select('*')
         .eq('id', userId)
         .single();
-      if (!error && data) setUserData(data);
+      if (!error && data) {
+        setUserData(data);
+        const rule = data.privacy_settings?.lastSeen;
+        const visibility = await fetchPresenceVisibility([userId]);
+        // If the RPC is unavailable (old deployment), only "all" is safe.
+        const allowed = visibility.size > 0
+          ? visibility.get(userId) === true
+          : rule !== 'none' && rule !== 'contacts';
+        setCanSeePresence(allowed);
+      }
     } catch (err) {
       if (__DEV__) console.warn('Failed to fetch user:', err);
     } finally {
@@ -92,7 +108,7 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
         .select('*')
         .eq('user_id', currentUser.id)
         .eq('contact_id', userId)
-        .single();
+        .maybeSingle();
       if (!error && data) {
         setContact(data);
         setCustomName(data.custom_name || '');
@@ -292,7 +308,8 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
   };
 
   const displayName = contact?.custom_name || userData?.full_name || userName || 'Пользователь';
-  const isOnline = userData?.status === 'online';
+  const canSeeActivity = canSeePresence;
+  const isOnline = canSeeActivity && userData?.status === 'online';
 
   return (
     <Modal visible={visible} animationType="slide" transparent>
@@ -315,7 +332,11 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
                 <Text style={[styles.customName, { color: colors.primary }]}>{contact.custom_name}</Text>
               )}
               <Text style={[styles.userStatus, { color: isOnline ? colors.primary : colors.textSecondary }]}>
-                {isOnline ? 'В сети' : `был(а) ${formatLastSeen(userData?.last_seen || '')}`}
+                {!canSeeActivity
+                  ? 'активность скрыта'
+                  : isOnline
+                    ? 'В сети'
+                    : `был(а) ${formatLastSeen(userData?.last_seen || '')}`}
               </Text>
             </View>
 

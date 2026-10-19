@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { useChatStore } from '@/store/useChatStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { deletePrivateKey } from '@/lib/keyStorage';
+import { revokeCurrentSession } from '@/lib/sessionRegistry';
 
 import { User as AppUser } from '@/types';
 
@@ -186,6 +187,12 @@ export const useAuthStore = create<AuthState>()(
       } catch (err) {
         if (__DEV__) console.warn('[Auth] Failed to delete private key:', err);
       }
+    }
+    // Mark this device's row as revoked before the refresh token disappears.
+    try {
+      await revokeCurrentSession();
+    } catch (err) {
+      if (__DEV__) console.warn('[Auth] Failed to revoke session row:', err);
     }
     await supabase.auth.signOut();
     // Clear chat store to prevent data leak between accounts (including the

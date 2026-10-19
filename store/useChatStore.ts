@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { encryptMessage, decryptMessage, encryptWithKey, decryptWithKey, type EncryptedData } from '@/lib/crypto';
 import { getPrivateKey, getPublicKeyFromServer, getSessionKey } from '@/lib/keyStorage';
 import { uploadChatMedia } from '@/lib/chatMedia';
+import { canShowOnline, fetchPresenceVisibility } from '@/lib/presence';
 import type { Chat, Message } from '@/types';
 
 export interface PendingMutation {
@@ -713,6 +714,15 @@ export const useChatStore = create<ChatState>()(
             });
 
             const previousChats = new Map(get().chats.map(existingChat => [existingChat.id, existingChat]));
+            const presenceIds = data.flatMap((chat: any) =>
+              chat.type === 'group'
+                ? []
+                : (chat.participants || [])
+                    .filter((p: any) => p.profile?.id && p.profile.id !== user.id)
+                    .map((p: any) => p.profile.id)
+            );
+            const presenceVisibility = await fetchPresenceVisibility(presenceIds);
+
             const formattedChats: Chat[] = data.map((chat: any) => {
               const myParticipant = (chat.participants || []).find((p: any) => p.profile?.id === user.id);
               const participants = (chat.participants || [])
@@ -722,7 +732,7 @@ export const useChatStore = create<ChatState>()(
                   name: p.profile?.full_name || p.profile?.username || 'Unknown',
                   username: p.profile?.username || '',
                   avatar: p.profile?.avatar_url,
-                  isOnline: p.profile?.status === 'online',
+                  isOnline: canShowOnline(p.profile, presenceVisibility),
                   role: p.role,
                 }));
 
@@ -843,6 +853,13 @@ export const useChatStore = create<ChatState>()(
           const myParticipant = (data.participants || []).find((p: any) => p.profile?.id === user.id);
           if (!myParticipant) return false;
 
+          const presenceIds = data.type === 'group'
+            ? []
+            : (data.participants || [])
+                .filter((p: any) => p.profile?.id && p.profile.id !== user.id)
+                .map((p: any) => p.profile.id);
+          const presenceVisibility = await fetchPresenceVisibility(presenceIds);
+
           const participants = (data.participants || [])
             .filter((p: any) => data.type === 'group' || p.profile?.id !== user.id)
             .map((p: any) => ({
@@ -850,7 +867,7 @@ export const useChatStore = create<ChatState>()(
               name: p.profile?.full_name || p.profile?.username || 'Unknown',
               username: p.profile?.username || '',
               avatar: p.profile?.avatar_url,
-              isOnline: p.profile?.status === 'online',
+              isOnline: canShowOnline(p.profile, presenceVisibility),
               role: p.role,
             }));
 

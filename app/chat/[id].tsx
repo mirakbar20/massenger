@@ -167,7 +167,7 @@ export default function ChatRoomScreen() {
         .select('custom_name')
         .eq('user_id', user.id)
         .eq('contact_id', otherUser.id)
-        .single();
+        .maybeSingle();
       if (data?.custom_name) setContactName(data.custom_name);
     };
     loadContactName();
@@ -681,6 +681,15 @@ export default function ChatRoomScreen() {
   };
 
   const handleStartCall = async (type: 'voice' | 'video') => {
+    // The chat screen can stay mounted underneath the call screen. Modal sheets
+    // rendered from it must be closed explicitly, otherwise they float above
+    // the call UI and hide the controls.
+    bottomSheetModalRef.current?.dismiss();
+    chronoSheetModalRef.current?.dismiss();
+    setIsProfileVisible(false);
+    setIsGroupSettingsVisible(false);
+    setIsSearchOpen(false);
+
     try {
       const callId = await startCall(id as string, type);
       const activeCall = useCallStore.getState().activeCall;

@@ -3,15 +3,28 @@ import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Avatar, Divider } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { platformAlert } from '@/lib/platformAlert';
 
+const LANGUAGE_NAMES: Record<string, string> = {
+  en: 'English',
+  ru: 'Русский',
+  es: 'Español',
+  fr: 'Français',
+  de: 'Deutsch',
+  zh: '中文',
+  ar: 'العربية',
+  hi: 'हिन्दी',
+};
+
 export default function SettingsIndexScreen() {
   const { colors, isDark } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { i18n } = useTranslation();
   const { user, profile, signOut } = useAuthStore();
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -63,13 +76,18 @@ export default function SettingsIndexScreen() {
     },
     {
       icon: 'chatbubble-ellipses-outline',
-      title: 'Настройки чатов',
+      title: 'Оформление',
       route: '/settings/appearance',
     },
     {
       icon: 'folder-open-outline',
       title: 'Папки с чатами',
       route: '/settings/folders',
+    },
+    {
+      icon: 'server-outline',
+      title: 'Данные и память',
+      route: '/settings/storage',
     },
     {
       icon: 'settings-outline',
@@ -83,14 +101,14 @@ export default function SettingsIndexScreen() {
     },
     {
       icon: 'battery-charging-outline',
-      title: 'Заряд батареи и анимация',
+      title: 'Анимации интерфейса',
       route: '/settings/battery-animation',
     },
     {
       icon: 'language-outline',
       title: 'Язык',
       route: '/settings/language',
-      rightText: 'Русский',
+      rightText: LANGUAGE_NAMES[i18n.language] || i18n.language || 'Русский',
     },
   ];
 

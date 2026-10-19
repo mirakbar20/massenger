@@ -19,10 +19,12 @@ import { VideoGrid } from '@/components/ui/VideoGrid';
 import { CallControls } from '@/components/ui/CallControls';
 import { useLiveKitRoom } from '@/hooks/useLiveKitRoom';
 import { useCallStore } from '@/store/useCallStore';
+import { useSettingsStore } from '@/store/useSettingsStore';
 
 export default function ActiveCallScreen() {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const allowScreenShare = useSettingsStore((state) => state.screenSharing);
   const { id, callerName = 'Неизвестный', isVideo = 'false', callId, roomName, screenShare = 'false' } = useLocalSearchParams();
 
   // LiveKit room hook
@@ -119,10 +121,13 @@ export default function ActiveCallScreen() {
   }, [isConnected]);
 
   useEffect(() => {
-    if (isConnected && screenShare === 'true' && !isScreenSharing) {
+    // Screen sharing is a sensitive capability. A route parameter alone must
+    // never turn it on when the user disabled it in Settings; otherwise the
+    // control is hidden and there is no way to stop the broadcast.
+    if (allowScreenShare && isConnected && screenShare === 'true' && !isScreenSharing) {
       toggleScreenShare();
     }
-  }, [isConnected, screenShare, isScreenSharing, toggleScreenShare]);
+  }, [allowScreenShare, isConnected, screenShare, isScreenSharing, toggleScreenShare]);
 
   const formatDuration = (seconds: number) => {
     const m = Math.floor(seconds / 60);
@@ -228,6 +233,7 @@ export default function ActiveCallScreen() {
         isMuted={isMuted}
         isCameraEnabled={isCameraEnabled}
         isScreenSharing={isScreenSharing}
+        allowScreenShare={allowScreenShare}
         onToggleMute={toggleMute}
         onToggleCamera={toggleCamera}
         onFlipCamera={flipCamera}

@@ -20,9 +20,7 @@ export default function PrivacySettingsScreen() {
   const { profile, user, updateProfile, signOut } = useAuthStore();
   const { appLock, biometricLock, hasPinCode, setSetting } = useSettingsStore();
   
-  const [readReceipts, setReadReceipts] = useState(profile?.privacySettings?.readReceipts ?? true);
   const [lastSeen, setLastSeen] = useState<'all' | 'contacts' | 'none'>(profile?.privacySettings?.lastSeen || 'all');
-  const [groupInvites, setGroupInvites] = useState<'all' | 'contacts' | 'none'>(profile?.privacySettings?.groupInvites || 'all');
   const [hasBiometric, setHasBiometric] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
@@ -104,28 +102,14 @@ export default function PrivacySettingsScreen() {
     ]);
   };
 
-  const handleToggleReadReceipts = async (value: boolean) => {
-    setReadReceipts(value);
-    await updateProfile({
-      privacySettings: {
-        lastSeen,
-        groupInvites,
-        readReceipts: value,
-      }
-    });
-  };
-
   const handleSelectLastSeen = async (value: 'all' | 'contacts' | 'none') => {
     setLastSeen(value);
     await updateProfile({
-      privacySettings: { lastSeen: value, groupInvites, readReceipts },
-    });
-  };
-
-  const handleSelectGroupInvites = async (value: 'all' | 'contacts' | 'none') => {
-    setGroupInvites(value);
-    await updateProfile({
-      privacySettings: { lastSeen, groupInvites: value, readReceipts },
+      privacySettings: {
+        lastSeen: value,
+        groupInvites: profile?.privacySettings?.groupInvites || 'all',
+        readReceipts: profile?.privacySettings?.readReceipts ?? true,
+      },
     });
   };
 
@@ -198,28 +182,6 @@ export default function PrivacySettingsScreen() {
             options={{ 'all': 'Все', 'contacts': 'Мои контакты', 'none': 'Никто' }}
             onSelect={handleSelectLastSeen}
           />
-          <Divider marginLeft={16} />
-          <OptionRow
-            title="Группы и каналы"
-            value={groupInvites}
-            options={{ 'all': 'Все', 'contacts': 'Мои контакты', 'none': 'Никто' }}
-            onSelect={handleSelectGroupInvites}
-          />
-        </View>
-
-        <Text style={[styles.sectionTitle, { color: colors.primary }]}>СООБЩЕНИЯ</Text>
-        <View style={[styles.card, { backgroundColor: colors.surface }]}>
-          <View style={styles.switchRow}>
-            <View style={styles.switchInfo}>
-              <Text style={[styles.rowTitle, { color: colors.text }]}>Отчеты о прочтении</Text>
-              <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>Показывать когда вы прочитали сообщение</Text>
-            </View>
-            <Switch
-              value={readReceipts}
-              onValueChange={handleToggleReadReceipts}
-              trackColor={{ true: colors.primary, false: colors.border }}
-            />
-          </View>
         </View>
 
         <Text style={[styles.sectionTitle, { color: colors.primary }]}>БЕЗОПАСНОСТЬ</Text>

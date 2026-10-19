@@ -287,9 +287,60 @@ E2E: входящий видеозвонок Alice → Bob пришёл чере
 
 ### Фаза 3. Настройки и обещания UI
 
-14. Список активных сессий (таблица `user_sessions` уже есть на сервере).
-15. Убрать «Скоро» и мёртвые тумблеры (или подключить их).
-16. Безопасный сброс в `advanced.tsx`; рабочий share в QR; правильная схема deep link; язык в подписи настроек.
+14. ✅ **Список активных сессий**: `lib/sessionRegistry.ts` регистрирует текущее устройство в `user_sessions` при старте,
+    экран `settings/sessions` показывает реальные записи (`Web • Chrome`, email, «Активно: только что»),
+    «Завершить другие» вызывает Supabase `signOut({ scope: 'others' })` и `revoke_session`. Ошибки RPC
+    считаются явно и показываются как частичный результат; добавлена идемпотентная миграция
+    `202610190002_user_sessions.sql` (таблица, RLS, оба RPC, запрет прямых записей для клиента).
+15. ✅ **Мёртвые тумблеры**: удалены `lowPowerMode`, `animatedBackgrounds`, `compactMode`, `mediaAutoplay`;
+    `microphoneEnabled`, `cameraEnabled`, `noiseSuppression`, `hdVideo`, `dataSaver` подключены к LiveKit capture;
+    `dataSaver` имеет приоритет над HD и снижает разрешение звонка; echo cancellation/AGC не отключаются
+    вместе с шумоподавлением; `dataSaver`/автозагрузка скрывают входящие медиа до нажатия, но не скрывают
+    собственные отправленные файлы и не ломают web, где тип сети неизвестен.
+16. ✅ **Приватность lastSeen**: `get_presence_visibility(user_ids)` (SECURITY DEFINER, миграция
+    `202610190001_presence_visibility.sql`) проверяет `all/contacts/none` по контактам **владельца профиля**;
+    чат-лист, заголовок чата и `UserProfileSheet` используют результат RPC. Прямой `profiles.status` больше
+    не показывается в UI при `none/contacts` без разрешения. Проверено: `none` → «активность скрыта»,
+    `contacts` без контакта владельца → скрыто, после добавления Bob в контакты Alice → «В сети».
+17. ✅ **Сброс, QR и язык**: безопасный сброс в `advanced.tsx` больше не вызывает `AsyncStorage.clear()` и не
+    разлогинивает; сбрасываются настройки, тема ставится `system`, интерфейс переключается на язык устройства,
+    PIN-хеш удаляется через `clearPin()`, notification-prefs зеркалятся на сервер, ошибка синхронизации
+    показывается как «Готово (частично)». QR использует `messengerapp://user/<username>`, Share имеет
+    web-fallback и копирует ссылку при ошибке нативного Share; при отсутствии username QR/ссылка блокируются.
+    Route `app/user/[username].tsx` больше не декодирует параметр повторно и ловит ошибки, не оставляя спиннер.
+18. ✅ **Screen share**: route-параметр `screenShare=true` не запускает демонстрацию, если настройка выключена;
+    кнопка остановки остаётся видимой, если шаринг уже начался; вход из `WidgetsPanel` скрыт при выключенной
+    настройке. Это закрывает захват экрана без явного разрешения пользователя.
+
+E2E Phase 3 (Expo web, QA Alice/Bob):
+
+- `microphoneEnabled=false` и `cameraEnabled=false` сохранились в `messenger-settings`; видеозвонок подключился
+  без запроса микрофона, ошибки доступа не было, кнопка screen share отсутствовала (default `screenSharing=false`).
+- Завершение непринятого звонка записало `status=missed`, `duration=0`; после фикса `endCall` также закрывает
+  `call_participants.left_at`. Тестовый звонок удалён.
+- Безопасный сброс: `messenger-settings` удалён, значения вернулись к default, тема `system`, пользователь остался
+  в аккаунте после reload; серверные `profiles.ui_preferences` получили default notification flags.
+- QR: профиль Bob отображается как `@qa.bob.mvdprlog`; при отсутствии `navigator.share` кнопка «Поделиться»
+  копирует ссылку и показывает понятное сообщение. Cold-load QR теперь показывает «Загрузка профиля…» вместо
+  временного `User`.
+- Ранее проверены: переключение языка en/ru, реальные сессии, скрытие last seen, deep link
+  `/user/qa.alice.mvdprlog` → DM, media data saver (картинка скрыта до tap), отправка/редактирование/reply/delete.
+
+Пост-ревью Phase 3 (19.10.2026):
+
+- Presence RPC применён на прод и проверен под JWT Bob: Alice `lastSeen=none` → `can_see=false`;
+  `contacts` без контакта владельца → скрыто; после контакта Alice → Bob → «В сети»; настройки Alice
+  восстановлены (`all`, `offline`), тестовый контакт удалён.
+- Сессии: `register_session`/`revoke_session` пересозданы идемпотентной миграцией; прямой INSERT/UPDATE/DELETE
+  для `anon/authenticated` закрыт. Фиктивная вторая сессия появилась в списке, «Завершить другие» отозвала её
+  (`revoked_at` заполнен), текущая осталась активной; тестовая строка удалена.
+- Безопасный сброс: после подтверждения `messenger-settings` пересоздан с defaults, `user-language` удалён,
+  PIN-флаг и хеш очищены, пользователь остался в аккаунте, серверные notification flags = true.
+- QR без username: экран блокирует QR/Share и предлагает открыть профиль; username Bob восстановлен.
+- Deep link `/user/qa.alice.mvdprlog` после удаления двойного `decodeURIComponent` открывает тот же DM.
+- Галерея профиля: soft-deleted изображение не попадает в сетку и счётчик (проверено временной строкой,
+  затем удалено); overlay открывается и закрывается.
+- `npm run typecheck` проходит.
 
 ### Фаза 4. Продукт
 

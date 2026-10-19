@@ -20,20 +20,21 @@ export function isNotificationPreferenceKey(key: string): key is NotificationPre
   return (NOTIFICATION_PREFERENCE_KEYS as readonly string[]).includes(key);
 }
 
-export async function syncNotificationPreferences(
+async function performNotificationPreferenceSync(
   prefs: Partial<Record<NotificationPreferenceKey, boolean>>
-): Promise<void> {
+): Promise<boolean> {
   try {
     const {
       data: { session },
     } = await supabase.auth.getSession();
-    if (!session?.user) return;
+    if (!session?.user) return false;
 
-    const { data: profile } = await supabase
+    const { data: profile, error: readError } = await supabase
       .from('profiles')
       .select('ui_preferences')
       .eq('id', session.user.id)
       .maybeSingle();
+    if (readError) throw readError;
 
     const current =
       profile?.ui_preferences &&
@@ -47,10 +48,23 @@ export async function syncNotificationPreferences(
       .update({ ui_preferences: { ...current, ...prefs } })
       .eq('id', session.user.id);
 
-    if (error && __DEV__) {
-      console.warn('[Notifications] Could not sync preferences:', error.message);
-    }
+    if (error) throw error;
+    return true;
   } catch (error) {
     if (__DEV__) console.warn('[Notifications] Preference sync failed:', error);
+    return false;
   }
+}
+
+// Serialize read-modify-write calls. Two switches toggled within the same
+// second used to read the same ui_preferences snapshot and the later write
+// silently dropped the earlier key.
+let notificationSyncQueue: Promise<unknown> = Promise.resolve();
+
+export function syncNotificationPreferences(
+  prefs: Partial<Record<NotificationPreferenceKey, boolean>>
+): Promise<boolean> {
+  const run = notificationSyncQueue.then(() => performNotificationPreferenceSync(prefs));
+  notificationSyncQueue = run.catch(() => undefined);
+  return run;
 }

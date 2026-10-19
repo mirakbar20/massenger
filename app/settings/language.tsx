@@ -18,6 +18,7 @@ import { Layout } from '@/constants/Layout';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, { FadeIn } from 'react-native-reanimated';
+import { useSettingsStore } from '@/store/useSettingsStore';
 
 const LANGUAGES = [
   { code: 'en', name: 'English', nativeName: 'English' },
@@ -37,7 +38,9 @@ export default function LanguageScreen() {
   const handleSelectLanguage = async (code: string) => {
     await i18n.changeLanguage(code);
     await AsyncStorage.setItem('user-language', code);
-    // Optional: add a tiny delay or just go back
+    // The "translate" action in messages should target the same language the
+    // user picked for the interface.
+    useSettingsStore.getState().setSetting('nativeLanguage', code);
     if (router.canGoBack()) {
       router.back();
     }

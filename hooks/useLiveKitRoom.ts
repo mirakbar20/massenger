@@ -12,9 +12,11 @@ import {
   Track,
   RemoteParticipant,
   LocalParticipant,
+  VideoPresets,
 } from 'livekit-client';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useSettingsStore } from '@/store/useSettingsStore';
 
 export interface RoomParticipant {
   identity: string;
@@ -140,9 +142,32 @@ export function useLiveKitRoom() {
       const token = await fetchToken(roomName, participantName, accessCode);
       if (attempt !== connectionAttemptRef.current) return;
 
+      // Apply the user's audio/video preferences at connect time. Joining muted
+      // (or with the camera off) must be possible without requesting permissions.
+      const prefs = useSettingsStore.getState();
+      const shouldEnableMicrophone = prefs.microphoneEnabled;
+      const shouldEnableCamera = enableCamera && prefs.cameraEnabled;
+      // Data saver wins over HD: the Storage screen promises lower call
+      // resolution when it is enabled.
+      const resolution = prefs.dataSaver
+        ? VideoPresets.h360.resolution
+        : prefs.hdVideo
+          ? VideoPresets.h1080.resolution
+          : VideoPresets.h720.resolution;
+
       const room = new Room({
         adaptiveStream: true,
         dynacast: true,
+        audioCaptureDefaults: {
+          // Echo cancellation and AGC are safe defaults even with noise
+          // suppression off; disabling all three makes calls echo or sound quiet.
+          noiseSuppression: prefs.noiseSuppression,
+          echoCancellation: true,
+          autoGainControl: true,
+        },
+        videoCaptureDefaults: {
+          resolution,
+        },
       });
 
       roomRef.current = room;
@@ -153,11 +178,12 @@ export function useLiveKitRoom() {
           connectionState: ConnectionState.Connected,
           isConnected: true,
           isConnecting: false,
+          isMuted: !shouldEnableMicrophone,
           participants: buildParticipants(room),
         }));
 
         // Enable camera after connection is established
-        if (enableCamera) {
+        if (shouldEnableCamera) {
           try {
             await room.localParticipant.setCameraEnabled(true);
             setState((prev) => ({ ...prev, isCameraEnabled: true }));
@@ -202,7 +228,10 @@ export function useLiveKitRoom() {
         await room.disconnect();
         return;
       }
-      await room.localParticipant.setMicrophoneEnabled(true);
+      if (shouldEnableMicrophone) {
+        await room.localParticipant.setMicrophoneEnabled(true);
+      }
+      setState((prev) => ({ ...prev, isMuted: !shouldEnableMicrophone }));
       updateParticipants();
 
     } catch (err: any) {
