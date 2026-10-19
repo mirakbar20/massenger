@@ -400,6 +400,11 @@ E2E Phase 3 (Expo web, QA Alice/Bob):
 
 1. **Реальный push** требует FCM/APNs-ключей и физических устройств; web получает только диагностическое
    «No push tokens found». Код и серверные prefs готовы, доставка не может быть проверена в этой среде.
+   ✅ **19.10.2026 push-код доведён до готовности**: в `app.json` подключён `expo-notifications`,
+   project ID берётся из `extra.eas.projectId`, Edge Function `send-notification` (version 5) отклоняет
+   клиентский `type=system`, проверяет ошибки Expo и корректно считает доставленные уведомления.
+   Проверены `401` без JWT, `400` для `system` и сообщения без `messageId`, `200 No push tokens found`
+   для валидного сообщения. Точные шаги для FCM/APNs — в `PUSH_SETUP.md`.
 2. **Двусторонний аудио/видеозвонок** требует второго реального устройства/аккаунта; в браузере проверены
    создание звонка, токен, настройки capture, screen-share gating, завершение и missed-lifecycle.
 3. ✅ **Приватность `lastSeen` закрыта на уровне БД** (19.10.2026): прямые `SELECT/UPDATE` на

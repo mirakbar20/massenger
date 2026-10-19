@@ -23,7 +23,9 @@ interface PushPayload {
   messageText?: string;
   messageId?: string;
   callId?: string;
-  type?: "message" | "call" | "system";
+  // "system" is intentionally not accepted from clients: otherwise any chat
+  // member could push arbitrary text to every participant.
+  type?: "message" | "call";
 }
 
 interface ExpoPushMessage {
@@ -91,7 +93,7 @@ serve(async (req: Request) => {
     if (senderId !== user.id) {
       fail("senderId must match the authenticated user", 403);
     }
-    if (!["message", "call", "system"].includes(type)) {
+    if (!["message", "call"].includes(type)) {
       fail("Unsupported notification type");
     }
 
@@ -265,7 +267,22 @@ serve(async (req: Request) => {
     });
     clearTimeout(timeout);
 
+    if (!expoResponse.ok) {
+      const errorBody = await expoResponse.text();
+      fail(
+        `Expo push failed (${expoResponse.status}): ${errorBody.slice(0, 300)}`,
+        502
+      );
+    }
+
     const expoResult = await expoResponse.json();
+    if (Array.isArray(expoResult?.errors) && expoResult.errors.length > 0) {
+      fail(
+        `Expo push failed: ${JSON.stringify(expoResult.errors).slice(0, 300)}`,
+        502
+      );
+    }
+
     const tickets = Array.isArray(expoResult?.data) ? expoResult.data : [];
     const invalidTokens: string[] = [];
 
@@ -275,7 +292,8 @@ serve(async (req: Request) => {
         (ticket?.details?.error === "DeviceNotRegistered" ||
           ticket?.details?.error === "InvalidCredentials")
       ) {
-        invalidTokens.push(messages[index]?.to);
+        const token = messages[index]?.to;
+        if (token) invalidTokens.push(token);
       }
     });
 
@@ -289,7 +307,7 @@ serve(async (req: Request) => {
     return new Response(
       JSON.stringify({
         success: true,
-        notificationsSent: messages.length - invalidTokens.length,
+        notificationsSent: Math.max(0, tickets.length - invalidTokens.length),
         tokensFound: eligibleTokens.length,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 }

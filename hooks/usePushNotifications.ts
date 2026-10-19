@@ -4,6 +4,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import type * as NotificationsTypes from 'expo-notifications';
 import { router } from 'expo-router';
@@ -187,7 +188,7 @@ export function usePushNotifications() {
     chatId: string,
     messageText: string,
     messageId: string,
-    type: 'message' | 'call' | 'system' = 'message'
+    type: 'message' | 'call' = 'message'
   ) => {
     if (!user) return;
 
@@ -274,7 +275,19 @@ async function registerForPushNotificationsAsync(
     }
 
     try {
-      const projectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID || 'messenger-app';
+      // EAS injects the project id into app.json (extra.eas.projectId). The
+      // env fallback is useful for local development, but a hardcoded slug is
+      // not a valid project id and makes getExpoPushTokenAsync fail.
+      const projectId =
+        process.env.EXPO_PUBLIC_EAS_PROJECT_ID ||
+        Constants.expoConfig?.extra?.eas?.projectId ||
+        Constants.easConfig?.projectId;
+
+      if (!projectId) {
+        console.warn('[PushNotifications] EAS project id is missing; push token not requested');
+        return;
+      }
+
       token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
       if (__DEV__) console.log('[PushNotifications] Expo push token received');
     } catch (e) {
