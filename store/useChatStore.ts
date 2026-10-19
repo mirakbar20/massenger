@@ -39,6 +39,8 @@ interface ChatState {
   fetchChats: () => Promise<void>;
   /** Догружает один чат по id (deep link/уведомление), если его нет в списке. */
   ensureChat: (chatId: string) => Promise<boolean>;
+  /** Обновляет online/lastSeen участников без перезагрузки списка чатов. */
+  refreshPresence: () => Promise<void>;
   fetchMessages: (chatId: string) => Promise<void>;
   /** Подгрузка более старых сообщений (пагинация вверх). */
   loadOlderMessages: (chatId: string) => Promise<void>;
@@ -945,6 +947,35 @@ export const useChatStore = create<ChatState>()(
           if (__DEV__) console.warn('[Supabase] Failed to load chat by id:', error);
           return false;
         }
+      },
+      refreshPresence: async () => {
+        const currentChats = get().chats;
+        const ids = Array.from(
+          new Set(
+            currentChats.flatMap((chat) =>
+              (chat.participants || [])
+                .map((participant) => participant.id)
+                .filter(Boolean)
+            )
+          )
+        );
+        if (ids.length === 0) return;
+
+        const presence = await fetchPresence(ids);
+        set((state) => ({
+          chats: state.chats.map((chat) => ({
+            ...chat,
+            participants: chat.participants.map((participant) => {
+              const entry = presence.get(participant.id);
+              return {
+                ...participant,
+                isOnline: entry?.canSee === true && entry.status === 'online',
+                lastSeen: entry?.canSee ? entry.lastSeen || undefined : undefined,
+                presenceVisible: entry?.canSee === true,
+              };
+            }),
+          })),
+        }));
       },
       fetchMessages: async (chatId) => {
         set((state) => ({

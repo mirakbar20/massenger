@@ -7,6 +7,7 @@ import { useChatStore } from '@/store/useChatStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { deletePrivateKey } from '@/lib/keyStorage';
 import { revokeCurrentSession } from '@/lib/sessionRegistry';
+import { markPresenceOffline } from '@/lib/presenceHeartbeat';
 
 import { User as AppUser } from '@/types';
 
@@ -193,6 +194,13 @@ export const useAuthStore = create<AuthState>()(
       } catch (err) {
         if (__DEV__) console.warn('[Auth] Failed to delete private key:', err);
       }
+    }
+    // Stop showing this device as online before its session row disappears.
+    // The RPC keeps the account online if another device is still active.
+    try {
+      await markPresenceOffline();
+    } catch (err) {
+      if (__DEV__) console.warn('[Auth] Failed to mark presence offline:', err);
     }
     // Mark this device's row as revoked before the refresh token disappears.
     try {

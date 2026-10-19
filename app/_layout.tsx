@@ -28,6 +28,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppLock } from '@/components/ui';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
+import { usePresenceHeartbeat } from '@/hooks/usePresenceHeartbeat';
 import { useChatStore } from '@/store/useChatStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useNetworkState } from 'expo-network';
@@ -95,6 +96,7 @@ export default function RootLayout() {
   const processQueue = useChatStore((state) => state.processQueue);
   const fetchChats = useChatStore((state) => state.fetchChats);
   const fetchMessages = useChatStore((state) => state.fetchMessages);
+  const refreshPresence = useChatStore((state) => state.refreshPresence);
   const networkState = useNetworkState();
   const isOnline = networkState.isConnected !== false;
 
@@ -110,6 +112,21 @@ export default function RootLayout() {
       void registerCurrentSession(session.user.id);
     }
   }, [session?.user?.id]);
+
+  // Keep server-side presence fresh while the app is active. The server marks
+  // us offline if the heartbeat is older than two minutes, so a killed app
+  // cannot stay "online" forever.
+  usePresenceHeartbeat(Boolean(session?.user?.id));
+
+  // Re-render online dots/lastSeen without reloading the inbox.
+  useEffect(() => {
+    if (!session?.user?.id) return;
+    void refreshPresence();
+    const interval = setInterval(() => {
+      void refreshPresence();
+    }, 60_000);
+    return () => clearInterval(interval);
+  }, [session?.user?.id, refreshPresence]);
 
   // Очередь отправки должна проигрываться при старте приложения, после
   // возврата из фона и по таймеру — раньше она ждала только события
