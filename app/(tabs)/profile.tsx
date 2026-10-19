@@ -12,6 +12,8 @@ import {
   Alert,
   ToastAndroid,
   useWindowDimensions,
+  ActivityIndicator,
+  Linking,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import Animated, {
@@ -39,6 +41,14 @@ import { platformAlert } from '@/lib/platformAlert';
 
 const HEADER_HEIGHT = 280;
 
+interface ProfileMediaItem {
+  id: string;
+  url: string;
+  type: 'image' | 'video' | 'file';
+  createdAt: string;
+  name?: string;
+}
+
 export default function ProfileScreen() {
   const { colors, isDark } = useAppTheme();
   const insets = useSafeAreaInsets();
@@ -55,6 +65,9 @@ export default function ProfileScreen() {
   const [isVaultUnlocked, setIsVaultUnlocked] = useState(false);
 
   const [stats, setStats] = useState({ media: 0, channels: 0, days: 0 });
+  const [profileMedia, setProfileMedia] = useState<ProfileMediaItem[]>([]);
+  const [isMediaLoading, setIsMediaLoading] = useState(false);
+  const [mediaViewer, setMediaViewer] = useState<ProfileMediaItem | null>(null);
 
   useEffect(() => {
     async function fetchStats() {
@@ -66,7 +79,8 @@ export default function ProfileScreen() {
           .from('messages')
           .select('*', { count: 'exact', head: true })
           .eq('sender_id', user.id)
-          .in('type', ['image', 'video', 'file']);
+          .in('type', ['image', 'video', 'file'])
+          .is('deleted_at', null);
 
         // 2. Fetch Channels Count
         const { count: channelsCount } = await supabase
@@ -94,6 +108,64 @@ export default function ProfileScreen() {
     }
     fetchStats();
   }, [user]);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setProfileMedia([]);
+      return;
+    }
+
+    let cancelled = false;
+    const fetchProfileMedia = async () => {
+      setIsMediaLoading(true);
+      try {
+        const { data, error } = await supabase
+          .from('messages')
+          .select('id, content, type, created_at, metadata')
+          .eq('sender_id', user.id)
+          .in('type', ['image', 'video', 'file'])
+          .is('deleted_at', null)
+          .order('created_at', { ascending: false })
+          .limit(12);
+        if (error) throw error;
+        if (cancelled) return;
+
+        const items: ProfileMediaItem[] = (data || [])
+          .filter((row) => typeof row.content === 'string' && row.content.length > 0)
+          .map((row) => ({
+            id: row.id,
+            url: row.content,
+            type: row.type as ProfileMediaItem['type'],
+            createdAt: row.created_at,
+            name:
+              row.metadata && typeof row.metadata === 'object'
+                ? row.metadata.name
+                : undefined,
+          }));
+        setProfileMedia(items);
+      } catch (error) {
+        if (__DEV__) console.warn('[Profile] Failed to load media:', error);
+        if (!cancelled) setProfileMedia([]);
+      } finally {
+        if (!cancelled) setIsMediaLoading(false);
+      }
+    };
+
+    void fetchProfileMedia();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  const openMediaItem = (item: ProfileMediaItem) => {
+    if (item.type === 'image') {
+      setMediaViewer(item);
+      return;
+    }
+    void Linking.openURL(item.url).catch(() => {
+      platformAlert('Не удалось открыть', 'Проверьте, что файл ещё доступен.');
+    });
+  };
 
   const handleTabChange = async (position: number) => {
     if (position === 1 && !isVaultUnlocked) {
@@ -164,6 +236,9 @@ export default function ProfileScreen() {
       zIndex: opacity > 0 ? 100 : -1,
     };
   });
+
+  const mediaRows = Math.max(1, Math.ceil(profileMedia.length / 3));
+  const mediaPageHeight = Math.max(200, mediaRows * 100 + 24);
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -378,7 +453,7 @@ export default function ProfileScreen() {
 
             <Animated.ScrollView
               ref={pagerRef}
-              style={styles.pagerView}
+              style={[styles.pagerView, { height: mediaPageHeight }]}
               horizontal
               pagingEnabled
               showsHorizontalScrollIndicator={false}
@@ -391,7 +466,67 @@ export default function ProfileScreen() {
               }}
             >
               <View style={[styles.page, { width: containerWidth }]}>
-                <Text style={[{ color: colors.textSecondary, textAlign: 'center', paddingHorizontal: 24 }]}>Медиа файлов пока нет</Text>
+                {isMediaLoading ? (
+                  <View style={styles.mediaEmpty}>
+                    <ActivityIndicator color={colors.primary} />
+                    <Text style={{ color: colors.textSecondary, marginTop: 8 }}>
+                      Загружаем медиа…
+                    </Text>
+                  </View>
+                ) : profileMedia.length === 0 ? (
+                  <View style={styles.mediaEmpty}>
+                    <Ionicons name="images-outline" size={28} color={colors.textTertiary} />
+                    <Text style={{ color: colors.textSecondary, textAlign: 'center', paddingHorizontal: 24 }}>
+                      Вы ещё не отправляли фото, видео или файлы
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.mediaGrid}>
+                    {profileMedia.map((item) => (
+                      <Pressable
+                        key={item.id}
+                        style={[styles.mediaTile, { backgroundColor: colors.surfaceSecondary }]}
+                        onPress={() => openMediaItem(item)}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          item.type === 'image'
+                            ? 'Открыть изображение'
+                            : item.type === 'video'
+                              ? 'Открыть видео'
+                              : 'Открыть файл'
+                        }
+                      >
+                        {item.type === 'image' ? (
+                          <Image
+                            source={{ uri: item.url }}
+                            style={styles.mediaThumb}
+                            contentFit="cover"
+                            cachePolicy="memory-disk"
+                          />
+                        ) : (
+                          <View style={styles.mediaFileTile}>
+                            <Ionicons
+                              name={item.type === 'video' ? 'videocam-outline' : 'document-text-outline'}
+                              size={24}
+                              color={colors.primary}
+                            />
+                            <Text
+                              style={[styles.mediaFileName, { color: colors.textSecondary }]}
+                              numberOfLines={1}
+                            >
+                              {item.type === 'video' ? 'Видео' : item.name || 'Файл'}
+                            </Text>
+                          </View>
+                        )}
+                        {item.type === 'video' && (
+                          <View style={styles.mediaPlayBadge}>
+                            <Ionicons name="play" size={14} color="#FFFFFF" />
+                          </View>
+                        )}
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
               </View>
               <View style={[styles.page, { width: containerWidth }]}>
                 {!isVaultUnlocked ? (
@@ -409,14 +544,6 @@ export default function ProfileScreen() {
 
             {/* Action Buttons */}
             <View style={{ marginHorizontal: 20, marginTop: 24, gap: 12 }}>
-              <Pressable 
-                style={[styles.quickActionBtn, { backgroundColor: '#FFD70015', borderWidth: StyleSheet.hairlineWidth, borderColor: '#FFD70040' }]} 
-                onPress={() => router.push('/premium' as any)}
-              >
-                <Ionicons name="star" size={22} color="#FFD700" />
-                <Text style={{ color: '#FFD700', fontWeight: '700', fontSize: 15 }}>NexusX Premium</Text>
-              </Pressable>
-              
               <Pressable 
                 style={[styles.quickActionBtn, { backgroundColor: 'rgba(255,59,48,0.08)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,59,48,0.2)' }]} 
                 onPress={() => {
@@ -438,6 +565,24 @@ export default function ProfileScreen() {
           </View>
         </Animated.ScrollView>
       </View>
+
+      {mediaViewer ? (
+        <View style={styles.mediaViewerBackdrop}>
+          <Image
+            source={{ uri: mediaViewer.url }}
+            style={styles.mediaViewerImage}
+            contentFit="contain"
+          />
+          <Pressable
+            style={[styles.mediaViewerClose, { top: insets.top + 12 }]}
+            onPress={() => setMediaViewer(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Закрыть просмотр"
+          >
+            <Ionicons name="close" size={26} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      ) : null}
 
       <StatusSelectorSheet 
         sheetRef={sheetRef}
@@ -680,6 +825,75 @@ const styles = StyleSheet.create({
   },
   page: {
     flex: 1,
+    justifyContent: 'center',
+  },
+  mediaGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    padding: 12,
+    alignSelf: 'center',
+    justifyContent: 'center',
+  },
+  mediaTile: {
+    width: 92,
+    height: 92,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  mediaThumb: {
+    width: '100%',
+    height: '100%',
+  },
+  mediaFileTile: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    padding: 6,
+  },
+  mediaFileName: {
+    fontSize: 10,
+    maxWidth: '100%',
+  },
+  mediaPlayBadge: {
+    position: 'absolute',
+    left: 6,
+    bottom: 6,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mediaEmpty: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  mediaViewerBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1000,
+    backgroundColor: 'rgba(0,0,0,0.92)',
+  },
+  mediaViewerImage: {
+    width: '100%',
+    height: '100%',
+  },
+  mediaViewerClose: {
+    position: 'absolute',
+    right: 16,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
     justifyContent: 'center',
   },
   vaultLocked: {

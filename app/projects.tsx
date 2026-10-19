@@ -16,10 +16,12 @@ ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { Avatar } from '@/components/ui';
 import { Layout } from '@/constants/Layout';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useWorkspaceStore, Room, FeedItem, KanbanCard, FileItem } from '@/store/useWorkspaceStore';
+import { useIntegrationStore } from '@/store/useIntegrationStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useSupabaseProjects } from '@/hooks/useSupabaseProjects';
 import { useGoogleDriveAPI } from '@/hooks/useGoogleDriveAPI';
@@ -37,12 +39,8 @@ const ALL_WIDGET_TYPES = [
   { key: 'github', label: 'Активность GitHub', icon: 'logo-github' as IoniconName, color: '#A78BFA' },
   { key: 'jira', label: 'Доска задач Jira', icon: 'checkbox-outline' as IoniconName, color: '#2563EB' },
   { key: 'drive', label: 'Файлы Google Drive', icon: 'cloud-outline' as IoniconName, color: '#34D399' },
-  { key: 'calendar', label: 'Календарь встреч', icon: 'calendar-outline' as IoniconName, color: '#FBBF24' },
   { key: 'kyc', label: 'KYC Аудит', icon: 'shield-checkmark' as IoniconName, color: '#10B981' },
 ];
-
-// Участники загружаются из Supabase project_members
-const externalFeeds: any[] = [];
 
 export default function ProjectsScreen() {
   const { colors, isDark } = useAppTheme();
@@ -68,6 +66,9 @@ export default function ProjectsScreen() {
     widgets,
     reorderWidget,
   } = useWorkspaceStore();
+  const githubIntegration = useIntegrationStore((state) =>
+    state.integrations.find((item) => item.id === 'github')
+  );
 
   // Supabase-backed actions (replace local createRoom, deleteRoom, addTask etc.)
   const {
@@ -130,10 +131,6 @@ export default function ProjectsScreen() {
   const currentTasks = useMemo(() => (currentRoomId ? tasks[currentRoomId] || [] : []), [tasks, currentRoomId]);
   const currentFiles = useMemo(() => (currentRoomId ? files[currentRoomId] || [] : []), [files, currentRoomId]);
   const enabledWidgets = useMemo(() => (currentRoomId ? roomWidgets[currentRoomId] || [] : []), [roomWidgets, currentRoomId]);
-
-  // Calendar State
-  const [calendarDate, setCalendarDate] = useState(() => new Date());
-  const [selectedDate, setSelectedDate] = useState(() => new Date());
 
   React.useEffect(() => {
     if (enabledWidgets.includes('drive')) {
@@ -361,44 +358,50 @@ export default function ProjectsScreen() {
     </View>
   );
 
-  const renderGitHubWidget = () => (
-    <View style={[styles.widgetWrapper, { backgroundColor: panelBg, borderColor }]}>
-      <View style={styles.widgetHeader}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Ionicons name="logo-github" size={16} color="#A78BFA" />
-          <Text style={[styles.widgetTitle, { color: colors.text }]}>Активность GitHub</Text>
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Pressable onPress={() => reorderWidget('github', -1)} hitSlop={8}>
-            <Ionicons name="chevron-up" size={16} color={mutedText} />
-          </Pressable>
-          <Pressable onPress={() => reorderWidget('github', 1)} hitSlop={8}>
-            <Ionicons name="chevron-down" size={16} color={mutedText} />
-          </Pressable>
-          <Pressable onPress={() => toggleRoomWidget(currentRoomId, 'github')}>
-            <Ionicons name="close-circle-outline" size={16} color={mutedText} />
-          </Pressable>
-        </View>
-      </View>
-      <View style={{ gap: 8 }}>
-        {externalFeeds.map((feed) => (
-          <View key={feed.id} style={[styles.gitFeedItem, { borderLeftColor: feed.type === 'pr' ? '#A78BFA' : '#34D399', backgroundColor: raisedSurface }]}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text style={{ color: colors.text, fontSize: 11, fontWeight: '700' }}>{feed.author}</Text>
-              <Text style={{ color: mutedText, fontSize: 9 }}>{feed.time}</Text>
-            </View>
-            <Text style={{ color: colors.text, fontSize: 11, marginTop: 2 }}>{feed.body}</Text>
+  const renderGitHubWidget = () => {
+    const connected = githubIntegration?.status === 'Connected';
+    const repo = githubIntegration?.config.repo?.trim();
+
+    return (
+      <View style={[styles.widgetWrapper, { backgroundColor: panelBg, borderColor }]}>
+        <View style={styles.widgetHeader}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Ionicons name="logo-github" size={16} color="#A78BFA" />
+            <Text style={[styles.widgetTitle, { color: colors.text }]}>GitHub</Text>
           </View>
-        ))}
-        <Pressable
-          style={[styles.gitActionBtn, { borderColor: colors.primary }]}
-          onPress={() => platformAlert('GitHub', 'Сначала настройте GitHub-коннектор и webhook в разделе интеграций.')}
-        >
-          <Text style={{ color: colors.primary, fontSize: 11, fontWeight: '700' }}>Синхронизировать Webhooks</Text>
-        </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Pressable onPress={() => reorderWidget('github', -1)} hitSlop={8}>
+              <Ionicons name="chevron-up" size={16} color={mutedText} />
+            </Pressable>
+            <Pressable onPress={() => reorderWidget('github', 1)} hitSlop={8}>
+              <Ionicons name="chevron-down" size={16} color={mutedText} />
+            </Pressable>
+            <Pressable onPress={() => toggleRoomWidget(currentRoomId, 'github')}>
+              <Ionicons name="close-circle-outline" size={16} color={mutedText} />
+            </Pressable>
+          </View>
+        </View>
+        <View style={{ gap: 8 }}>
+          <Text style={{ color: connected ? '#34D399' : mutedText, fontSize: 11, fontWeight: '700' }}>
+            {connected ? `Подключено${repo ? `: ${repo}` : ''}` : 'GitHub не подключён'}
+          </Text>
+          <Text style={{ color: mutedText, fontSize: 10 }}>
+            {connected
+              ? 'PR, коммиты и issues открываются в реальном экране GitHub.'
+              : 'Добавьте Personal Access Token и репозиторий, чтобы видеть реальные PR, коммиты и issues.'}
+          </Text>
+          <Pressable
+            style={[styles.gitActionBtn, { borderColor: colors.primary }]}
+            onPress={() => router.push('/github' as any)}
+          >
+            <Text style={{ color: colors.primary, fontSize: 11, fontWeight: '700' }}>
+              {connected ? 'Открыть GitHub' : 'Подключить GitHub'}
+            </Text>
+          </Pressable>
+        </View>
       </View>
-    </View>
-  );
+    );
+  };
 
   const renderJiraWidget = () => (
     <View style={[styles.widgetWrapper, { backgroundColor: panelBg, borderColor }]}>
@@ -513,94 +516,6 @@ export default function ProjectsScreen() {
       </View>
     </View>
   );
-
-  const renderCalendarWidget = () => {
-    const year = calendarDate.getFullYear();
-    const month = calendarDate.getMonth();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const startDay = new Date(year, month, 1).getDay(); // 0 (Sun) to 6 (Sat)
-    const today = new Date();
-    const isCurrentMonth = today.getFullYear() === year && today.getMonth() === month;
-    const currentDay = today.getDate();
-    const isSelectedMonth = selectedDate.getFullYear() === year && selectedDate.getMonth() === month;
-    const selectedDayNum = selectedDate.getDate();
-
-    const monthNames = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
-
-    const changeMonth = (diff: number) => {
-      setCalendarDate(new Date(year, month + diff, 1));
-    };
-
-    const days = ['В', 'П', 'В', 'С', 'Ч', 'П', 'С'];
-    const grid = [];
-    
-    // Header days
-    days.forEach(d => grid.push({ label: d, isHeader: true, isEmpty: false, isCurrent: false, isSelected: false }));
-
-    // Empty cells
-    for (let i = 0; i < startDay; i++) {
-      grid.push({ label: '', isHeader: false, isEmpty: true, isCurrent: false, isSelected: false });
-    }
-
-    // Days
-    for (let i = 1; i <= daysInMonth; i++) {
-      grid.push({ 
-        label: i.toString(), 
-        isHeader: false, 
-        isEmpty: false, 
-        isCurrent: isCurrentMonth && i === currentDay,
-        isSelected: isSelectedMonth && i === selectedDayNum
-      });
-    }
-
-    return (
-      <View style={[styles.widgetWrapper, { backgroundColor: panelBg, borderColor }]}>
-        <View style={styles.widgetHeader}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Ionicons name="calendar-outline" size={16} color="#FBBF24" />
-            <Text style={[styles.widgetTitle, { color: colors.text }]}>{monthNames[month]} {year}</Text>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Pressable onPress={() => changeMonth(-1)} hitSlop={8}>
-              <Ionicons name="chevron-back" size={16} color={mutedText} />
-            </Pressable>
-            <Pressable onPress={() => changeMonth(1)} hitSlop={8}>
-              <Ionicons name="chevron-forward" size={16} color={mutedText} />
-            </Pressable>
-            <Pressable onPress={() => toggleRoomWidget(currentRoomId, 'calendar')}>
-              <Ionicons name="close-circle-outline" size={16} color={mutedText} />
-            </Pressable>
-          </View>
-        </View>
-        <View style={styles.calendarGrid}>
-          {grid.map((cell, index) => (
-            <Pressable
-              key={index}
-              style={[
-                styles.calendarCell,
-                cell.isCurrent && !cell.isSelected && { borderWidth: StyleSheet.hairlineWidth, borderColor: '#FBBF24', borderRadius: 4 },
-                cell.isSelected && { backgroundColor: '#FBBF24', borderRadius: 4 },
-              ]}
-              onPress={() => {
-                if (!cell.isHeader && !cell.isEmpty) {
-                  setSelectedDate(new Date(year, month, parseInt(cell.label)));
-                  platformAlert('Календарь', `Событие на ${cell.label} ${monthNames[month].toLowerCase()}`);
-                }
-              }}
-            >
-              <Text style={{ 
-                fontSize: 10, 
-                color: cell.isCurrent ? '#000' : cell.isHeader ? mutedText : colors.text, 
-                fontWeight: cell.isCurrent || cell.isHeader ? '800' : '500' 
-              }}>
-                {cell.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-    );
-  };
 
   const renderKycWidget = () => (
     <View style={[styles.widgetWrapper, { backgroundColor: panelBg, borderColor }]}>
@@ -796,7 +711,6 @@ export default function ProjectsScreen() {
           case 'github': return <React.Fragment key={widgetKey}>{renderGitHubWidget()}</React.Fragment>;
           case 'jira': return <React.Fragment key={widgetKey}>{renderJiraWidget()}</React.Fragment>;
           case 'drive': return <React.Fragment key={widgetKey}>{renderDriveWidget()}</React.Fragment>;
-          case 'calendar': return <React.Fragment key={widgetKey}>{renderCalendarWidget()}</React.Fragment>;
           case 'kyc': return <React.Fragment key={widgetKey}>{renderKycWidget()}</React.Fragment>;
           default: return null;
         }
