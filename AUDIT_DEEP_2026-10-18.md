@@ -338,7 +338,9 @@ E2E Phase 3 (Expo web, QA Alice/Bob):
   Проверено: `profiles?select=status,last_seen` → 403, `PATCH {status}` → 403, safe-column select → 200,
   `get_presence` для `none` → `can_see=false` + `NULL`, для `all` → значения, anon → 401. Клиентские
   `select('*')`/`profiles(*)` заменены явными безопасными колонками; чат-лист, заголовок, профиль и
-  создание группы загружаются после миграции. `npm run typecheck` проходит.
+  создание группы загружаются после миграции. В UI проверено: при `none` и заголовок DM, и
+  `UserProfileSheet` показывают «активность скрыта»; после возврата `all` — «был(а) 1 мин. назад».
+  `npm run typecheck` проходит.
 - Сессии: `register_session`/`revoke_session` пересозданы идемпотентной миграцией; прямой INSERT/UPDATE/DELETE
   для `anon/authenticated` закрыт. Фиктивная вторая сессия появилась в списке, «Завершить другие» отозвала её
   (`revoked_at` заполнен), текущая осталась активной; тестовая строка удалена.

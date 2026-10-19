@@ -17,6 +17,8 @@ export interface User {
   birthday?: string;
   isOnline: boolean;
   lastSeen?: string;
+  /** Whether the current viewer may render this user's presence at all. */
+  presenceVisible?: boolean;
   isPremium?: boolean;
   isBot?: boolean;
   coverUrl?: string;

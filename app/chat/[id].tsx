@@ -95,6 +95,7 @@ export default function ChatRoomScreen() {
   const name = chat?.isGroup ? chat.groupName : otherUser?.name;
   const avatar = chat?.isGroup ? chat.groupAvatar : otherUser?.avatar;
   const isOnline = chat?.isGroup ? false : otherUser?.isOnline;
+  const canSeePresence = chat?.isGroup ? false : otherUser?.presenceVisible === true;
   // Закреп хранится на сервере (chats.pinned_message_id).
   const pinnedMessageId = chat?.pinnedMessageId ?? null;
 
@@ -907,7 +908,15 @@ export default function ChatRoomScreen() {
                   <View style={[styles.onlineDot, { backgroundColor: isOnline ? colors.success : colors.textTertiary }]} />
                 )}
                 <Text style={[styles.headerStatus, { color: isOnline ? colors.primary : colors.textSecondary }]} numberOfLines={1}>
-                  {chat.isEncrypted ? '🔒 E2E Зашифровано' : chat.isGroup ? `${chat.participants.length} участников` : isOnline ? 'В сети' : 'Был(а) недавно'}
+                  {chat.isEncrypted
+                    ? '🔒 E2E Зашифровано'
+                    : chat.isGroup
+                      ? `${chat.participants.length} участников`
+                      : !canSeePresence
+                        ? 'активность скрыта'
+                        : isOnline
+                          ? 'В сети'
+                          : 'Был(а) недавно'}
                 </Text>
               </View>
             </View>

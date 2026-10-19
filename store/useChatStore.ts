@@ -750,6 +750,7 @@ export const useChatStore = create<ChatState>()(
                     avatar: p.profile?.avatar_url,
                     isOnline: canShowOnline(p.profile, presence),
                     lastSeen: presenceEntry?.canSee ? presenceEntry.lastSeen || undefined : undefined,
+                    presenceVisible: presenceEntry?.canSee === true,
                     isPremium: p.profile?.is_premium === true,
                     role: p.role,
                   };
@@ -904,6 +905,7 @@ export const useChatStore = create<ChatState>()(
                 avatar: p.profile?.avatar_url,
                 isOnline: canShowOnline(p.profile, presence),
                 lastSeen: presenceEntry?.canSee ? presenceEntry.lastSeen || undefined : undefined,
+                presenceVisible: presenceEntry?.canSee === true,
                 isPremium: p.profile?.is_premium === true,
                 role: p.role,
               };
