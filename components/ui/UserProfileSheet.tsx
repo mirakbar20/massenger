@@ -16,7 +16,7 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { Avatar } from './Avatar';
 import { supabase } from '@/lib/supabase';
-import { fetchPresenceVisibility } from '@/lib/presence';
+import { fetchPresence, type PresenceEntry } from '@/lib/presence';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useChatStore } from '@/store/useChatStore';
 import { router } from 'expo-router';
@@ -40,8 +40,6 @@ interface UserData {
   phone: string;
   birthday: string;
   bio: string;
-  status: string;
-  last_seen: string;
   privacy_settings?: {
     lastSeen?: 'all' | 'contacts' | 'none';
     readReceipts?: boolean;
@@ -55,7 +53,7 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
   const currentChat = useChatStore((state) => chatId ? state.chats.find((chat) => chat.id === chatId) : undefined);
   const toggleMute = useChatStore((state) => state.toggleMute);
   const [userData, setUserData] = useState<UserData | null>(null);
-  const [canSeePresence, setCanSeePresence] = useState(false);
+  const [presence, setPresence] = useState<PresenceEntry | null>(null);
   const [loading, setLoading] = useState(true);
   const [showMoreActions, setShowMoreActions] = useState(false);
 
@@ -77,21 +75,17 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
 
   const fetchUserData = async () => {
     setLoading(true);
+    setPresence(null);
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('*')
+        .select('id, username, full_name, avatar_url, phone, birthday, bio, privacy_settings')
         .eq('id', userId)
         .single();
       if (!error && data) {
         setUserData(data);
-        const rule = data.privacy_settings?.lastSeen;
-        const visibility = await fetchPresenceVisibility([userId]);
-        // If the RPC is unavailable (old deployment), only "all" is safe.
-        const allowed = visibility.size > 0
-          ? visibility.get(userId) === true
-          : rule !== 'none' && rule !== 'contacts';
-        setCanSeePresence(allowed);
+        const entries = await fetchPresence([userId]);
+        setPresence(entries.get(userId) ?? null);
       }
     } catch (err) {
       if (__DEV__) console.warn('Failed to fetch user:', err);
@@ -308,8 +302,8 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
   };
 
   const displayName = contact?.custom_name || userData?.full_name || userName || 'Пользователь';
-  const canSeeActivity = canSeePresence;
-  const isOnline = canSeeActivity && userData?.status === 'online';
+  const canSeeActivity = presence?.canSee === true;
+  const isOnline = canSeeActivity && presence?.status === 'online';
 
   return (
     <Modal visible={visible} animationType="slide" transparent>
@@ -336,7 +330,7 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
                   ? 'активность скрыта'
                   : isOnline
                     ? 'В сети'
-                    : `был(а) ${formatLastSeen(userData?.last_seen || '')}`}
+                    : `был(а) ${formatLastSeen(presence?.lastSeen || '')}`}
               </Text>
             </View>
 

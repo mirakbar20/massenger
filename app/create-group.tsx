@@ -13,6 +13,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useChatStore } from '@/store/useChatStore';
 import { platformAlert } from '@/lib/platformAlert';
 import { uploadChatMedia } from '@/lib/chatMedia';
+import { canShowOnline, fetchPresence } from '@/lib/presence';
 
 interface Contact {
   id: string;
@@ -49,19 +50,20 @@ export default function CreateGroupScreen() {
       try {
         const { data, error } = await supabase
           .from('profiles')
-          .select('id, username, full_name, avatar_url, status')
+          .select('id, username, full_name, avatar_url')
           .neq('id', user.id)
           .order('username');
 
         if (error) throw error;
 
         if (data) {
+          const presence = await fetchPresence(data.map((p: any) => p.id));
           const mapped: Contact[] = data.map((p: any) => ({
             id: p.id,
             username: p.username || '',
             name: p.full_name || p.username || 'Unknown',
             avatar: p.avatar_url,
-            isOnline: p.status === 'online',
+            isOnline: canShowOnline(p, presence),
           }));
           setContacts(mapped);
           setFilteredContacts(mapped);

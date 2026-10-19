@@ -84,7 +84,13 @@ export const useAuthStore = create<AuthState>()(
       };
 
       try {
-        const { data, error } = await supabase.from('profiles').select('*').eq('id', session.user.id).single();
+        // status/last_seen are intentionally not selectable by clients; own
+        // presence is always visible and the session itself is online.
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('id, username, full_name, avatar_url, phone, birthday, cover_url, bio, rich_status, is_premium, is_bot, privacy_settings')
+          .eq('id', session.user.id)
+          .single();
         if (data && !error) {
           set({
             profile: {
@@ -95,7 +101,7 @@ export const useAuthStore = create<AuthState>()(
               avatar: data.avatar_url,
               phone: data.phone || '',
               birthday: data.birthday || '',
-              isOnline: data.status === 'online',
+              isOnline: true,
               isPremium: data.is_premium,
               isBot: data.is_bot,
               coverUrl: data.cover_url,
@@ -140,7 +146,7 @@ export const useAuthStore = create<AuthState>()(
       const { data, error } = await supabase
         .from('profiles')
         .upsert(dbUpdates, { onConflict: 'id' })
-        .select()
+        .select('id, username, full_name, avatar_url, phone, birthday, cover_url, bio, rich_status, is_premium, is_bot, privacy_settings')
         .single();
 
       if (error) {
@@ -159,7 +165,7 @@ export const useAuthStore = create<AuthState>()(
           avatar: data.avatar_url,
           phone: data.phone || '',
           birthday: data.birthday || '',
-          isOnline: data.status === 'online',
+          isOnline: true,
           isPremium: data.is_premium,
           isBot: data.is_bot,
           coverUrl: data.cover_url,

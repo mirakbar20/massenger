@@ -37,7 +37,7 @@ export default function PrivacySettingsScreen() {
     setIsExporting(true);
     try {
       const [{ data: ownProfile, error: profileError }, { data: memberships, error: membershipError }] = await Promise.all([
-        supabase.from('profiles').select('id,username,full_name,avatar_url,phone,birthday,bio,created_at').eq('id', user.id).maybeSingle(),
+        supabase.from('profiles').select('id,username,full_name,avatar_url,phone,birthday,bio,updated_at').eq('id', user.id).maybeSingle(),
         supabase.from('chat_participants').select('chat_id').eq('user_id', user.id),
       ]);
       if (profileError) throw profileError;
