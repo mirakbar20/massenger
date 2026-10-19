@@ -63,8 +63,7 @@ export default function ProjectsScreen() {
     setActiveRoomId,
     toggleHideRoom,
     toggleRoomWidget,
-    widgets,
-    reorderWidget,
+    saveIntegrations,
   } = useWorkspaceStore();
   const githubIntegration = useIntegrationStore((state) =>
     state.integrations.find((item) => item.id === 'github')
@@ -131,6 +130,16 @@ export default function ProjectsScreen() {
   const currentTasks = useMemo(() => (currentRoomId ? tasks[currentRoomId] || [] : []), [tasks, currentRoomId]);
   const currentFiles = useMemo(() => (currentRoomId ? files[currentRoomId] || [] : []), [files, currentRoomId]);
   const enabledWidgets = useMemo(() => (currentRoomId ? roomWidgets[currentRoomId] || [] : []), [roomWidgets, currentRoomId]);
+
+  const moveWidget = (widgetKey: string, direction: -1 | 1) => {
+    if (!currentRoomId) return;
+    const index = enabledWidgets.indexOf(widgetKey);
+    const nextIndex = index + direction;
+    if (index < 0 || nextIndex < 0 || nextIndex >= enabledWidgets.length) return;
+    const nextWidgets = [...enabledWidgets];
+    [nextWidgets[index], nextWidgets[nextIndex]] = [nextWidgets[nextIndex], nextWidgets[index]];
+    void saveIntegrations(currentRoomId, nextWidgets);
+  };
 
   React.useEffect(() => {
     if (enabledWidgets.includes('drive')) {
@@ -302,10 +311,10 @@ export default function ProjectsScreen() {
           <Text style={[styles.widgetTitle, { color: colors.text }]}>Инспектор Figma</Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Pressable onPress={() => reorderWidget('figma', -1)} hitSlop={8}>
+          <Pressable onPress={() => moveWidget('figma', -1)} hitSlop={8}>
             <Ionicons name="chevron-up" size={16} color={mutedText} />
           </Pressable>
-          <Pressable onPress={() => reorderWidget('figma', 1)} hitSlop={8}>
+          <Pressable onPress={() => moveWidget('figma', 1)} hitSlop={8}>
             <Ionicons name="chevron-down" size={16} color={mutedText} />
           </Pressable>
           <Pressable onPress={() => toggleRoomWidget(currentRoomId, 'figma')}>
@@ -370,10 +379,10 @@ export default function ProjectsScreen() {
             <Text style={[styles.widgetTitle, { color: colors.text }]}>GitHub</Text>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Pressable onPress={() => reorderWidget('github', -1)} hitSlop={8}>
+            <Pressable onPress={() => moveWidget('github', -1)} hitSlop={8}>
               <Ionicons name="chevron-up" size={16} color={mutedText} />
             </Pressable>
-            <Pressable onPress={() => reorderWidget('github', 1)} hitSlop={8}>
+            <Pressable onPress={() => moveWidget('github', 1)} hitSlop={8}>
               <Ionicons name="chevron-down" size={16} color={mutedText} />
             </Pressable>
             <Pressable onPress={() => toggleRoomWidget(currentRoomId, 'github')}>
@@ -411,10 +420,10 @@ export default function ProjectsScreen() {
           <Text style={[styles.widgetTitle, { color: colors.text }]}>Задачи Jira</Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Pressable onPress={() => reorderWidget('jira', -1)} hitSlop={8}>
+          <Pressable onPress={() => moveWidget('jira', -1)} hitSlop={8}>
             <Ionicons name="chevron-up" size={16} color={mutedText} />
           </Pressable>
-          <Pressable onPress={() => reorderWidget('jira', 1)} hitSlop={8}>
+          <Pressable onPress={() => moveWidget('jira', 1)} hitSlop={8}>
             <Ionicons name="chevron-down" size={16} color={mutedText} />
           </Pressable>
           <Pressable onPress={() => toggleRoomWidget(currentRoomId, 'jira')}>
@@ -469,10 +478,10 @@ export default function ProjectsScreen() {
           <Text style={[styles.widgetTitle, { color: colors.text }]}>Файлы Drive</Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Pressable onPress={() => reorderWidget('drive', -1)} hitSlop={8}>
+          <Pressable onPress={() => moveWidget('drive', -1)} hitSlop={8}>
             <Ionicons name="chevron-up" size={16} color={mutedText} />
           </Pressable>
-          <Pressable onPress={() => reorderWidget('drive', 1)} hitSlop={8}>
+          <Pressable onPress={() => moveWidget('drive', 1)} hitSlop={8}>
             <Ionicons name="chevron-down" size={16} color={mutedText} />
           </Pressable>
           <Pressable onPress={() => toggleRoomWidget(currentRoomId, 'drive')}>
@@ -525,10 +534,10 @@ export default function ProjectsScreen() {
           <Text style={[styles.widgetTitle, { color: colors.text }]}>KYC Аудит</Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Pressable onPress={() => reorderWidget('kyc', -1)} hitSlop={8}>
+          <Pressable onPress={() => moveWidget('kyc', -1)} hitSlop={8}>
             <Ionicons name="chevron-up" size={16} color={mutedText} />
           </Pressable>
-          <Pressable onPress={() => reorderWidget('kyc', 1)} hitSlop={8}>
+          <Pressable onPress={() => moveWidget('kyc', 1)} hitSlop={8}>
             <Ionicons name="chevron-down" size={16} color={mutedText} />
           </Pressable>
           <Pressable onPress={() => toggleRoomWidget(currentRoomId, 'kyc')}>
@@ -704,7 +713,7 @@ export default function ProjectsScreen() {
   const renderWidgetsDashboard = () => (
     <ScrollView style={styles.widgetsScroll} contentContainerStyle={styles.widgetsContent} showsVerticalScrollIndicator={false}>
       <Text style={[styles.sectionTitle, { color: colors.primary, marginBottom: 8 }]}>АКТИВНЫЕ ПАНЕЛИ</Text>
-      {widgets.map((widgetKey) => {
+      {enabledWidgets.map((widgetKey) => {
         if (!enabledWidgets.includes(widgetKey)) return null;
         switch (widgetKey) {
           case 'figma': return <React.Fragment key={widgetKey}>{renderFigmaWidget()}</React.Fragment>;
@@ -1112,15 +1121,6 @@ const styles = StyleSheet.create({
     padding: 8,
     borderRadius: 6,
     borderWidth: StyleSheet.hairlineWidth,
-  },
-
-  // Calendar mini
-  calendarGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 2 },
-  calendarCell: {
-    width: `${100 / 7}%`,
-    aspectRatio: 1.1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 
   // Mobile / Tablet TabBar

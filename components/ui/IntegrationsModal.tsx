@@ -8,7 +8,7 @@ import { platformAlert } from '@/lib/platformAlert';
 
 const EMPTY_ARRAY: IntegrationId[] = [];
 
-export type IntegrationId = 'figma' | 'github' | 'jira' | 'gdrive' | 'calendar' | 'kyc';
+export type IntegrationId = 'figma' | 'github' | 'jira' | 'drive' | 'kyc';
 
 export interface IntegrationItem {
   id: IntegrationId;
@@ -26,8 +26,7 @@ const ALL_INTEGRATIONS: IntegrationItem[] = [
   { id: 'figma', title: 'Дизайн Figma', icon: 'logo-figma', isDefaultChecked: true },
   { id: 'github', title: 'Активность GitHub', icon: 'logo-github', isDefaultChecked: true },
   { id: 'jira', title: 'Доска задач Jira', icon: 'albums-outline', isDefaultChecked: true },
-  { id: 'gdrive', title: 'Файлы Google Drive', icon: 'cloud-outline', isDefaultChecked: true },
-  { id: 'calendar', title: 'Календарь встреч', icon: 'calendar-outline', isDefaultChecked: false },
+  { id: 'drive', title: 'Файлы Google Drive', icon: 'cloud-outline', isDefaultChecked: true },
   { id: 'kyc', title: 'KYC Аудит', icon: 'shield-checkmark', isDefaultChecked: false },
 ];
 
