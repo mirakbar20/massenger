@@ -27,6 +27,7 @@ This file intentionally starts empty. Add an item only after the user flow, migr
 - Android arm64 release APK built successfully at `build-output/messenger-release.apk`; this constrained local build skipped the hanging `lintVitalAnalyzeRelease` task and still ran the release packaging pipeline.
 - Push readiness: `expo-notifications` config plugin connected, EAS project id read from `app.json`, `send-notification` hardened (JWT/sender/chat checks, no client `system` type, Expo error handling). Real delivery still requires FCM/APNs credentials and devices; see `PUSH_SETUP.md`.
 - Release readiness: EAS profiles `preview` (APK), `production` (AAB), `production-apk` (APK), remote version source, and `RELEASE_CHECKLIST.md` added.
+- Preview APK `e8267e44-8908-4b12-98bc-2be601b7ed4b` built successfully (`1.1.0`, versionCode `2`) from commit `5c548d9`; rebuild from `HEAD` for the final release.
 - Jira/Linear webhooks now verify standard HMAC signatures (`X-Hub-Signature`, `Linear-Signature`), support classic Jira `?secret=`, and tasks screen refreshes from Realtime broadcasts. See `INTEGRATIONS_SETUP.md`.
 - Two-device call QA checklist added in `CALL_QA.md`; native screen share and push-call verification remain blocked by devices/credentials.
 

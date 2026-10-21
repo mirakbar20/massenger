@@ -1,6 +1,6 @@
 # Release checklist — Messenger 1.1.0
 
-Дата: 19.10.2026  
+Дата: 19.10.2026, обновлено 21.10.2026  
 EAS project: `@sasha_80574/messenger-app` (`e08de257-0e11-47c6-aaa9-a1dcebedfef3`)  
 App ID: `com.messenger.app`  
 Схема: `messengerapp`
@@ -9,7 +9,10 @@ App ID: `com.messenger.app`
 
 - [x] `npm run typecheck` проходит.
 - [x] `scripts/verify-supabase-chat-schema.ps1` проходит на production.
-- [x] Миграции `202610190001`–`202610190004` применены.
+- [x] Миграции `202610190001`–`202610190004` применены через SQL.
+  ⚠️ `supabase_migrations.schema_migrations` содержит только старые CLI-записи и не перечисляет эти
+  четыре миграции. Не запускать `supabase db push` вслепую; либо применять идемпотентный SQL повторно,
+  либо сначала сверить историю миграций с production.
 - [x] Presence скрывается на уровне БД; heartbeat работает.
 - [x] Push-код готов: `expo-notifications` plugin, project ID из `app.json`, Edge Function v5.
 - [x] EAS-профили: `preview` (APK), `production` (AAB), `production-apk` (APK).
@@ -79,6 +82,16 @@ Classic Jira webhook без подписи использует `?secret=...`. �
 npx eas build -p android --profile preview
 ```
 
+Последняя успешная preview-сборка:
+
+- build ID: `e8267e44-8908-4b12-98bc-2be601b7ed4b`
+- версия: `1.1.0`, versionCode `2`
+- commit: `5c548d9` (push/release config; webhook/tasks changes из `706313c` в этот APK не входят)
+- APK: https://expo.dev/artifacts/eas/CVqGHolatSSJpe7pejQCu3viDXk8-JKLt7HXiXJY8qI.apk
+- сборка завершена 21.10.2026.
+
+Для финального релиза пересобрать APK/AAB из текущего `HEAD` (`706313c` или новее).
+
 ### Production AAB для Google Play
 
 ```text
@@ -144,10 +157,18 @@ npx eas build -p ios --profile production
 5. Supabase PAT ещё активен; отозвать после последних backend-изменений.
 6. Корневые `ROADMAP.md`, `xcx/`, APK — решение владельца: удалить или архивировать.
 
-## 10. Проверки, выполненные 19.10.2026
+## 10. Проверки, выполненные 19–21.10.2026
 
 - `npx expo prebuild --platform android --no-install` — успешно; `expo-notifications` plugin применён.
 - `npx expo config --type public` — project ID и plugins корректны.
-- Edge Function `send-notification` v5: `401` без JWT, `400` для `type=system`, `400` без `messageId`,
+- Edge Function `send-notification`: `401` без JWT, `400` для `type=system`, `400` без `messageId`,
   `200 No push tokens found` для валидного сообщения.
+- EAS preview APK `e8267e44-8908-4b12-98bc-2be601b7ed4b` — успешно, `1.1.0` / versionCode `2`.
+- Jira/Linear: валидная HMAC-подпись — `200`, неверная — `401`; Realtime-подписчик получил оба
+  broadcast; временные секреты удалены.
+- `get_presence` и `get_presence_visibility` работают после reload schema cache; анонимный вызов
+  `get_presence` — `401`.
+- Storage: `chat-media` public, `project-files` private.
+- `push_tokens` пуст (ожидаемо без FCM/APNs).
 - `npm run typecheck` — успешно.
+- Production-звонки `d2f86143-…` (`active`) и `c8fe2d00-…` (`ringing`) не изменялись.

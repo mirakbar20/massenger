@@ -426,3 +426,10 @@ E2E Phase 3 (Expo web, QA Alice/Bob):
    удаляет, чтобы не трогать файлы вне репозитория.
 7. **PAT Supabase** использован для миграций и проверок; его нужно отозвать в dashboard
    (https://supabase.com/dashboard/account/tokens) после завершения работ. В файлы он не записан.
+8. ✅ **21.10.2026 preview APK собран на EAS**: build `e8267e44-8908-4b12-98bc-2be601b7ed4b`,
+   версия `1.1.0`, versionCode `2`, commit `5c548d9`. Сборка включает push/release config, но не
+   последующие webhook/tasks изменения (`706313c`); для финального релиза нужна пересборка из `HEAD`.
+9. ⚠️ **История миграций в production неполная**: `supabase_migrations.schema_migrations` содержит
+   только старые CLI-записи и не перечисляет `202610190001`–`202610190004` (они применены SQL-ом).
+   Не запускать `supabase db push` без сверки; новые миграции идемпотентны, но старые локальные файлы
+   могут быть destructive.
