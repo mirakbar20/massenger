@@ -106,9 +106,9 @@ export default function TabLayout() {
           backgroundColor: 'transparent',
           borderTopColor: colors.tabBarBorder,
           borderTopWidth: StyleSheet.hairlineWidth,
-          height: 58 + Math.max(insets.bottom, 8),
+          height: 64 + Math.max(insets.bottom, 8),
           paddingBottom: Math.max(insets.bottom, 8),
-          paddingTop: 8,
+          paddingTop: 10,
           maxWidth: 640,
           alignSelf: 'center',
           width: '100%',
@@ -124,9 +124,9 @@ export default function TabLayout() {
           />
         ),
         tabBarLabelStyle: {
-          fontSize: Layout.fontSize.xs,
+          fontSize: 12,
           fontWeight: '600',
-          marginTop: 2,
+          marginTop: 3,
           // На web RNW сжимал подпись до 7px (overflow:hidden + flexShrink),
           // и нижняя половина названий вкладок обрезалась.
           flexShrink: 0,

@@ -7,6 +7,7 @@
   "chats": {
     "title": "चैट्स",
     "search": "चैट्स खोजें...",
+    "search_placeholder": "चैट्स या @username खोजें",
     "filter_all": "सभी",
     "filter_personal": "व्यक्तिगत",
     "filter_groups": "समूह",

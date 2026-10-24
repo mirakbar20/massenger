@@ -7,6 +7,7 @@
   "chats": {
     "title": "聊天",
     "search": "搜索聊天...",
+    "search_placeholder": "搜索聊天或 @用户名",
     "filter_all": "全部",
     "filter_personal": "个人",
     "filter_groups": "群组",

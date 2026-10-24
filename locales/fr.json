@@ -7,6 +7,7 @@
   "chats": {
     "title": "Discussions",
     "search": "Rechercher...",
+    "search_placeholder": "Chercher des discussions ou @username",
     "filter_all": "Tous",
     "filter_personal": "Personnel",
     "filter_groups": "Groupes",

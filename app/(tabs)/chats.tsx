@@ -28,6 +28,7 @@ import { supabase } from '@/lib/supabase';
 import { useTranslation } from 'react-i18next';
 import { platformAlert } from '@/lib/platformAlert';
 import * as Haptics from 'expo-haptics';
+import { useHaptics } from '@/hooks/useHaptics';
 import { useResponsive } from '@/hooks/useResponsive';
 
 interface SearchResult {
@@ -39,7 +40,8 @@ interface SearchResult {
 }
 
 export default function ChatsScreen() {
-  const { colors } = useAppTheme();
+  const { colors, isDark } = useAppTheme();
+  const { trigger: haptic } = useHaptics();
   const {
     width,
     isDesktop: showDesktopSplit,
@@ -409,7 +411,15 @@ export default function ChatsScreen() {
   );
 
   const renderHeader = () => (
-    <GlassSurface style={[styles.headerShell, isWide ? styles.headerWide : undefined]} intensity={42}>
+    <GlassSurface
+      style={[
+        styles.headerShell,
+        // Фиксированный белый бордер был невидим в светлой теме.
+        { borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.08)' },
+        isWide ? styles.headerWide : undefined,
+      ]}
+      intensity={42}
+    >
       <View style={styles.headerTop}>
         <View style={styles.titleBlock}>
           <Text style={[styles.title, { color: colors.text }]}>{t('chats.title')}</Text>
@@ -418,19 +428,31 @@ export default function ChatsScreen() {
           </Text>
         </View>
         <View style={styles.headerActions}>
-          <Pressable 
-            style={[styles.headerButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          <Pressable
+            style={({ pressed }) => [
+              styles.headerButton,
+              { backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
+              pressed && { transform: [{ scale: 0.94 }], opacity: 0.85 },
+            ]}
             onPress={() => router.push('/bot-father')}
             hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Мастер создания ботов"
           >
-            <Ionicons name="hardware-chip-outline" size={24} color={colors.primary} />
+            <Ionicons name="sparkles-outline" size={21} color={colors.primary} />
           </Pressable>
-          <Pressable 
-            style={[styles.headerButton, { backgroundColor: colors.primary, borderColor: colors.primary }]}
+          <Pressable
+            style={({ pressed }) => [
+              styles.headerButton,
+              { backgroundColor: colors.primary, borderColor: 'transparent' },
+              pressed && { transform: [{ scale: 0.94 }], opacity: 0.9 },
+            ]}
             onPress={() => router.push('/create-group')}
             hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Создать новый чат"
           >
-            <Ionicons name="create-outline" size={24} color={colors.onPrimary} />
+            <Ionicons name="add" size={24} color={colors.onPrimary} />
           </Pressable>
         </View>
       </View>
@@ -438,7 +460,8 @@ export default function ChatsScreen() {
         <SearchBar
           value={searchQuery}
           onChangeText={handleSearchChange}
-          placeholder={t('chats.search') + ' или @username'}
+          placeholder={t('chats.search_placeholder')}
+          style={{ borderRadius: Layout.radius.full }}
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filtersRow} contentContainerStyle={styles.filtersContainer}>
           {([
@@ -446,10 +469,19 @@ export default function ChatsScreen() {
             ...folders.map((folder) => ({ key: `folder:${folder.id}` as const, label: folder.name })),
             { key: 'unread' as const, label: t('chats.filter_unread') },
           ]).map(f => (
-            <Pressable 
+            <Pressable
               key={f.key}
-              style={[styles.filterChip, { backgroundColor: colors.surface, borderColor: colors.border }, filter === f.key && { backgroundColor: colors.primary, borderColor: colors.primary }]}
-              onPress={() => setFilter(f.key)}
+              style={({ pressed }) => [
+                styles.filterChip,
+                filter === f.key ? { backgroundColor: colors.primary } : { backgroundColor: colors.surfaceSecondary },
+                pressed && { opacity: 0.75 },
+              ]}
+              onPress={() => {
+                haptic('selection');
+                setFilter(f.key);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: filter === f.key }}
             >
               <Text style={[styles.filterText, { color: colors.textSecondary }, filter === f.key && { color: colors.onPrimary, fontWeight: Layout.fontWeight.semibold }]}>
                 {f.label}
@@ -457,7 +489,11 @@ export default function ChatsScreen() {
             </Pressable>
           ))}
           <Pressable
-            style={[styles.filterChip, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            style={({ pressed }) => [
+              styles.filterChip,
+              { backgroundColor: colors.surfaceSecondary },
+              pressed && { opacity: 0.75 },
+            ]}
             onPress={() => router.push('/settings/folders')}
             hitSlop={8}
             accessibilityRole="button"
@@ -648,7 +684,7 @@ const styles = StyleSheet.create({
     // 28 → 16: панель под заголовком/поиском была заметно «толще», чем в Telegram.
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.16)',
+    // Цвет бордера задаётся по теме при рендере (renderHeader).
   },
   listWide: {
     width: '100%',
@@ -670,7 +706,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: Layout.spacing.lg,
+    // Один гаттер с поиском и чипами ниже (20): раньше заголовок стоял на 16 и «плясал».
+    paddingHorizontal: Layout.spacing.xl,
     marginBottom: Layout.spacing.md,
   },
   titleBlock: {
@@ -684,6 +721,8 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 13,
     fontWeight: '500',
+    // Счётчики («3 непрочитанных») не должны дёргаться при смене цифр.
+    fontVariant: ['tabular-nums'],
   },
   headerActions: {
     flexDirection: 'row',
@@ -691,9 +730,10 @@ const styles = StyleSheet.create({
     gap: Layout.spacing.sm,
   },
   headerButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 40,
+    height: 40,
+    // Круглые, как в системных шапках: 40 × 2 = 20 радиус.
+    borderRadius: 20,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
@@ -797,10 +837,11 @@ const styles = StyleSheet.create({
   },
   filterChip: {
     // Компактные табы, как папки в Telegram: ~34px вместо 40.
-    paddingHorizontal: Layout.spacing.xl,
+    // Ребро несёт заливка (surfaceSecondary/primary), а не бордер —
+    // на стеклянной шапке без рамок чипы выглядят бесшовно.
+    paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: Layout.radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   filterText: {
     fontSize: 14,

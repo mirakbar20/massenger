@@ -7,6 +7,7 @@
   "chats": {
     "title": "Chats",
     "search": "Buscar chats...",
+    "search_placeholder": "Buscar chats o @username",
     "filter_all": "Todos",
     "filter_personal": "Personal",
     "filter_groups": "Grupos",
