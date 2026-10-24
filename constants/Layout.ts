@@ -140,12 +140,14 @@ export const Layout: LayoutType = {
   chatInputMinHeight: 44,
   chatInputMaxHeight: 120,
 
-  // Web responsive breakpoints
+  // Web responsive breakpoints (also mirrored by hooks/useResponsive.ts)
   breakpoints: {
-    sm: 640,
+    xs: 360,
+    sm: 600,
     md: 768,
     lg: 1024,
     xl: 1280,
+    '2xl': 1600,
   },
 };
 

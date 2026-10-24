@@ -285,7 +285,16 @@ export default function RootLayout() {
       >
         <BottomSheetModalProvider>
           <AppLock>
-            <Stack screenOptions={{ headerShown: false }}>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                animation: 'slide_from_right',
+                animationDuration: 240,
+                gestureEnabled: true,
+                fullScreenGestureEnabled: true,
+                contentStyle: { backgroundColor: isDark ? '#0B0F16' : '#F5F7FB' },
+              }}
+            >
               <Stack.Screen name="index" options={{ animation: 'fade' }} />
               <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
               <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
@@ -293,7 +302,16 @@ export default function RootLayout() {
                 name="chat/[id]"
                 options={{
                   animation: 'slide_from_right',
+                  animationDuration: 220,
                 }}
+              />
+              <Stack.Screen
+                name="call/[id]"
+                options={{ animation: 'slide_from_bottom', gestureEnabled: false }}
+              />
+              <Stack.Screen
+                name="call/incoming"
+                options={{ animation: 'slide_from_bottom', gestureEnabled: false }}
               />
               <Stack.Screen
                 name="settings/language"

@@ -5,10 +5,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { router, usePathname } from 'expo-router';
+import { useResponsive } from '@/hooks/useResponsive';
 
 export function GlobalSidebar() {
   const { colors } = useAppTheme();
   const pathname = usePathname();
+  const { sidebarWidth } = useResponsive();
   const { t } = useTranslation();
 
   const navItems = [
@@ -24,8 +26,19 @@ export function GlobalSidebar() {
     { name: t('sidebar.settings'), icon: 'settings' as const, path: '/(tabs)/profile' },
   ];
 
+  // expo-router strips route groups such as `(tabs)` from usePathname() on
+  // web. Normalize here so the desktop rail highlights the right item on both
+  // native and web instead of only matching the literal group path.
+  const isRouteActive = (itemPath: string) => {
+    const normalized = itemPath.replace('/(tabs)', '');
+    if (normalized === '/chats') {
+      return pathname === '/chats' || pathname.startsWith('/chat/');
+    }
+    return pathname === normalized || pathname.startsWith(`${normalized}/`);
+  };
+
   return (
-    <View style={[styles.container, { backgroundColor: colors.surface, borderRightColor: colors.border }]}>
+    <View style={[styles.container, { width: sidebarWidth, backgroundColor: colors.surface, borderRightColor: colors.border }]}>
       {/* App Header */}
       <View style={styles.header}>
         <View style={styles.trafficLights}>
@@ -35,7 +48,7 @@ export function GlobalSidebar() {
       {/* Main Nav */}
       <View style={styles.navSection}>
         {navItems.map((item, index) => {
-          const isActive = pathname.startsWith(item.path);
+          const isActive = isRouteActive(item.path);
           return (
             <Pressable 
               key={index} 
@@ -63,7 +76,7 @@ export function GlobalSidebar() {
       {/* Bottom Nav */}
       <View style={styles.bottomSection}>
         {bottomItems.map((item, index) => {
-          const isActive = pathname.startsWith(item.path);
+          const isActive = isRouteActive(item.path);
           return (
             <Pressable 
               key={index} 
@@ -85,7 +98,6 @@ export function GlobalSidebar() {
 
 const styles = StyleSheet.create({
   container: {
-    width: 240,
     height: '100%',
     borderRightWidth: 1,
     paddingVertical: Layout.spacing.md,

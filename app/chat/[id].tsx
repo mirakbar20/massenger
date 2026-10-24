@@ -10,7 +10,6 @@ import {
   Platform,
   Pressable,
   KeyboardAvoidingView,
-  useWindowDimensions,
   FlatList,
   TextInput,
   Modal,
@@ -26,7 +25,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
-import { Avatar, MessageBubble, ChatInput, SmartReplies, WidgetsPanel, ChatListColumn, StickerMakerModal, GifPickerModal, ReactionPicker, GroupSettingsSheet, GlassSurface, VideoNoteRecorder } from '@/components/ui';
+import { Avatar, MessageBubble, ChatInput, SmartReplies, WidgetsPanel, ChatListColumn, GlobalSidebar, StickerMakerModal, GifPickerModal, ReactionPicker, GroupSettingsSheet, GlassSurface, VideoNoteRecorder, ScreenTransition } from '@/components/ui';
 import { ChronoMessageBubble } from '@/components/ui/ChronoMessageBubble';
 import type { Message } from '@/types';
 import { BottomSheetModal, BottomSheetView, BottomSheetBackdrop } from '@gorhom/bottom-sheet';
@@ -43,12 +42,19 @@ import { supabase } from '@/lib/supabase';
 import { translateText } from '@/utils/translation';
 import { WallpaperPicker } from '@/components/ui/WallpaperPicker';
 import { UserProfileSheet } from '@/components/ui/UserProfileSheet';
+import { useResponsive } from '@/hooks/useResponsive';
 
 export default function ChatRoomScreen() {
   const { id } = useLocalSearchParams();
   const { colors, isDark } = useAppTheme();
-  const { width } = useWindowDimensions();
-  const isDesktop = Platform.OS === 'web' && width >= 1024;
+  const {
+    width,
+    showGlobalSidebar,
+    showChatListPane,
+    showWidgetsPanel,
+    chatMaxWidth,
+  } = useResponsive();
+  const isCompactHeader = width < 420;
   
   // Zustand Store
   const user = useAuthStore((state) => state.user);
@@ -103,6 +109,9 @@ export default function ChatRoomScreen() {
   // Keeps the list pinned to the newest message only while the user is at the
   // bottom, so reading history is never interrupted by an incoming message.
   const listAtBottomRef = useRef(true);
+  // Новая порция сообщений должна докручиваться плавно, а первичная
+  // загрузка/подгрузка истории — без анимации, иначе список «прыгает».
+  const previousMessageCountRef = useRef(0);
   // Экран в фокусе? Нужно, чтобы не отмечать прочитанным чат, который
   // остался смонтированным под другим экраном или в фоне.
   const isChatFocusedRef = useRef(false);
@@ -118,9 +127,14 @@ export default function ChatRoomScreen() {
   };
 
   const handleListContentChange = () => {
+    const nextCount = messages.length;
+    const shouldAnimate = listAtBottomRef.current
+      && previousMessageCountRef.current > 0
+      && nextCount > previousMessageCountRef.current;
     if (listAtBottomRef.current) {
-      flatListRef.current?.scrollToEnd({ animated: false });
+      flatListRef.current?.scrollToEnd({ animated: shouldAnimate });
     }
+    previousMessageCountRef.current = nextCount;
   };
   
   const [sentiment, setSentiment] = useState<ChatSentiment>('neutral');
@@ -200,10 +214,12 @@ export default function ChatRoomScreen() {
         }
         
         // Haptic Feedback
-        if (newSentiment === 'urgent') {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-        } else if (newestMsg.senderId !== user?.id) {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        if (Platform.OS !== 'web') {
+          if (newSentiment === 'urgent') {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+          } else if (newestMsg.senderId !== user?.id) {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          }
         }
       }
     }
@@ -862,6 +878,7 @@ export default function ChatRoomScreen() {
   }
 
   return (
+    <ScreenTransition>
     <View style={[styles.container, { backgroundColor: chatWallpaper ? 'transparent' : (isDark ? '#17212B' : '#F5F5F5') }]}>
       {/* Wallpaper Background */}
       {chatWallpaper && (
@@ -874,10 +891,15 @@ export default function ChatRoomScreen() {
       )}
       <SafeAreaView style={{ flex: 1 }}>
         <View style={{ flex: 1, flexDirection: 'row' }}>
-        {isDesktop && <ChatListColumn />}
+        {showGlobalSidebar && <GlobalSidebar />}
+        {showChatListPane && <ChatListColumn />}
         
+        <View style={[styles.chatColumn, showChatListPane && styles.chatColumnDesktop]}>
         <KeyboardAvoidingView
-          style={styles.keyboardView}
+          style={[
+            styles.keyboardView,
+            showChatListPane && { maxWidth: chatMaxWidth, width: '100%' },
+          ]}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
         >
@@ -931,9 +953,11 @@ export default function ChatRoomScreen() {
                 <Ionicons name={isMaskingEnabled ? "eye-off" : "eye"} size={21} color={isMaskingEnabled ? "#FF3B30" : colors.primary} />
               </Pressable>
             )}
-            <Pressable style={styles.headerActionButton} hitSlop={6} onPress={handlePresentModalPress}>
-              <Ionicons name="sparkles" size={21} color="#A855F7" />
-            </Pressable>
+            {!isCompactHeader && (
+              <Pressable style={styles.headerActionButton} hitSlop={6} onPress={handlePresentModalPress}>
+                <Ionicons name="sparkles" size={21} color="#A855F7" />
+              </Pressable>
+            )}
             <Pressable style={styles.headerActionButton} hitSlop={6} onPress={() => handleStartCall('voice')}>
               <Ionicons name="call-outline" size={21} color={colors.primary} />
             </Pressable>
@@ -1016,7 +1040,7 @@ export default function ChatRoomScreen() {
               });
             }, 100);
           }}
-          contentContainerStyle={styles.messageList}
+          contentContainerStyle={[styles.messageList, showChatListPane && styles.messageListDesktop]}
           showsVerticalScrollIndicator={false}
           keyboardDismissMode="interactive"
           ListEmptyComponent={
@@ -1161,8 +1185,9 @@ export default function ChatRoomScreen() {
             onOpenVideoNote={() => setIsVideoNoteVisible(true)}
           />
         </KeyboardAvoidingView>
+        </View>
         
-        {isDesktop && <WidgetsPanel chatId={id as string} onClose={() => {}} />}
+        {showWidgetsPanel && <WidgetsPanel chatId={id as string} onClose={() => {}} />}
       </View>
 
       <VideoNoteRecorder
@@ -1430,6 +1455,7 @@ export default function ChatRoomScreen() {
 
       </SafeAreaView>
     </View>
+    </ScreenTransition>
   );
 }
 
@@ -1439,6 +1465,13 @@ const styles = StyleSheet.create({
   },
   keyboardView: {
     flex: 1,
+  },
+  chatColumn: {
+    flex: 1,
+    minWidth: 0,
+  },
+  chatColumnDesktop: {
+    alignItems: 'center',
   },
   wallpaperBackground: {
     ...StyleSheet.absoluteFill,
@@ -1529,6 +1562,10 @@ const styles = StyleSheet.create({
   },
   messageList: {
     paddingVertical: Layout.spacing.md,
+  },
+  messageListDesktop: {
+    paddingHorizontal: Layout.spacing.md,
+    paddingBottom: Layout.spacing.sm,
   },
   listContent: {
     paddingBottom: Layout.spacing.lg,

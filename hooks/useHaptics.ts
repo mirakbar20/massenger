@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Platform } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { AccessibilityInfo } from 'react-native';
@@ -28,7 +29,9 @@ export function useHaptics() {
   const reduceMotion = userReduceMotion || systemReduceMotion;
 
   const trigger = (style: HapticStyle) => {
-    if (!vibrationEnabled || reduceMotion) return;
+    // Web has no native haptics; navigator.vibrate is blocked until a user
+    // gesture and otherwise just adds console noise.
+    if (Platform.OS === 'web' || !vibrationEnabled || reduceMotion) return;
     
     try {
       switch (style) {

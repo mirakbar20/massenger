@@ -11,7 +11,6 @@ import {
   Pressable,
   ScrollView,
   ActivityIndicator,
-  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
@@ -29,6 +28,7 @@ import { supabase } from '@/lib/supabase';
 import { useTranslation } from 'react-i18next';
 import { platformAlert } from '@/lib/platformAlert';
 import * as Haptics from 'expo-haptics';
+import { useResponsive } from '@/hooks/useResponsive';
 
 interface SearchResult {
   id: string;
@@ -40,7 +40,11 @@ interface SearchResult {
 
 export default function ChatsScreen() {
   const { colors } = useAppTheme();
-  const { width } = useWindowDimensions();
+  const {
+    width,
+    isDesktop: showDesktopSplit,
+    listPaneWidth,
+  } = useResponsive();
   const isWide = width >= 700;
   const [searchQuery, setSearchQuery] = useState('');
   const { t } = useTranslation();
@@ -385,6 +389,25 @@ export default function ChatsScreen() {
       ? `${unreadTotal} ${pluralRu(unreadTotal, ['непрочитанное', 'непрочитанных', 'непрочитанных'])}`
       : `${chats.length} ${pluralRu(chats.length, ['диалог', 'диалога', 'диалогов'])}`;
 
+  const renderDesktopWelcome = () => (
+    <View style={[styles.desktopWelcome, { borderLeftColor: colors.border }]}>
+      <View style={[styles.desktopWelcomeIcon, { backgroundColor: colors.primary + '14', borderColor: colors.primary + '35' }]}>
+        <Ionicons name="paper-plane-outline" size={42} color={colors.primary} />
+      </View>
+      <Text style={[styles.desktopWelcomeTitle, { color: colors.text }]}>Выберите чат</Text>
+      <Text style={[styles.desktopWelcomeText, { color: colors.textSecondary }]}>
+        Откройте диалог слева или начните новый разговор. Здесь появится история сообщений.
+      </Text>
+      <Pressable
+        style={[styles.desktopWelcomeButton, { backgroundColor: colors.primary }]}
+        onPress={() => router.push('/create-group')}
+      >
+        <Ionicons name="add" size={18} color={colors.onPrimary} />
+        <Text style={[styles.desktopWelcomeButtonText, { color: colors.onPrimary }]}>Новый чат</Text>
+      </Pressable>
+    </View>
+  );
+
   const renderHeader = () => (
     <GlassSurface style={[styles.headerShell, isWide ? styles.headerWide : undefined]} intensity={42}>
       <View style={styles.headerTop}>
@@ -491,9 +514,23 @@ export default function ChatsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+      <View style={[styles.contentRow, showDesktopSplit && styles.contentRowDesktop]}>
+        <View
+          style={[
+            styles.listPane,
+            showDesktopSplit && {
+              width: listPaneWidth,
+              flexBasis: listPaneWidth,
+              flexGrow: 0,
+              flexShrink: 0,
+              borderRightWidth: StyleSheet.hairlineWidth,
+              borderRightColor: colors.border,
+            },
+          ]}
+        >
       <FlashList
         data={filteredChats}
-        style={isWide ? styles.listWide : undefined}
+        style={!showDesktopSplit && isWide ? styles.listWide : styles.listFill}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <ChatListItem
@@ -536,6 +573,9 @@ onDelete={(chatId) => {
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={renderEmptyState}
       />
+        </View>
+        {showDesktopSplit && renderDesktopWelcome()}
+      </View>
     </SafeAreaView>
   );
 }
@@ -543,6 +583,59 @@ onDelete={(chatId) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  contentRow: {
+    flex: 1,
+  },
+  contentRowDesktop: {
+    flexDirection: 'row',
+  },
+  listPane: {
+    flex: 1,
+    minWidth: 0,
+  },
+  listFill: {
+    flex: 1,
+  },
+  desktopWelcome: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Layout.spacing['3xl'],
+    borderLeftWidth: StyleSheet.hairlineWidth,
+  },
+  desktopWelcomeIcon: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Layout.spacing.xl,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  desktopWelcomeTitle: {
+    fontSize: 22,
+    fontWeight: Layout.fontWeight.bold,
+    marginBottom: Layout.spacing.sm,
+  },
+  desktopWelcomeText: {
+    maxWidth: 360,
+    textAlign: 'center',
+    fontSize: 14,
+    lineHeight: 21,
+    marginBottom: Layout.spacing.xl,
+  },
+  desktopWelcomeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: Layout.spacing.xl,
+    paddingVertical: 11,
+    borderRadius: Layout.radius.full,
+  },
+  desktopWelcomeButtonText: {
+    fontSize: 14,
+    fontWeight: Layout.fontWeight.semibold,
   },
   headerWide: {
     width: '100%',

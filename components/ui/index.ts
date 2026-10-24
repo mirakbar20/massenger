@@ -26,3 +26,4 @@ export { CallControls } from './CallControls';
 export { UserProfileSheet } from './UserProfileSheet';
 export { ReactionPicker } from './ReactionPicker';
 export { GlassSurface } from './GlassSurface';
+export { ScreenTransition } from './ScreenTransition';

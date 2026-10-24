@@ -21,6 +21,13 @@ import { platformAlert } from '@/lib/platformAlert';
 import { useHaptics, pressedStyle } from '@/hooks/useHaptics';
 import { GlassSurface } from './GlassSurface';
 import { useChatStore } from '@/store/useChatStore';
+import { useAnimationsDisabled } from '@/hooks/useReduceMotion';
+import Animated, {
+  FadeIn,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import {
   RecordingPresets,
   requestRecordingPermissionsAsync,
@@ -59,7 +66,12 @@ const QUICK_EMOJIS = [
 export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenStickerMaker, onOpenGifPicker, onOpenVideoNote, replyingToMessage, onCancelReply, editingMessage, onCancelEdit, onEditConfirm, onSendAudio }: ChatInputProps) {
   const { colors } = useAppTheme();
   const { trigger } = useHaptics();
+  const reduceMotion = useAnimationsDisabled();
   const isOnline = useChatStore((state) => state.isOnline);
+  const sendScale = useSharedValue(1);
+  const sendButtonStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: sendScale.value }],
+  }));
   // Начинаем с сохранённого черновика, чтобы не затереть его пустым значением
   // на первом рендере после возврата в чат.
   const [text, setText] = useState(() =>
@@ -106,11 +118,35 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
       
       onSend(msg);
       updateText('');
+      trigger('light');
 
       if (msg.includes('@NexusAI')) {
         console.log('Intercepted @NexusAI mention. Sending to AI server...');
       }
     }
+  };
+
+  const handleInputKeyPress = (event: any) => {
+    // Telegram desktop behavior: Enter sends, Shift+Enter inserts a newline.
+    if (Platform.OS !== 'web') return;
+    // react-native-web passes the DOM event itself; React DOM exposes it as
+    // `nativeEvent`. Accept both so the handler survives either shape.
+    const keyEvent = event?.nativeEvent ?? event;
+    // Never send while an IME is composing (Cyrillic, CJK, dead keys): Enter
+    // there confirms the composition, not the message.
+    if (keyEvent?.isComposing) return;
+    if (keyEvent?.key !== 'Enter' || keyEvent?.shiftKey) return;
+    event.preventDefault?.();
+    handleSend();
+  };
+
+  const animateSendPress = (pressed: boolean) => {
+    if (reduceMotion) return;
+    sendScale.value = withSpring(pressed ? 0.86 : 1, {
+      damping: 18,
+      stiffness: 320,
+      mass: 0.6,
+    });
   };
 
   const handleLongPress = () => {
@@ -342,8 +378,10 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
             placeholderTextColor={colors.textTertiary}
             value={text}
             onChangeText={updateText}
+            onKeyPress={handleInputKeyPress}
             multiline
             maxLength={1000}
+            accessibilityLabel="Поле сообщения"
           />
         )}
         {!isRecording && (
@@ -361,22 +399,38 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
       </View>
 
       {text.trim() ? (
-        <TouchableOpacity
-          style={[styles.sendButton, { backgroundColor: editingMessage ? '#F59E0B' : colors.primary }]}
-          activeOpacity={0.7}
-          onPress={handleSend}
+        <Animated.View
+          entering={reduceMotion ? undefined : FadeIn.duration(120)}
+          style={[styles.sendButtonWrap, sendButtonStyle]}
         >
-          <Ionicons name={editingMessage ? "checkmark" : "arrow-up"} size={20} color="#FFFFFF" />
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.sendButton, { backgroundColor: editingMessage ? '#F59E0B' : colors.primary }]}
+            activeOpacity={0.7}
+            onPress={handleSend}
+            onPressIn={() => animateSendPress(true)}
+            onPressOut={() => animateSendPress(false)}
+            accessibilityRole="button"
+            accessibilityLabel={editingMessage ? 'Сохранить изменения' : 'Отправить сообщение'}
+          >
+            <Ionicons name={editingMessage ? "checkmark" : "arrow-up"} size={20} color="#FFFFFF" />
+          </TouchableOpacity>
+        </Animated.View>
       ) : (
-        <TouchableOpacity
-          style={[styles.micButton, isRecording && { backgroundColor: '#FF3B30' }]}
-          activeOpacity={0.7}
-          onPressIn={handleMicPressIn}
-          onPressOut={handleMicPressOut}
+        <Animated.View
+          entering={reduceMotion ? undefined : FadeIn.duration(120)}
+          style={styles.sendButtonWrap}
         >
-          <Ionicons name="mic-outline" size={24} color={isRecording ? "#FFF" : colors.primary} />
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.micButton, isRecording && { backgroundColor: '#FF3B30' }]}
+            activeOpacity={0.7}
+            onPressIn={handleMicPressIn}
+            onPressOut={handleMicPressOut}
+            accessibilityRole="button"
+            accessibilityLabel={isRecording ? 'Закончить запись' : 'Записать голосовое сообщение'}
+          >
+            <Ionicons name="mic-outline" size={24} color={isRecording ? "#FFF" : colors.primary} />
+          </TouchableOpacity>
+        </Animated.View>
       )}
       </View>
     </GlassSurface>
@@ -492,14 +546,16 @@ const styles = StyleSheet.create({
   emojiText: {
     fontSize: 25,
   },
+  sendButtonWrap: {
+    marginLeft: Layout.spacing.sm,
+    marginBottom: 2,
+  },
   sendButton: {
     width: 44,
     height: 44,
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: Layout.spacing.sm,
-    marginBottom: 2,
   },
   micButton: {
     width: 44,
@@ -507,8 +563,6 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: Layout.spacing.sm,
-    marginBottom: 2,
   },
   recordingContainer: {
     flex: 1,

@@ -3,9 +3,10 @@
 // ============================================================
 
 import React from 'react';
-import { View, Text, StyleSheet, Pressable, Platform, ScrollView, Linking } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Platform, ScrollView, Linking, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeInUp } from 'react-native-reanimated';
+import { useAnimationsDisabled } from '@/hooks/useReduceMotion';
 
 const AnimatedImage = Animated.createAnimatedComponent(Image);
 import { Swipeable } from 'react-native-gesture-handler';
@@ -177,6 +178,11 @@ export const MessageBubble = React.memo(function MessageBubble({
   onRetry,
 }: MessageBubbleProps) {
   const { colors, isDark } = useAppTheme();
+  const { width: screenWidth } = useWindowDimensions();
+  const animationsDisabled = useAnimationsDisabled();
+  // На широком экране не растягиваем пузырь на пол-монитора: Telegram
+  // держит комфортную ширину чтения, а не 78% от 4K.
+  const bubbleMaxWidth: number | `${number}%` = screenWidth >= 1024 ? 560 : '78%';
   const [isRevealed, setIsRevealed] = React.useState(false);
   const [isMediaRevealed, setIsMediaRevealed] = React.useState(false);
   const {
@@ -250,7 +256,7 @@ export const MessageBubble = React.memo(function MessageBubble({
 
   return (
     <Animated.View
-      entering={FadeInDown.duration(200).springify()}
+      entering={animationsDisabled ? undefined : FadeInUp.duration(180).easing(Easing.out(Easing.cubic))}
       style={[
         styles.container,
         isOwn ? styles.containerOwn : styles.containerOther,
@@ -266,7 +272,7 @@ export const MessageBubble = React.memo(function MessageBubble({
         </View>
       )}
       
-      <View style={[styles.bubbleWrapper, isOwn ? styles.bubbleWrapperOwn : styles.bubbleWrapperOther]}>
+      <View style={[styles.bubbleWrapper, { maxWidth: bubbleMaxWidth }, isOwn ? styles.bubbleWrapperOwn : styles.bubbleWrapperOther]}>
         <Swipeable
           renderLeftActions={renderLeftActions}
           onSwipeableOpen={(direction) => {
@@ -542,12 +548,17 @@ export const MessageBubble = React.memo(function MessageBubble({
                 </>
               )}
               {isOwn && message.status !== 'pending' && message.status !== 'failed' && (
-                <Ionicons
-                  name={message.status === 'read' ? 'checkmark-done' : 'checkmark'}
-                  size={14}
-                  color={message.status === 'read' ? '#4ADE80' : 'rgba(255,255,255,0.75)'}
-                  style={styles.statusIcon}
-                />
+                <Animated.View
+                  key={message.status || 'sent'}
+                  entering={animationsDisabled ? undefined : FadeIn.duration(140)}
+                >
+                  <Ionicons
+                    name={message.status === 'read' ? 'checkmark-done' : 'checkmark'}
+                    size={14}
+                    color={message.status === 'read' ? '#4ADE80' : 'rgba(255,255,255,0.75)'}
+                    style={styles.statusIcon}
+                  />
+                </Animated.View>
               )}
               {message.expiresIn && (
                 <Ionicons
@@ -580,6 +591,7 @@ const styles = StyleSheet.create({
   },
   bubbleWrapper: {
     maxWidth: '78%',
+    flexShrink: 1,
   },
   reactionsRow: {
     flexDirection: 'row',

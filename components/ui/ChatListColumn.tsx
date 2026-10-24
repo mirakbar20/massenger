@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useChatStore } from '@/store/useChatStore';
 import { ChatListItem } from '@/components/ui/ChatListItem';
@@ -8,10 +8,12 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Layout } from '@/constants/Layout';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
+import { useResponsive } from '@/hooks/useResponsive';
 
 export function ChatListColumn() {
   const { colors } = useAppTheme();
   const chats = useChatStore(state => state.chats);
+  const { listPaneWidth } = useResponsive();
   const { id } = useLocalSearchParams(); // to highlight active chat
   const [searchQuery, setSearchQuery] = useState('');
   const { t } = useTranslation();
@@ -45,10 +47,17 @@ export function ChatListColumn() {
   const directs = useMemo(() => filteredChats.filter(c => !c.isGroup), [filteredChats]);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.surfaceSecondary, borderRightColor: colors.border }]}>
+    <View style={[styles.container, { width: listPaneWidth, backgroundColor: colors.surfaceSecondary, borderRightColor: colors.border }]}>
       <View style={styles.header}>
         <Text style={[styles.title, { color: colors.text }]}>{t('chats.title')}</Text>
-        <Ionicons name="create-outline" size={20} color={colors.icon} accessibilityLabel="Создать чат" />
+        <Pressable
+          onPress={() => router.push('/create-group')}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Создать чат"
+        >
+          <Ionicons name="create-outline" size={20} color={colors.icon} />
+        </Pressable>
       </View>
       <View style={styles.search}>
         <SearchBar
@@ -99,7 +108,6 @@ export function ChatListColumn() {
 
 const styles = StyleSheet.create({
   container: {
-    width: 320,
     height: '100%',
     borderRightWidth: 1,
   },

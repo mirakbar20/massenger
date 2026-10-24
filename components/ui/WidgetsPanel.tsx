@@ -5,11 +5,13 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { Avatar } from './Avatar';
 import { useChatStore } from '@/store/useChatStore';
-import { useWorkspaceStore } from '@/store/useWorkspaceStore';
+import { useWorkspaceStore, type KanbanCard } from '@/store/useWorkspaceStore';
 import { useCallStore } from '@/store/useCallStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { platformAlert } from '@/lib/platformAlert';
 import { router } from 'expo-router';
+
+const EMPTY_TASKS: KanbanCard[] = [];
 
 interface Props {
   chatId?: string;
@@ -19,7 +21,8 @@ interface Props {
 export function WidgetsPanel({ chatId, onClose }: Props) {
   const { colors } = useAppTheme();
   const chats = useChatStore((state) => state.chats);
-  const workspaceTasks = useWorkspaceStore((state) => chatId ? state.tasks[chatId] || [] : []);
+  const selectedTasks = useWorkspaceStore((state) => chatId ? state.tasks[chatId] : undefined);
+  const workspaceTasks = selectedTasks ?? EMPTY_TASKS;
   const startCall = useCallStore((state) => state.startCall);
   const allowScreenShare = useSettingsStore((state) => state.screenSharing);
   const [activeTab, setActiveTab] = useState<'files' | 'plan'>('plan');

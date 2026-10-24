@@ -5,7 +5,7 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Platform, StyleSheet, View, Text, Pressable, useWindowDimensions } from 'react-native';
+import { StyleSheet, View, Text, Pressable } from 'react-native';
 import { useNetworkState } from 'expo-network';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
@@ -18,14 +18,14 @@ import { BlurView } from 'expo-blur';
 
 import { useTranslation } from 'react-i18next';
 import { platformAlert } from '@/lib/platformAlert';
+import { useResponsive } from '@/hooks/useResponsive';
 
 export default function TabLayout() {
   const { colors, isDark } = useAppTheme();
   const networkState = useNetworkState();
   const isOffline = networkState.isConnected === false;
   const { t } = useTranslation();
-  const { width } = useWindowDimensions();
-  const isDesktop = Platform.OS === 'web' && width >= 1024;
+  const { isDesktop } = useResponsive();
   const insets = useSafeAreaInsets();
   
   const [isFakeMode, setIsFakeMode] = React.useState(false);
@@ -98,6 +98,8 @@ export default function TabLayout() {
         <Tabs
           screenOptions={{
           headerShown: false,
+          animation: 'shift',
+          tabBarHideOnKeyboard: true,
           tabBarActiveTintColor: colors.tabIconSelected,
           tabBarInactiveTintColor: colors.tabIconDefault,
           tabBarStyle: isDesktop ? { display: 'none' } : {
@@ -107,7 +109,7 @@ export default function TabLayout() {
           height: 58 + Math.max(insets.bottom, 8),
           paddingBottom: Math.max(insets.bottom, 8),
           paddingTop: 8,
-          maxWidth: 600,
+          maxWidth: 640,
           alignSelf: 'center',
           width: '100%',
         },

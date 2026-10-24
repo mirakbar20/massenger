@@ -8,6 +8,7 @@ import {
   Text,
   StyleSheet,
   Pressable,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -22,6 +23,7 @@ import * as Haptics from 'expo-haptics';
 import { useChatStore } from '@/store/useChatStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { platformAlert } from '@/lib/platformAlert';
+import { useHaptics } from '@/hooks/useHaptics';
 
 // Человекочитаемые подписи для вложений вместо сырых значений типа "[photo]".
 const ATTACHMENT_META: Partial<Record<Message['type'], { icon: any; label: string }>> = {
@@ -47,6 +49,8 @@ interface ChatListItemProps {
 
 export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, onDelete, onPin }: ChatListItemProps) {
   const { colors, isDark } = useAppTheme();
+  const { trigger } = useHaptics();
+  const [hovered, setHovered] = React.useState(false);
   const deleteMessage = useChatStore(state => state.deleteMessage);
   const draft = useChatStore(state => state.drafts[chat.id]);
   const currentUserId = useAuthStore(state => state.user?.id);
@@ -141,11 +145,21 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, on
           styles.container,
           {
             backgroundColor: hasUnread && !chat.isMuted ? colors.primary + '16' : colors.surface + '55',
-            borderColor: hasUnread && !chat.isMuted ? colors.primary + '42' : colors.border + '88',
+            borderColor: hovered && Platform.OS === 'web'
+              ? colors.primary + '55'
+              : hasUnread && !chat.isMuted
+                ? colors.primary + '42'
+                : colors.border + '88',
           },
+          hovered && Platform.OS === 'web' && styles.containerHovered,
           pressed && styles.containerPressed,
         ]}
-        onPress={() => onPress(chat.id)}
+        onPress={() => {
+          trigger('selection');
+          onPress(chat.id);
+        }}
+        onHoverIn={Platform.OS === 'web' ? () => setHovered(true) : undefined}
+        onHoverOut={Platform.OS === 'web' ? () => setHovered(false) : undefined}
         accessibilityRole="button"
         accessibilityLabel={`${name}. ${previewText}`}
       >
@@ -253,8 +267,12 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  containerHovered: {
+    transform: [{ translateX: 2 }],
+  },
   containerPressed: {
     opacity: 0.72,
+    transform: [{ scale: 0.992 }],
   },
   avatarContainer: {
     marginRight: Layout.spacing.md,
