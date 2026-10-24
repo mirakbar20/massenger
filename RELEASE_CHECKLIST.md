@@ -1,6 +1,6 @@
 # Release checklist — Messenger 1.1.0
 
-Дата: 19.10.2026, обновлено 21.10.2026  
+Дата: 19.10.2026, обновлено 24.10.2026  
 EAS project: `@sasha_80574/messenger-app` (`e08de257-0e11-47c6-aaa9-a1dcebedfef3`)  
 App ID: `com.messenger.app`  
 Схема: `messengerapp`
@@ -90,7 +90,8 @@ npx eas build -p android --profile preview
 - APK: https://expo.dev/artifacts/eas/CVqGHolatSSJpe7pejQCu3viDXk8-JKLt7HXiXJY8qI.apk
 - сборка завершена 21.10.2026.
 
-Для финального релиза пересобрать APK/AAB из текущего `HEAD` (`706313c` или новее).
+Для финального релиза пересобрать AAB из текущего `HEAD` (`3565cc3`). APK для прямой установки
+уже пересобран из этого коммита (см. ниже).
 
 ### Production AAB для Google Play
 
@@ -106,6 +107,22 @@ npx eas build -p android --profile production
 ```text
 npx eas build -p android --profile production-apk
 ```
+
+Последняя успешная production-APK:
+
+- build ID: `d37dadaa-e036-4179-b84a-26d65b3d9dc4`
+- версия: `1.1.0`, versionCode `4`
+- commit: `3565cc3` (адаптивный desktop-интерфейс, полировка взаимодействий)
+- APK: https://expo.dev/artifacts/eas/sh2u5K8BYYb4GFXxwYt_ahTbInLIYQ0iysZzQ40AzAk.apk
+- сборка завершена 24.10.2026.
+
+Предыдущая RC-сборка (без UI-изменений из `3565cc3`):
+
+- build ID: `62545b5b-242f-4411-b48f-4d1da673e893`
+- версия: `1.1.0`, versionCode `3`
+- commit: `6d40bec`
+- APK: https://expo.dev/artifacts/eas/Fdc3EOiyQkjH392uxDh6gzzWlSyk9-e70KOUUNPjkXY.apk
+- сборка завершена 21.10.2026.
 
 ### iOS
 
@@ -157,13 +174,15 @@ npx eas build -p ios --profile production
 5. Supabase PAT ещё активен; отозвать после последних backend-изменений.
 6. Корневые `ROADMAP.md`, `xcx/`, APK — решение владельца: удалить или архивировать.
 
-## 10. Проверки, выполненные 19–21.10.2026
+## 10. Проверки, выполненные 19–24.10.2026
 
 - `npx expo prebuild --platform android --no-install` — успешно; `expo-notifications` plugin применён.
 - `npx expo config --type public` — project ID и plugins корректны.
 - Edge Function `send-notification`: `401` без JWT, `400` для `type=system`, `400` без `messageId`,
   `200 No push tokens found` для валидного сообщения.
 - EAS preview APK `e8267e44-8908-4b12-98bc-2be601b7ed4b` — успешно, `1.1.0` / versionCode `2`.
+- EAS production APK `d37dadaa-e036-4179-b84a-26d65b3d9dc4` — успешно, `1.1.0` / versionCode `4`,
+  commit `3565cc3` (24.10.2026).
 - Jira/Linear: валидная HMAC-подпись — `200`, неверная — `401`; Realtime-подписчик получил оба
   broadcast; временные секреты удалены.
 - `get_presence` и `get_presence_visibility` работают после reload schema cache; анонимный вызов
