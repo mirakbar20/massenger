@@ -91,7 +91,12 @@ export default function TabLayout() {
           {isDesktop && <GlobalSidebar />}
       <View style={{ flex: 1 }}>
         {isOffline && (
-          <View style={[styles.offlineBanner, { paddingTop: Math.max(insets.top, 8), backgroundColor: '#FF3B30' }]}>
+          /* Оверлей поверх «чёлки» вместо потока: экраны не съезжают вниз,
+             и не образуется двойной верхний отступ (инсеты баннера + инсеты экрана). */
+          <View
+            pointerEvents="none"
+            style={[styles.offlineBanner, { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 30, paddingTop: Math.max(insets.top, 8), backgroundColor: '#FF3B30' }]}
+          >
             <Text style={styles.offlineText}>Нет подключения к интернету</Text>
           </View>
         )}
@@ -109,7 +114,8 @@ export default function TabLayout() {
           height: 64 + Math.max(insets.bottom, 8),
           paddingBottom: Math.max(insets.bottom, 8),
           paddingTop: 8,
-          maxWidth: 640,
+          // Одна центральная ось с экранами (у них шапки/контент maxWidth 600).
+          maxWidth: 600,
           alignSelf: 'center',
           width: '100%',
         },
@@ -203,5 +209,6 @@ const styles = StyleSheet.create({
     color: '#FFF',
     fontSize: 12,
     fontWeight: '600',
+    marginTop: 6,
   },
 });

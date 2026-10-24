@@ -345,6 +345,12 @@ export default function AssistantScreen() {
             </Pressable>
           </View>
 
+          {/* Клавиатура: поднимаем список+чипы+ввод — без обёртки ввод
+              уходил под клавиатуру на iOS. */}
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
           <ScrollView
             ref={scrollRef}
             contentContainerStyle={styles.chatScroll}
@@ -443,6 +449,7 @@ export default function AssistantScreen() {
               <Ionicons name="send" size={16} color="#000" />
             </Pressable>
           </View>
+          </KeyboardAvoidingView>
         </View>
 
         {/* Sidebar: Actions Panel (Desktop only) */}

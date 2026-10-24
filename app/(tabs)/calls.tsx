@@ -298,12 +298,12 @@ export default function CallsScreen() {
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => <CallListItem call={item} onStartCall={openCallScreen} />}
         ListEmptyComponent={
-          <View style={{ alignItems: 'center', marginTop: 100 }}>
+          <View style={{ alignItems: 'center', justifyContent: 'center', flexGrow: 1 }}>
             <Ionicons name="call-outline" size={56} color={colors.textTertiary} />
             <Text style={{ color: colors.textSecondary, marginTop: 16 }}>Звонков пока нет</Text>
           </View>
         }
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { flexGrow: 1 }]}
         showsVerticalScrollIndicator={false}
       />
 
@@ -391,7 +391,8 @@ const styles = StyleSheet.create({
   },
   filterChip: {
     paddingHorizontal: 16,
-    paddingVertical: 7,
+    // ~36px высоты: у 7px пилюля не добирала до 44px цели касания.
+    paddingVertical: 10,
     borderRadius: Layout.radius.full,
     borderWidth: StyleSheet.hairlineWidth,
   },

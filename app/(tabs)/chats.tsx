@@ -612,7 +612,7 @@ onDelete={(chatId) => {
             marginRight={Layout.spacing.md}
           />
         )}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { flexGrow: 1 }]}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={renderEmptyState}
       />
@@ -758,6 +758,9 @@ const styles = StyleSheet.create({
   emptyContainer: {
     alignItems: 'center',
     justifyContent: 'center',
+    // Контейнер FlashList растягивается (contentContainerStyle flexGrow),
+    // а пустой блок добирает его высоту и встаёт по центру на любом экране.
+    flexGrow: 1,
     paddingHorizontal: Layout.spacing['2xl'],
     paddingTop: Layout.spacing['3xl'],
     paddingBottom: Layout.spacing['2xl'],
@@ -853,7 +856,7 @@ const styles = StyleSheet.create({
     // Ребро несёт заливка (surfaceSecondary/primary), а не бордер —
     // на стеклянной шапке без рамок чипы выглядят бесшовно.
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 10,
     borderRadius: Layout.radius.full,
   },
   filterText: {

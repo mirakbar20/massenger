@@ -413,7 +413,9 @@ export default function ProfileScreen() {
               </Pressable>
               <Pressable style={[styles.quickActionBtn, { backgroundColor: colors.surface, flex: 1 }]} onPress={() => router.push('/settings/privacy')}>
                 <Ionicons name="shield-checkmark-outline" size={22} color={colors.primary} />
-                <Text style={[styles.quickActionText, { color: colors.text }]}>Приватность</Text>
+                {/* На 320px ячейка ~88px: «Приватность» переносится на 2 строки
+                    и растит кнопку — даём перенос внутри кнопки. */}
+                <Text style={[styles.quickActionText, { color: colors.text }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85}>Приватность</Text>
               </Pressable>
               <Pressable style={[styles.quickActionBtn, { backgroundColor: colors.surface, flex: 1 }]} onPress={() => router.push('/settings')}>
                 <Ionicons name="settings-outline" size={22} color={colors.primary} />

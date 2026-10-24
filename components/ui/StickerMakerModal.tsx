@@ -21,6 +21,7 @@ import Animated, {
   runOnJS
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
@@ -38,6 +39,8 @@ type Step = 'IDLE' | 'PROCESSING' | 'EDITING';
 
 export function StickerMakerModal({ visible, onClose, onStickerCreated }: StickerMakerModalProps) {
   const { colors } = useAppTheme();
+  // Android: full-screen Modal под статус-баром — шапка обязана учитывать insets.
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [step, setStep] = useState<Step>('IDLE');
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
@@ -172,7 +175,7 @@ export function StickerMakerModal({ visible, onClose, onStickerCreated }: Sticke
       <GestureHandlerRootView style={[styles.container, { backgroundColor: colors.background }]}>
         
         {/* Header */}
-        <View style={styles.header}>
+        <View style={[styles.header, { paddingTop: Platform.OS === 'ios' ? 60 : insets.top + 12 }]}>
           <Pressable onPress={handleClose} style={styles.iconBtn}>
             <Ionicons name="close" size={28} color={colors.text} />
           </Pressable>
@@ -275,8 +278,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'ios' ? 60 : 20,
     paddingBottom: 16,
+    // paddingTop подставляется в JSX: iOS pageSheet 60, Android insets.top+12.
   },
   title: {
     fontSize: 18,

@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { Avatar } from './Avatar';
@@ -51,6 +52,8 @@ interface UserData {
 
 export function UserProfileSheet({ visible, onClose, userId, userName, userAvatar, onStartCall, chatId }: UserProfileProps) {
   const { colors, isDark } = useAppTheme();
+  // Нижний индикатор iPhone: контент шита не должен прижиматься к нему.
+  const insets = useSafeAreaInsets();
   const currentUser = useAuthStore((state) => state.user);
   const currentChat = useChatStore((state) => chatId ? state.chats.find((chat) => chat.id === chatId) : undefined);
   const toggleMute = useChatStore((state) => state.toggleMute);
@@ -346,7 +349,7 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
             <View style={{ width: 28 }} />
           </View>
 
-          <ScrollView contentContainerStyle={styles.content}>
+          <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 40 + insets.bottom }]}>
             {/* Avatar + Name */}
             <View style={styles.avatarSection}>
               <Avatar uri={userData?.avatar_url || userAvatar} name={displayName} size="xl" />

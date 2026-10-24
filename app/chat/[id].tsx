@@ -16,9 +16,10 @@ import {
   ScrollView,
   ActivityIndicator,
   AppState,
+  useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { Ionicons } from '@expo/vector-icons';
@@ -90,6 +91,11 @@ function DayDivider({ iso, colors }: { iso: string; colors: { textTertiary: stri
 export default function ChatRoomScreen() {
   const { id } = useLocalSearchParams();
   const { colors, isDark } = useAppTheme();
+  // Home-индикатор / гестур-бар: нижние шиты не должны подминать последние
+  // строки меню под системную полосу.
+  const insets = useSafeAreaInsets();
+  // На низких экранах (<600) панель SmartReplies + баннеры + ввод вытесняют список.
+  const { height: screenHeight } = useWindowDimensions();
   const {
     width,
     showGlobalSidebar,
@@ -993,13 +999,13 @@ export default function ChatRoomScreen() {
             </View>
           </Pressable>
           
-          <View style={styles.headerActions}>
-            <Pressable style={styles.headerActionButton} hitSlop={6} onPress={() => setIsSearchOpen(!isSearchOpen)}>
-              <Ionicons name="search-outline" size={21} color={colors.primary} />
+          <View style={[styles.headerActions, isCompactHeader && styles.headerActionsCompact]}>
+            <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => setIsSearchOpen(!isSearchOpen)}>
+              <Ionicons name="search-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
             </Pressable>
             {chat.isSecret && (
-              <Pressable style={styles.headerActionButton} hitSlop={6} onPress={() => setIsMaskingEnabled(!isMaskingEnabled)}>
-                <Ionicons name={isMaskingEnabled ? "eye-off" : "eye"} size={21} color={isMaskingEnabled ? "#FF3B30" : colors.primary} />
+              <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => setIsMaskingEnabled(!isMaskingEnabled)}>
+                <Ionicons name={isMaskingEnabled ? "eye-off" : "eye"} size={isCompactHeader ? 19 : 21} color={isMaskingEnabled ? "#FF3B30" : colors.primary} />
               </Pressable>
             )}
             {!isCompactHeader && (
@@ -1007,11 +1013,11 @@ export default function ChatRoomScreen() {
                 <Ionicons name="sparkles" size={21} color="#A855F7" />
               </Pressable>
             )}
-            <Pressable style={styles.headerActionButton} hitSlop={6} onPress={() => handleStartCall('voice')}>
-              <Ionicons name="call-outline" size={21} color={colors.primary} />
+            <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => handleStartCall('voice')}>
+              <Ionicons name="call-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
             </Pressable>
-            <Pressable style={styles.headerActionButton} hitSlop={6} onPress={() => handleStartCall('video')}>
-              <Ionicons name="videocam-outline" size={21} color={colors.primary} />
+            <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => handleStartCall('video')}>
+              <Ionicons name="videocam-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
             </Pressable>
           </View>
         </GlassSurface>
@@ -1214,7 +1220,7 @@ export default function ChatRoomScreen() {
         />
 
         {/* Input Area */}
-        {messages.length > 0 && messages[messages.length - 1]?.senderId !== user?.id && (
+        {screenHeight >= 600 && messages.length > 0 && messages[messages.length - 1]?.senderId !== user?.id && (
           <SmartReplies 
             replies={smartReplies} 
             onSelect={(reply) => handleSend(reply)} 
@@ -1264,6 +1270,7 @@ export default function ChatRoomScreen() {
         ref={bottomSheetModalRef}
         index={0}
         snapPoints={snapPoints}
+        bottomInset={insets.bottom}
         backdropComponent={renderBackdrop}
         backgroundStyle={{ backgroundColor: colors.surface }}
         handleIndicatorStyle={{ backgroundColor: colors.border }}
@@ -1294,6 +1301,7 @@ export default function ChatRoomScreen() {
         ref={chronoSheetModalRef}
         index={0}
         snapPoints={chronoSnapPoints}
+        bottomInset={insets.bottom}
         backdropComponent={renderBackdrop}
         backgroundStyle={{ backgroundColor: colors.surface }}
         handleIndicatorStyle={{ backgroundColor: colors.border }}
@@ -1325,6 +1333,7 @@ export default function ChatRoomScreen() {
         ref={contextMenuModalRef}
         index={0}
         snapPoints={['50%']}
+        bottomInset={insets.bottom}
         backdropComponent={renderBackdrop}
         backgroundStyle={{ backgroundColor: colors.surface }}
         handleIndicatorStyle={{ backgroundColor: colors.border }}
@@ -1612,6 +1621,15 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.12)',
     backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  // Экраны ≤420: освобождаем место имени — 34→30, зазор 4→2.
+  headerActionButtonCompact: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+  },
+  headerActionsCompact: {
+    gap: 2,
   },
   bottomSheetContent: {
     padding: Layout.spacing.lg,

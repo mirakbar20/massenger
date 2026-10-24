@@ -13,6 +13,7 @@ import {
   ActivityIndicator,
   Dimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -55,6 +56,7 @@ export function WallpaperPicker({
   currentWallpaper,
 }: WallpaperPickerProps) {
   const { colors } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const gridItemWidth = Math.floor((width - 32 - GRID_SPACING * (GRID_COLUMNS - 1)) / GRID_COLUMNS);
   const [wallpapers, setWallpapers] = useState<Wallpaper[]>([]);
@@ -116,7 +118,7 @@ export function WallpaperPicker({
     <Modal visible={visible} animationType="slide" transparent>
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         {/* Header */}
-        <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+        <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border, paddingTop: insets.top + 8 }]}>
           <Pressable onPress={onClose} style={styles.closeBtn}>
             <Ionicons name="close" size={28} color={colors.text} />
           </Pressable>
@@ -237,7 +239,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 50,
+    // paddingTop приходит снаружи: insets.top + 8 — «челка»/Dynamic Island
+    // не перекрывают заголовок на любом устройстве.
     paddingBottom: 12,
     paddingHorizontal: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,

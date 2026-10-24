@@ -11,6 +11,7 @@ import {
   Platform,
   Text,
   ScrollView,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -65,6 +66,10 @@ const QUICK_EMOJIS = [
 
 export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenStickerMaker, onOpenGifPicker, onOpenVideoNote, replyingToMessage, onCancelReply, editingMessage, onCancelEdit, onEditConfirm, onSendAudio }: ChatInputProps) {
   const { colors } = useAppTheme();
+  // На 320px пять кнопок по flex:1 сжимаются до ~59px — подписи «Голосовое»/
+  // «Кружок» не помещаются. Узкие экраны: сетка 3+2 с иконкой над подписью.
+  const { width: windowWidth } = useWindowDimensions();
+  const compactMenu = windowWidth < 380;
   const { trigger } = useHaptics();
   const reduceMotion = useAnimationsDisabled();
   const isOnline = useChatStore((state) => state.isOnline);
@@ -274,24 +279,24 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
         </View>
       )}
       {showAttachmentMenu && (
-        <View style={[styles.attachmentMenu, { borderColor: colors.border }]}>
-          <TouchableOpacity style={styles.attachmentMenuItem} onPress={handlePickImage}>
+        <View style={[styles.attachmentMenu, compactMenu && styles.attachmentMenuCompact, { borderColor: colors.border }]}>
+          <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={handlePickImage}>
             <Ionicons name="images-outline" size={21} color={colors.primary} />
             <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Фото</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.attachmentMenuItem} onPress={handlePickFile}>
+          <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={handlePickFile}>
             <Ionicons name="document-attach-outline" size={21} color={colors.primary} />
             <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Файл</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.attachmentMenuItem} onPress={openGifPicker}>
+          <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={openGifPicker}>
             <Ionicons name="film-outline" size={21} color={colors.primary} />
             <Text style={[styles.attachmentMenuText, { color: colors.text }]}>GIF</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.attachmentMenuItem} onPress={openStickerMaker}>
+          <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={openStickerMaker}>
             <Ionicons name="happy-outline" size={21} color={colors.primary} />
             <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Стикер</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.attachmentMenuItem} onPress={() => { setShowAttachmentMenu(false); onOpenVideoNote?.(); }}>
+          <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={() => { setShowAttachmentMenu(false); onOpenVideoNote?.(); }}>
             <Ionicons name="radio-button-on-outline" size={21} color={colors.primary} />
             <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Кружок</Text>
           </TouchableOpacity>
@@ -442,7 +447,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: Layout.spacing.md,
     paddingTop: Layout.spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingBottom: Platform.OS === 'ios' ? Layout.spacing['2xl'] : Layout.spacing.sm,
+    // Инсеты низа берёт SafeAreaView экрана чата; тут только «воздух» поля.
+    paddingBottom: 12,
   },
   offlineBanner: {
     flexDirection: 'row',
@@ -476,6 +482,10 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 3,
   },
+  // Узкие экраны: перенос на вторую строку, иконка над подписью.
+  attachmentMenuCompact: {
+    flexWrap: 'wrap',
+  },
   attachmentMenuItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -484,6 +494,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     gap: 5,
+  },
+  attachmentMenuItemCompact: {
+    flexDirection: 'column',
+    flex: 0,
+    flexBasis: '33.33%',
+    paddingVertical: 8,
+    gap: 3,
   },
   attachmentMenuText: {
     fontSize: 13,

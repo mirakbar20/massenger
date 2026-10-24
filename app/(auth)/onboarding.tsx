@@ -210,7 +210,9 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     alignItems: 'center',
     paddingHorizontal: Layout.spacing.lg,
-    paddingTop: Platform.OS === 'android' ? Layout.spacing['3xl'] : Layout.spacing.sm,
+    // SafeAreaView экрана уже добавляет insets.top — второй «32» давал
+    // двойную врезку сверху на Android.
+    paddingTop: Layout.spacing.sm,
   },
   topSpacer: {
     flex: 1,

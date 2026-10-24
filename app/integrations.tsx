@@ -10,6 +10,7 @@ import {
   Alert,
   useWindowDimensions,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -289,6 +290,11 @@ export default function IntegrationsScreen() {
       {/* Configuration Edit Modal */}
       <Modal visible={showConfigModal} transparent animationType="slide">
         <View style={styles.modalOverlay}>
+          {/* Поля конфигов под клавиатурой — приподнимаем весь бокс. */}
+          <KeyboardAvoidingView
+            behavior="padding"
+            style={{ width: '100%', alignItems: 'center' }}
+          >
           <View style={[styles.modalBox, { backgroundColor: cardBackground, borderColor, width: '92%', maxWidth: 340 }]}>
             <Text style={[styles.modalTitle, { color: colors.text, marginBottom: 16 }]}>
               Настройка: {selectedIntegration?.name}
@@ -319,6 +325,7 @@ export default function IntegrationsScreen() {
               </Pressable>
             </View>
           </View>
+          </KeyboardAvoidingView>
         </View>
       </Modal>
     </SafeAreaView>

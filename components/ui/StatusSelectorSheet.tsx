@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { BottomSheetModal, BottomSheetView, BottomSheetBackdrop } from '@gorhom/bottom-sheet';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 
@@ -26,6 +27,8 @@ interface StatusSelectorSheetProps {
 
 export function StatusSelectorSheet({ sheetRef, onSelectStatus }: StatusSelectorSheetProps) {
   const { colors } = useAppTheme();
+  // Садим сетку статусов выше home-индикатора.
+  const insets = useSafeAreaInsets();
   const snapPoints = ['50%'];
 
   const renderBackdrop = (props: any) => (
@@ -37,6 +40,7 @@ export function StatusSelectorSheet({ sheetRef, onSelectStatus }: StatusSelector
       ref={sheetRef}
       index={0}
       snapPoints={snapPoints}
+      bottomInset={insets.bottom}
       backdropComponent={renderBackdrop}
       backgroundStyle={{ backgroundColor: colors.surface }}
       handleIndicatorStyle={{ backgroundColor: colors.border }}

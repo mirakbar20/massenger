@@ -36,7 +36,7 @@ export function CallControls({
   const insets = useSafeAreaInsets();
 
   return (
-    <View style={[styles.container, { paddingBottom: Platform.OS === 'ios' ? 50 : Math.max(30, insets.bottom + 8) }]}>
+    <View style={[styles.container, { paddingBottom: insets.bottom + 16 }]}>
       <View style={styles.controlsRow}>
         {/* Mute Button */}
         <TouchableOpacity

@@ -94,6 +94,7 @@ const styles = StyleSheet.create({
   },
   clearButton: {
     marginLeft: Layout.spacing.sm,
-    padding: 2,
+    // Цель касания 44px: 20px иконки + padding 12.
+    padding: 12,
   },
 });

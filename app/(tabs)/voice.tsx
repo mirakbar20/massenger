@@ -12,6 +12,7 @@ Pressable,
 TextInput,
 Modal,
 Platform,
+KeyboardAvoidingView,
 ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -400,6 +401,12 @@ export default function VoiceRoomsScreen() {
       {/* Create Room Modal */}
       <Modal visible={showCreateModal} transparent animationType="fade" onRequestClose={() => setShowCreateModal(false)}>
         <View style={styles.modalOverlay}>
+          {/* Клавиатура не должна накрывать поля модалки на телефонах
+              (три TextInput + autoFocus). */}
+          <KeyboardAvoidingView
+            behavior="padding"
+            style={{ width: '100%', alignItems: 'center' }}
+          >
           <View style={[styles.modalBox, { backgroundColor: cardBg, borderColor }]}>
             <Text style={[styles.modalTitle, { color: colors.text }]}>Новая голосовая комната</Text>
 
@@ -456,6 +463,7 @@ export default function VoiceRoomsScreen() {
               </Pressable>
             </View>
           </View>
+          </KeyboardAvoidingView>
         </View>
       </Modal>
 

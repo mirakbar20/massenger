@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Pressable,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -54,11 +55,15 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, on
   const deleteMessage = useChatStore(state => state.deleteMessage);
   const draft = useChatStore(state => state.drafts[chat.id]);
   const currentUserId = useAuthStore(state => state.user?.id);
+  // Свайп-панель 80px на 320-экране — это 25% ширины: жест «до раскрытия»
+  // длиннее хода списка. Ужимаем до 22% ширины, сохраняя цель касания.
+  const { width: windowWidth } = useWindowDimensions();
+  const swipePaneWidth = Math.min(80, Math.round(windowWidth * 0.22));
 
   const renderLeftActions = (prog: SharedValue<number>, drag: SharedValue<number>) => {
     return (
       <Pressable
-        style={[styles.rightActionContainer, { backgroundColor: '#FF3B30' }]}
+        style={[styles.rightActionContainer, { width: swipePaneWidth, backgroundColor: '#FF3B30' }]}
         onPress={() => {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
           onDelete?.(chat.id);
@@ -75,7 +80,7 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, on
   const renderRightActions = (prog: SharedValue<number>, drag: SharedValue<number>) => {
     return (
       <Pressable
-        style={[styles.leftActionContainer, { backgroundColor: colors.primary }]}
+        style={[styles.leftActionContainer, { width: swipePaneWidth, backgroundColor: colors.primary }]}
         onPress={() => {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
           onPin?.(chat.id, chat.isPinned || false);

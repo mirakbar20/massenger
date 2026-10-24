@@ -6,6 +6,7 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable, Switch, TextInput, ScrollView, Share } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheetModal, BottomSheetView, BottomSheetBackdrop } from '@gorhom/bottom-sheet';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { Avatar } from './Avatar';
@@ -57,6 +58,8 @@ export function GroupSettingsSheet({
   initialOnlyAdminsCanSend = false,
 }: GroupSettingsSheetProps) {
   const { colors } = useAppTheme();
+  // 85% шит + home-индикатор: нижняя планка не перекрывает кнопку выхода.
+  const insets = useSafeAreaInsets();
   const bottomSheetModalRef = React.useRef<BottomSheetModal>(null);
 
   const [editName, setEditName] = useState(groupName);
@@ -106,6 +109,7 @@ export function GroupSettingsSheet({
       ref={bottomSheetModalRef}
       index={0}
       snapPoints={['85%']}
+      bottomInset={insets.bottom}
       backdropComponent={renderBackdrop}
       backgroundStyle={{ backgroundColor: colors.surface }}
       handleIndicatorStyle={{ backgroundColor: colors.border }}

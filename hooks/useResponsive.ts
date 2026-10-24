@@ -1,9 +1,10 @@
 import { Platform, useWindowDimensions } from 'react-native';
 
 /**
- * Shared web/tablet breakpoints. Keep these in sync with `Layout.breakpoints`
- * and use this hook instead of reading `Dimensions.get()` once at module load:
- * a desktop browser window can be resized after the bundle has loaded.
+ * Shared web/tablet breakpoints — the layout source of truth.
+ * Always use this hook instead of reading `Dimensions.get()` once at
+ * module load: a desktop browser window can be resized after the bundle
+ * has loaded (Android split-screen / окна тоже меняют размер на лету).
  */
 export const BREAKPOINTS = {
   compact: 360,

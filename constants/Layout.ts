@@ -1,14 +1,13 @@
 // ============================================================
 // Messenger App — Layout & Spacing Constants
 // ============================================================
-
-import { Dimensions, Platform } from 'react-native';
-
-const { width, height } = Dimensions.get('window');
+//
+// ВАЖНО: здесь НЕ должно быть размеров окна (Dimensions.get) — на web
+// значение снимается один раз при загрузке бандла и устаревает после
+// ресайза окна. Все реактивные размеры/брейкпоинты берите из
+// hooks/useResponsive.ts (использует useWindowDimensions).
 
 interface LayoutType {
-  window: { width: number; height: number };
-  isSmallDevice: boolean;
   spacing: Record<string, number>;
   radius: Record<string, number>;
   shadow: Record<number, any>;
@@ -17,18 +16,9 @@ interface LayoutType {
   getScaledFontSize: (key: string) => number;
   fontWeight: Record<string, '400' | '500' | '600' | '700'>;
   avatar: Record<string, number>;
-  tabBarHeight: number;
-  headerHeight: number;
-  inputHeight: number;
-  chatInputMinHeight: number;
-  chatInputMaxHeight: number;
-  breakpoints: Record<string, number>;
 }
 
 export const Layout: LayoutType = {
-  window: { width, height },
-  isSmallDevice: width < 375,
-
   // Spacing scale (4px base)
   spacing: {
     xs: 4,
@@ -127,27 +117,6 @@ export const Layout: LayoutType = {
     md: 44,
     lg: 56,
     xl: 80,
-  },
-
-  // Tab bar
-  tabBarHeight: Platform.OS === 'ios' ? 88 : 64,
-
-  // Header
-  headerHeight: Platform.OS === 'ios' ? 96 : 64,
-
-  // Input — как в Telegram: поле поиска/ввода ~44, а не 48.
-  inputHeight: 44,
-  chatInputMinHeight: 44,
-  chatInputMaxHeight: 120,
-
-  // Web responsive breakpoints (also mirrored by hooks/useResponsive.ts)
-  breakpoints: {
-    xs: 360,
-    sm: 600,
-    md: 768,
-    lg: 1024,
-    xl: 1280,
-    '2xl': 1600,
   },
 };
 

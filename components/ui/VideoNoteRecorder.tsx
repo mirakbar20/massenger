@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { CameraView, type CameraType, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/hooks/useAppTheme';
 
 interface VideoNoteRecorderProps {
@@ -25,6 +26,7 @@ const MAX_DURATION_SECONDS = 60;
 
 export function VideoNoteRecorder({ visible, onClose, onRecorded }: VideoNoteRecorderProps) {
   const { colors } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const cameraRef = useRef<CameraView>(null);
   const startedAtRef = useRef(0);
   const cancelledRef = useRef(false);
@@ -111,7 +113,7 @@ export function VideoNoteRecorder({ visible, onClose, onRecorded }: VideoNoteRec
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={closeRecorder}>
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <View style={styles.header}>
+        <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
           <Pressable onPress={closeRecorder} hitSlop={12} style={styles.headerButton}>
             <Ionicons name="close" size={28} color="#FFFFFF" />
           </Pressable>
@@ -148,7 +150,7 @@ export function VideoNoteRecorder({ visible, onClose, onRecorded }: VideoNoteRec
           {isStarting && <ActivityIndicator style={styles.loading} size="large" color="#FFFFFF" />}
         </View>
 
-        <View style={styles.footer}>
+        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 24) }]}>
           <Text style={styles.hint}>
             {isRecording ? `Запись ${elapsed} / ${MAX_DURATION_SECONDS} сек` : 'Нажмите, чтобы начать запись'}
           </Text>
@@ -170,9 +172,9 @@ export function VideoNoteRecorder({ visible, onClose, onRecorded }: VideoNoteRec
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: {
-    height: 72,
+    // Высоту не фиксируем: paddingTop приходит снаружи (insets.top + 10),
+    // иначе камера-модал столкнулся с «челкой»/Dynamic Island.
     paddingHorizontal: 20,
-    paddingTop: 18,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -206,7 +208,7 @@ const styles = StyleSheet.create({
   permissionButton: { marginTop: 20, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 22, backgroundColor: '#8B7BFF' },
   permissionButtonText: { color: '#FFFFFF', fontWeight: '700' },
   loading: { position: 'absolute' },
-  footer: { alignItems: 'center', paddingBottom: 42, gap: 12 },
+  footer: { alignItems: 'center', gap: 12 },
   hint: { color: 'rgba(255,255,255,0.68)', fontSize: 14 },
   recordButton: {
     width: 82,
