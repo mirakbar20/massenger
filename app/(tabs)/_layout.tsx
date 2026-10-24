@@ -108,7 +108,7 @@ export default function TabLayout() {
           borderTopWidth: StyleSheet.hairlineWidth,
           height: 64 + Math.max(insets.bottom, 8),
           paddingBottom: Math.max(insets.bottom, 8),
-          paddingTop: 10,
+          paddingTop: 8,
           maxWidth: 640,
           alignSelf: 'center',
           width: '100%',
@@ -126,7 +126,7 @@ export default function TabLayout() {
         tabBarLabelStyle: {
           fontSize: 12,
           fontWeight: '600',
-          marginTop: 3,
+          marginTop: 5,
           // На web RNW сжимал подпись до 7px (overflow:hidden + flexShrink),
           // и нижняя половина названий вкладок обрезалась.
           flexShrink: 0,

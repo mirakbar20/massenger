@@ -579,7 +579,10 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     flexDirection: 'row',
-    marginBottom: Layout.spacing.xs,
+    // 2px внутри одной группы отправителя; разрыв между группами даёт
+    // обёртка в app/chat/[id].tsx (styles.messageGroupEnd, +4) — так
+    // длинные диалоги читаются блоками, как в Telegram.
+    marginBottom: 2,
     paddingHorizontal: Layout.spacing.md,
   },
   containerOwn: {

@@ -44,6 +44,49 @@ import { WallpaperPicker } from '@/components/ui/WallpaperPicker';
 import { UserProfileSheet } from '@/components/ui/UserProfileSheet';
 import { useResponsive } from '@/hooks/useResponsive';
 
+// ------------------------------------------------------------
+// Day separators — Telegram-like day headers in the chat flow
+// ------------------------------------------------------------
+
+function isSameDay(a: string, b: string): boolean {
+  const da = new Date(a);
+  const db = new Date(b);
+  if (Number.isNaN(da.getTime()) || Number.isNaN(db.getTime())) return true;
+  return (
+    da.getFullYear() === db.getFullYear() &&
+    da.getMonth() === db.getMonth() &&
+    da.getDate() === db.getDate()
+  );
+}
+
+const MONTHS_RU = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+];
+
+function formatDayLabel(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const target = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.round((today.getTime() - target.getTime()) / 86_400_000);
+  if (diffDays === 0) return 'Сегодня';
+  if (diffDays === 1) return 'Вчера';
+  const yearSuffix = date.getFullYear() !== now.getFullYear() ? ` ${date.getFullYear()}` : '';
+  return `${date.getDate()} ${MONTHS_RU[date.getMonth()]}${yearSuffix}`;
+}
+
+function DayDivider({ iso, colors }: { iso: string; colors: { textTertiary: string } }) {
+  const label = formatDayLabel(iso);
+  if (!label) return null;
+  return (
+    <View accessibilityRole="header" accessibilityLabel={`Сообщения за день: ${label}`} style={styles.dayDivider}>
+      <Text style={[styles.dayDividerText, { color: colors.textTertiary }]}>{label}</Text>
+    </View>
+  );
+}
+
 export default function ChatRoomScreen() {
   const { id } = useLocalSearchParams();
   const { colors, isDark } = useAppTheme();
@@ -1106,14 +1149,29 @@ export default function ChatRoomScreen() {
           renderItem={({ item, index }) => {
             const isOwn = item.senderId === user?.id;
             
-            // Determine if we should show the tail (if previous message is from same sender)
-            const previousMessage = filteredMessages[index + 1];
-            const showTail = !previousMessage || previousMessage.senderId !== item.senderId;
+            // Данные идут от старых к новым (compareMessages старше→новее),
+            // поэтому index+1 — НОВЕЕ сообщение: пузырь с хвостом — последний
+            // в визуальной группе отправителя.
+            const nextMessage = filteredMessages[index + 1];
+            const previousMessage = filteredMessages[index - 1];
+            const isGroupEnd = !nextMessage
+              || nextMessage.senderId !== item.senderId
+              || !isSameDay(item.createdAt, nextMessage.createdAt);
+            const showTail = isGroupEnd;
+            // Заголовок дня рисуется над первым пузырём нового дня.
+            const showDayDivider = !previousMessage || !isSameDay(previousMessage.createdAt, item.createdAt);
             
             const senderUser = chat.participants.find(p => p.id === item.senderId);
 
+            const wrapGroup = (node: React.ReactNode) => (
+              <View style={isGroupEnd && styles.messageGroupEnd}>
+                {showDayDivider && <DayDivider iso={item.createdAt} colors={colors} />}
+                {node}
+              </View>
+            );
+
             if (item.isLocked || item.unlockAt) {
-              return (
+              return wrapGroup(
                 <ChronoMessageBubble
                   message={item}
                   isOwn={isOwn}
@@ -1132,7 +1190,7 @@ export default function ChatRoomScreen() {
               );
             }
 
-            return (
+            return wrapGroup(
               <MessageBubble
                 message={item}
                 isOwn={isOwn}
@@ -1569,6 +1627,22 @@ const styles = StyleSheet.create({
   },
   messageList: {
     paddingVertical: Layout.spacing.md,
+  },
+  // Разрыв между группами отправителей: пузырь даёт 2, обёртка добавляет 4 —
+  // вместе 6px, против вчерашнего единого 4px «сплошняка».
+  messageGroupEnd: {
+    marginBottom: Layout.spacing.xs,
+  },
+  dayDivider: {
+    alignSelf: 'center',
+    marginTop: 10,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 3,
+  },
+  dayDividerText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   messageListDesktop: {
     paddingHorizontal: Layout.spacing.md,

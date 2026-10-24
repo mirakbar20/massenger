@@ -39,11 +39,8 @@ export function GlobalSidebar() {
 
   return (
     <View style={[styles.container, { width: sidebarWidth, backgroundColor: colors.surface, borderRightColor: colors.border }]}>
-      {/* App Header */}
-      <View style={styles.header}>
-        <View style={styles.trafficLights}>
-        </View>
-      </View>
+      {/* App Header — trafficLights больше не рендерятся (macOS-managed),
+          пустой хедер с marginBottom 20 создавал мёртвую полосу над навигацией. */}
 
       {/* Main Nav */}
       <View style={styles.navSection}>
@@ -101,21 +98,6 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRightWidth: 1,
     paddingVertical: Layout.spacing.md,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: Layout.spacing.lg,
-    marginBottom: Layout.spacing.xl,
-  },
-  trafficLights: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  dot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
   },
   navSection: {
     paddingHorizontal: Layout.spacing.sm,

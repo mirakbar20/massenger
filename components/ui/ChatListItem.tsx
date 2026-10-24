@@ -286,7 +286,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Layout.spacing.xs,
+    // tweb: строка имени и превью стоят с зазором 2px (margin-межстрочный).
+    marginBottom: 2,
   },
   nameText: {
     fontSize: 16,
@@ -313,15 +314,17 @@ const styles = StyleSheet.create({
     marginRight: Layout.spacing.sm,
   },
   previewIcon: {
-    marginTop: 3,
+    // Центр иконки (14px) = центр строки 22px → top = (22-14)/2 = 4.
+    marginTop: 4,
     marginRight: 4,
   },
   messageText: {
-    fontSize: 14,
+    // Тело списка Telegram: 16px / строка 22px (tweb .row-row 1.375rem).
+    fontSize: 16,
     fontWeight: Layout.fontWeight.regular,
     flex: 1,
     flexShrink: 1,
-    lineHeight: 20,
+    lineHeight: 22,
   },
   messageTextUnread: {
     fontWeight: Layout.fontWeight.medium,

@@ -115,7 +115,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Layout.spacing.lg,
+    // Единая ось 12 с поисковой строкой и заголовками секций: 16 у header
+    // при 12 у «search» ронял строку «Чаты» левее/правее всей колонки.
+    padding: Layout.spacing.md,
   },
   title: {
     fontSize: 20,

@@ -542,8 +542,8 @@ export default function ProfileScreen() {
               </View>
             </Animated.ScrollView>
 
-            {/* Action Buttons */}
-            <View style={{ marginHorizontal: 20, marginTop: 24, gap: 12 }}>
+            {/* Action Buttons — одна ось с карточками выше (16, как infoSection) */}
+            <View style={{ marginHorizontal: Layout.spacing.lg, marginTop: 24, gap: 12 }}>
               <Pressable 
                 style={[styles.quickActionBtn, { backgroundColor: 'rgba(255,59,48,0.08)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,59,48,0.2)' }]} 
                 onPress={() => {

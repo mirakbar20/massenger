@@ -604,7 +604,14 @@ onDelete={(chatId) => {
           />
         )}
         ListHeaderComponent={renderHeader}
-        ItemSeparatorComponent={() => <Divider marginLeft={Layout.spacing.lg + Layout.avatar.lg + Layout.spacing.md} />}
+        // Выравнивание по текстовой колонке строк: 12 (маржа строки) +
+        // 12 (паддинг строки) + 44 (avatar.md) + 12 (зазор аватара) = 80.
+        ItemSeparatorComponent={() => (
+          <Divider
+            marginLeft={Layout.spacing.md * 3 + Layout.avatar.md}
+            marginRight={Layout.spacing.md}
+          />
+        )}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={renderEmptyState}
@@ -754,7 +761,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Layout.spacing['2xl'],
     paddingTop: Layout.spacing['3xl'],
     paddingBottom: Layout.spacing['2xl'],
-    gap: Layout.spacing.xs,
+    gap: Layout.spacing.sm,
   },
   emptyIcon: {
     width: 56,
@@ -762,7 +769,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Layout.spacing.xs,
+    marginBottom: Layout.spacing.sm,
   },
   emptyTitle: {
     fontSize: Layout.fontSize.md,
@@ -804,13 +811,14 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   skeletonAvatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    // Реальные строки рендерят avatar.md = 44; 56 прыгало правее при загрузке.
+    width: Layout.avatar.md,
+    height: Layout.avatar.md,
+    borderRadius: Layout.avatar.md / 2,
   },
   skeletonContent: {
     flex: 1,
-    gap: 9,
+    gap: Layout.spacing.sm,
     marginLeft: Layout.spacing.md,
   },
   skeletonTitle: {
@@ -831,7 +839,12 @@ const styles = StyleSheet.create({
   // Горизонтальный ScrollView не должен расти в колонке шапки.
   filtersRow: { flexGrow: 0, flexShrink: 0 },
   filtersContainer: {
-    paddingHorizontal: Layout.spacing.lg,
+    // Шапка-обёртка уже даёт 20px слева; паддинг 16 внутри «приклеивал»
+    // чипы к оси 48px, тогда как поиск и заголовок стоят на 32px.
+    paddingHorizontal: 0,
+    paddingRight: Layout.spacing.lg,
+    // Поиск подожмит чипы вплотную — дышим 8px перед первым чипом.
+    paddingTop: Layout.spacing.sm,
     paddingBottom: Layout.spacing.md,
     gap: Layout.spacing.sm,
   },

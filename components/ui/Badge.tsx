@@ -19,9 +19,11 @@ export function Badge({ count, size = 'md', color }: BadgeProps) {
 
   const displayText = count > 99 ? '99+' : String(count);
   const isSm = size === 'sm';
-  const minSize = isSm ? 18 : 22;
-  const fontSize = isSm ? Layout.fontSize.xs : Layout.fontSize.sm;
-  const paddingH = displayText.length > 1 ? (isSm ? 5 : 6) : 0;
+  // Пилюля непрочитанных Telegram (tweb _badge.scss): высота 22px,
+  // горизонтальный паддинг 7, радиус 11, шрифт 14 bold.
+  const minSize = 22;
+  const fontSize = isSm ? 14 : Layout.fontSize.sm;
+  const paddingH = displayText.length > 1 ? (isSm ? 7 : 6) : 0;
 
   return (
     <View

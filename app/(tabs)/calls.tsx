@@ -15,7 +15,7 @@ Modal,
 ScrollView,
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { randomUUID } from 'expo-crypto';
@@ -109,6 +109,7 @@ function CallListItem({ call, onStartCall }: { call: CallRecord; onStartCall: (c
 
 export default function CallsScreen() {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const user = useAuthStore((state) => state.user);
   const [calls, setCalls] = useState<CallRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -308,7 +309,7 @@ export default function CallsScreen() {
 
       {/* FAB */}
       <Pressable
-        style={[styles.fab, { backgroundColor: colors.primary }]}
+        style={[styles.fab, { backgroundColor: colors.primary, bottom: 72 + insets.bottom }]}
         onPress={handleOpenNewCall}
       >
         <Ionicons name="call" size={24} color={colors.onPrimary} />
@@ -360,7 +361,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: Layout.spacing.lg,
+    // Одна ось с табом «Чаты» (20), иначе гуттер прыгает между вкладками.
+    paddingHorizontal: Layout.spacing.xl,
     paddingTop: Layout.spacing.xs,
     paddingBottom: Layout.spacing.md,
     maxWidth: 600,
@@ -383,12 +385,12 @@ const styles = StyleSheet.create({
   filtersContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: Layout.spacing.lg,
+    paddingHorizontal: Layout.spacing.xl,
     paddingBottom: Layout.spacing.md,
     gap: Layout.spacing.sm,
   },
   filterChip: {
-    paddingHorizontal: Layout.spacing.xl,
+    paddingHorizontal: 16,
     paddingVertical: 7,
     borderRadius: Layout.radius.full,
     borderWidth: StyleSheet.hairlineWidth,
@@ -434,7 +436,8 @@ const styles = StyleSheet.create({
   },
   fab: {
     position: 'absolute',
-    bottom: 90,
+    // bottom задаётся при рендере с учётом insets (72 + insets.bottom),
+    // иначе кнопка на iPhone пряталась под таб-бар.
     right: Layout.spacing['2xl'],
     width: 56,
     height: 56,
