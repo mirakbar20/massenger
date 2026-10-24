@@ -80,6 +80,38 @@ export function formatDuration(seconds: number): string {
 }
 
 /**
+ * Canonical file-size label. Единственная реализация для приложения:
+ * MessageBubble и галерея медиа раньше держали по своей копии.
+ * Возвращает пустую строку для 0/undefined — вызов фильтруется через filter(Boolean).
+ */
+export function formatFileSize(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '';
+  const kb = bytes / 1024;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+  if (bytes >= 1024) return `${Math.ceil(kb)} КБ`;
+  return `${bytes} Б`;
+}
+
+/**
+ * Message timestamp that appends the year once the item is from an
+ * earlier calendar year: «14:25», «12.05», «12.05.2024». Аксессуары галереи
+ * хранят месяцы и годы вперёд, поэтому «12.05» без года вводил в заблуждение.
+ */
+export function formatMessageDate(dateString: string): string {
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const sameDay = date.toDateString() === now.toDateString();
+  if (sameDay) return formatMessageTime(dateString);
+
+  const dayMonth = `${date.getDate().toString().padStart(2, '0')}.${(date.getMonth() + 1).toString().padStart(2, '0')}`;
+  if (date.getFullYear() !== now.getFullYear()) {
+    return `${dayMonth}.${date.getFullYear()}`;
+  }
+  return dayMonth;
+}
+
+/**
  * Format "last seen" label
  */
 export function formatLastSeen(dateString: string): string {

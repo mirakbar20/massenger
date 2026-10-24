@@ -3,7 +3,7 @@
 // ============================================================
 
 import React from 'react';
-import { View, Text, StyleSheet, Pressable, Platform, ScrollView, Linking, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Platform, ScrollView, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import Animated, { Easing, FadeIn, FadeInUp } from 'react-native-reanimated';
 import { useAnimationsDisabled } from '@/hooks/useReduceMotion';
@@ -13,7 +13,8 @@ import { Swipeable } from 'react-native-gesture-handler';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import type { Message } from '@/types';
-import { formatMessageTime } from '@/utils';
+import { formatMessageTime, formatFileSize } from '@/utils';
+import { openExternal } from '@/lib/openExternal';
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar } from './Avatar';
 import { useSettingsStore } from '@/store/useSettingsStore';
@@ -104,15 +105,13 @@ function VoiceMessage({ message, isOwn, colors }: { message: Message; isOwn: boo
 
 function FileMessage({ message, isOwn, colors }: { message: Message; isOwn: boolean; colors: any }) {
   const fileName = message.metadata?.name || 'Файл';
-  const fileSize = Number(message.metadata?.size || 0);
-  const readableSize = fileSize > 1024 * 1024
-    ? `${(fileSize / (1024 * 1024)).toFixed(1)} МБ`
-    : fileSize > 1024 ? `${Math.ceil(fileSize / 1024)} КБ` : '';
+  // Единый файловый форматтер (дубликат в MessageBubble и галерее расходился).
+  const readableSize = formatFileSize(Number(message.metadata?.size || 0));
 
   return (
     <Pressable
       style={styles.fileContainer}
-      onPress={() => message.text && Linking.openURL(message.text).catch(() => undefined)}
+      onPress={() => message.text && void openExternal(message.text, { silent: true })}
     >
       <View style={[styles.fileIcon, { backgroundColor: isOwn ? 'rgba(255,255,255,0.18)' : colors.primary + '22' }]}>
         <Ionicons name="document-text" size={25} color={isOwn ? '#FFFFFF' : colors.primary} />

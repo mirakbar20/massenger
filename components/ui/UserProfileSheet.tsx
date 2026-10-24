@@ -17,8 +17,10 @@ import { Layout } from '@/constants/Layout';
 import { Avatar } from './Avatar';
 import { supabase } from '@/lib/supabase';
 import { fetchPresence, type PresenceEntry } from '@/lib/presence';
+import { fetchChatMediaCounts, type ChatMediaCounts } from '@/lib/chatMediaGallery';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useChatStore } from '@/store/useChatStore';
+import { pluralRu } from '@/utils';
 import { router } from 'expo-router';
 import { platformAlert } from '@/lib/platformAlert';
 
@@ -56,6 +58,8 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
   const [presence, setPresence] = useState<PresenceEntry | null>(null);
   const [loading, setLoading] = useState(true);
   const [showMoreActions, setShowMoreActions] = useState(false);
+  const [mediaCounts, setMediaCounts] = useState<ChatMediaCounts | null>(null);
+  const [mediaCountsLoading, setMediaCountsLoading] = useState(false);
 
   // Contact state
   const [contact, setContact] = useState<any>(null);
@@ -72,6 +76,31 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
       checkBlocked();
     }
   }, [visible, userId]);
+
+  useEffect(() => {
+    if (!visible || !chatId) {
+      setMediaCounts(null);
+      setMediaCountsLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setMediaCountsLoading(true);
+    fetchChatMediaCounts(chatId)
+      .then((next) => {
+        if (!cancelled) setMediaCounts(next);
+      })
+      .catch((error) => {
+        if (!cancelled && __DEV__) console.warn('[Profile] Media counts failed:', error);
+      })
+      .finally(() => {
+        if (!cancelled) setMediaCountsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, chatId]);
 
   const fetchUserData = async () => {
     setLoading(true);
@@ -409,22 +438,47 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
               ) : null}
             </View>
 
-            {/* Media Counts */}
-            <View style={[styles.infoSection, { backgroundColor: colors.surfaceSecondary }]}>
-              {[
-                { icon: 'image-outline', count: 0, label: 'фотографий' },
-                { icon: 'videocam-outline', count: 0, label: 'видео' },
-                { icon: 'document-outline', count: 0, label: 'файлов' },
-                { icon: 'link-outline', count: 0, label: 'ссылок' },
-                { icon: 'mic-outline', count: 0, label: 'голосовых сообщений' },
-              ].map((item, idx) => (
-                <View key={idx} style={styles.mediaRow}>
-                  <Ionicons name={item.icon as any} size={20} color={colors.primary} style={styles.infoIcon} />
-                  <Text style={[styles.mediaCount, { color: colors.text }]}>{item.count}</Text>
-                  <Text style={[styles.mediaLabel, { color: colors.textSecondary }]}>{item.label}</Text>
-                </View>
-              ))}
-            </View>
+            {/* Shared media — real counters, tap to open the gallery.
+                null = счётчики неизвестны (загрузка/сбой) → «—», не «0». */}
+            {chatId ? (
+              <View style={[styles.infoSection, { backgroundColor: colors.surfaceSecondary }]}>
+                {([
+                  { kind: 'photo' as const, icon: 'image-outline', forms: ['фотография', 'фотографии', 'фотографий'] },
+                  { kind: 'video' as const, icon: 'videocam-outline', forms: ['видео', 'видео', 'видео'] },
+                  { kind: 'file' as const, icon: 'document-outline', forms: ['файл', 'файла', 'файлов'] },
+                  { kind: 'link' as const, icon: 'link-outline', forms: ['ссылка', 'ссылки', 'ссылок'] },
+                  { kind: 'voice' as const, icon: 'mic-outline', forms: ['голосовое сообщение', 'голосовых сообщения', 'голосовых сообщений'] },
+                ]).map((item) => {
+                  const rawCount = mediaCounts ? mediaCounts[item.kind] : null;
+                  // Пока счётчик неизвестен, показываем нейтральную форму множественного числа.
+                  const label = rawCount === null ? item.forms[2] : pluralRu(rawCount, [item.forms[0], item.forms[1], item.forms[2]]);
+                  return (
+                  <Pressable
+                    key={item.kind}
+                    style={({ pressed }) => [styles.mediaRow, { opacity: pressed ? 0.7 : 1 }]}
+                    onPress={() => {
+                      onClose();
+                      router.push(`/chat/media/${chatId}?tab=${item.kind}` as any);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Открыть общие медиа: ${rawCount ?? 0} ${label}`}
+                  >
+                    <Ionicons name={item.icon as any} size={20} color={colors.primary} style={styles.infoIcon} />
+                    <Text style={[styles.mediaCount, { color: colors.text }]}>
+                      {rawCount === null ? '—' : rawCount}
+                    </Text>
+                    <Text style={[styles.mediaLabel, { color: colors.textSecondary }]}>{label}</Text>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={18}
+                      color={colors.textTertiary}
+                      style={styles.mediaChevron}
+                    />
+                  </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
           </ScrollView>
 
           {/* More Actions Menu */}
@@ -514,8 +568,9 @@ const styles = StyleSheet.create({
   infoValue: { fontSize: 16, fontWeight: '500' },
   infoLabel: { fontSize: 13, marginTop: 2 },
   mediaRow: { flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.1)' },
-  mediaCount: { fontSize: 16, fontWeight: '500', marginRight: 6 },
+  mediaCount: { fontSize: 16, fontWeight: '500', marginRight: 6, fontVariant: ['tabular-nums'] },
   mediaLabel: { fontSize: 14 },
+  mediaChevron: { marginLeft: 'auto' },
   moreOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center' },
   moreMenu: { width: '90%', maxWidth: 280, borderRadius: 12, overflow: 'hidden' },
   moreAction: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 14, borderBottomWidth: StyleSheet.hairlineWidth },

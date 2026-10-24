@@ -818,6 +818,12 @@ export default function ChatRoomScreen() {
     platformAlert('Ссылка скопирована', 'Отправьте её участнику, которого хотите пригласить в группу.');
   };
 
+  const handleOpenMedia = () => {
+    if (!id) return;
+    setIsGroupSettingsVisible(false);
+    router.push(`/chat/media/${id}` as any);
+  };
+
   if (!chat) {
     // Список чатов ещё грузится (или чат догружается по deep link) —
     // не показываем «Чат не найден» слишком рано.
@@ -1438,6 +1444,7 @@ export default function ChatRoomScreen() {
           onDemoteMember={(memberId) => handleChangeMemberRole(memberId, 'member')}
           onLeaveGroup={handleLeaveGroup}
           onInviteMember={handleInviteMember}
+          onOpenMedia={handleOpenMedia}
         />
       )}
 

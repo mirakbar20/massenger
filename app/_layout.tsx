@@ -306,6 +306,13 @@ export default function RootLayout() {
                 }}
               />
               <Stack.Screen
+                name="chat/media/[id]"
+                options={{
+                  animation: 'slide_from_right',
+                  animationDuration: 220,
+                }}
+              />
+              <Stack.Screen
                 name="call/[id]"
                 options={{ animation: 'slide_from_bottom', gestureEnabled: false }}
               />

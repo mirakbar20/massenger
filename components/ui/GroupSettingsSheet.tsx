@@ -32,6 +32,7 @@ interface GroupSettingsSheetProps {
   onDemoteMember: (userId: string) => void;
   onLeaveGroup: () => void;
   onInviteMember: () => void;
+  onOpenMedia?: () => void;
   inviteLink?: string;
   initialOnlyAdminsCanSend?: boolean;
 }
@@ -51,6 +52,7 @@ export function GroupSettingsSheet({
   onDemoteMember,
   onLeaveGroup,
   onInviteMember,
+  onOpenMedia,
   inviteLink,
   initialOnlyAdminsCanSend = false,
 }: GroupSettingsSheetProps) {
@@ -194,6 +196,28 @@ export function GroupSettingsSheet({
               </View>
             </View>
           </View>
+
+          {/* Shared media */}
+          {onOpenMedia ? (
+            <View style={styles.section}>
+              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>МЕДИА</Text>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.settingRow,
+                  { borderBottomColor: colors.border, opacity: pressed ? 0.7 : 1 },
+                ]}
+                onPress={onOpenMedia}
+                accessibilityRole="button"
+                accessibilityLabel="Открыть общие медиа группы"
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                  <Ionicons name="images-outline" size={20} color={colors.primary} style={{ marginRight: 12 }} />
+                  <Text style={[styles.settingLabel, { color: colors.text }]}>Общие медиа</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+              </Pressable>
+            </View>
+          ) : null}
 
           {/* Members */}
           <View style={styles.section}>
