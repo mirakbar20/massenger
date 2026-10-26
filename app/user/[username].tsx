@@ -125,7 +125,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingHorizontal: 20,
     paddingVertical: 12,
-    borderRadius: 12,
+    borderRadius: 10,
   },
   buttonText: {
     color: '#FFFFFF',

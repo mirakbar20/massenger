@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
   categoryTab: {
     paddingHorizontal: 16,
     paddingVertical: 8,
-    borderRadius: 20,
+    borderRadius: Layout.radius.chip,
   },
   categoryText: {
     fontSize: 14,

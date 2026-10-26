@@ -606,8 +606,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 12,
     minHeight: 36,
-    borderRadius: Layout.radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Layout.radius.chip,
   },
   tabLabel: {
     fontSize: 14,
@@ -672,7 +671,6 @@ const styles = StyleSheet.create({
   tile: {
     borderRadius: 6,
     overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth,
   },
   tileImage: {
     width: '100%',
@@ -713,7 +711,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Layout.spacing.md,
     padding: Layout.spacing.md,
-    borderRadius: Layout.radius.card,
+    borderRadius: Layout.radius.xl,
   },
   rowIcon: {
     width: 44,

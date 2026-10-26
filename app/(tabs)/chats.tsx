@@ -414,8 +414,6 @@ export default function ChatsScreen() {
     <GlassSurface
       style={[
         styles.headerShell,
-        // Фиксированный белый бордер был невидим в светлой теме.
-        { borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.08)' },
         isWide ? styles.headerWide : undefined,
       ]}
       intensity={42}
@@ -461,7 +459,7 @@ export default function ChatsScreen() {
           value={searchQuery}
           onChangeText={handleSearchChange}
           placeholder={t('chats.search_placeholder')}
-          style={{ borderRadius: Layout.radius.full }}
+          style={{ borderRadius: Layout.radius.lg }}
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filtersRow} contentContainerStyle={styles.filtersContainer}>
           {([
@@ -674,7 +672,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: Layout.spacing.xl,
     paddingVertical: 11,
-    borderRadius: Layout.radius.full,
+    borderRadius: Layout.radius.chip,
   },
   desktopWelcomeButtonText: {
     fontSize: 14,
@@ -689,9 +687,7 @@ const styles = StyleSheet.create({
     marginHorizontal: Layout.spacing.md,
     marginBottom: Layout.spacing.md,
     // 28 → 16: панель под заголовком/поиском была заметно «толще», чем в Telegram.
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    // Цвет бордера задаётся по теме при рендере (renderHeader).
+    borderRadius: 12,
   },
   listWide: {
     width: '100%',
@@ -769,7 +765,7 @@ const styles = StyleSheet.create({
   emptyIcon: {
     width: 56,
     height: 56,
-    borderRadius: 16,
+    borderRadius: Layout.radius['2xl'],
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Layout.spacing.sm,
@@ -792,7 +788,7 @@ const styles = StyleSheet.create({
     marginTop: Layout.spacing.md,
     paddingHorizontal: Layout.spacing.lg,
     paddingVertical: Layout.spacing.sm,
-    borderRadius: Layout.radius.full,
+    borderRadius: Layout.radius.chip,
   },
   retryText: {
     // Цвет на заливке primary (см. Colors.onPrimary): белый даёт 2.6:1.
@@ -810,8 +806,7 @@ const styles = StyleSheet.create({
     marginVertical: 4,
     paddingHorizontal: Layout.spacing.md,
     paddingVertical: 10,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Layout.radius.xl,
   },
   skeletonAvatar: {
     // Реальные строки рендерят avatar.md = 44; 56 прыгало правее при загрузке.
@@ -857,7 +852,7 @@ const styles = StyleSheet.create({
     // на стеклянной шапке без рамок чипы выглядят бесшовно.
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: Layout.radius.full,
+    borderRadius: Layout.radius.chip,
   },
   filterText: {
     fontSize: 14,
@@ -867,8 +862,7 @@ const styles = StyleSheet.create({
   // Global search styles
   globalSearchContainer: {
     marginHorizontal: Layout.spacing.md,
-    borderRadius: Layout.radius.card,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Layout.radius.xl,
     overflow: 'hidden',
     marginBottom: Layout.spacing.md,
   },

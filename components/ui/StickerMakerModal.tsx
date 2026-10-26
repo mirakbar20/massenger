@@ -291,7 +291,7 @@ const styles = StyleSheet.create({
   saveBtn: {
     paddingHorizontal: 16,
     paddingVertical: 8,
-    borderRadius: 20,
+    borderRadius: 10,
   },
   saveBtnText: {
     color: '#FFF',
@@ -321,7 +321,7 @@ const styles = StyleSheet.create({
   actionBtn: {
     width: 120,
     height: 120,
-    borderRadius: 24,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
@@ -341,7 +341,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   imageWrapper: {
-    borderRadius: 16,
+    borderRadius: 12,
     overflow: 'hidden',
     backgroundColor: '#000',
   },

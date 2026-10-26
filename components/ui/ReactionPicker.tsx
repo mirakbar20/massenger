@@ -120,7 +120,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(30, 30, 30, 0.85)',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 32,
+    borderRadius: 14,
     gap: 12,
   },
   emojiButton: {

@@ -178,7 +178,7 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
   iconContainer: {
     width: 40,
     height: 40,
-    borderRadius: 10,
+    borderRadius: 12,
     backgroundColor: colors.surfaceSecondary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -192,7 +192,7 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
   checkbox: {
     width: 24,
     height: 24,
-    borderRadius: 6,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -217,7 +217,7 @@ const createStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
   submitButton: {
     backgroundColor: colors.primary,
     paddingVertical: 16,
-    borderRadius: 16,
+    borderRadius: 10,
     alignItems: 'center',
     width: '100%',
   },

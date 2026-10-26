@@ -175,8 +175,7 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   section: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    borderRadius: 12,
     overflow: 'hidden',
   },
   row: {

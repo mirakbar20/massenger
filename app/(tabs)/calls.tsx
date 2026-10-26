@@ -393,7 +393,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     // ~36px высоты: у 7px пилюля не добирала до 44px цели касания.
     paddingVertical: 10,
-    borderRadius: Layout.radius.full,
+    borderRadius: Layout.radius.chip,
     borderWidth: StyleSheet.hairlineWidth,
   },
   listContent: {

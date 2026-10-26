@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
     marginTop: 28,
     paddingVertical: 10,
     paddingHorizontal: 20,
-    borderRadius: 24,
+    borderRadius: 16,
     backgroundColor: 'rgba(162,155,254,0.12)',
   },
   bioText: {

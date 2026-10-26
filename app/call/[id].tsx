@@ -293,7 +293,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 4,
     backgroundColor: 'rgba(34,197,94,0.2)',
-    borderRadius: 12,
+    borderRadius: 10,
   },
   connectedText: {
     color: '#22C55E',
@@ -340,7 +340,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 18,
     paddingVertical: 12,
-    borderRadius: 12,
+    borderRadius: 10,
     minWidth: 130,
   },
   errorButtonText: {

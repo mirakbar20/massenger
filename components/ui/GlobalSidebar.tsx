@@ -51,7 +51,7 @@ export function GlobalSidebar() {
               key={index} 
               style={[
                 styles.navItem, 
-                isActive && { backgroundColor: colors.surfaceSecondary, borderRadius: 8 }
+                isActive && { backgroundColor: colors.surfaceSecondary, borderRadius: Layout.radius.chip }
               ]}
               onPress={() => router.push(item.path as any)}
             >
@@ -79,7 +79,7 @@ export function GlobalSidebar() {
               key={index} 
               style={[
                 styles.navItem, 
-                isActive && { backgroundColor: colors.surfaceSecondary, borderRadius: 8 }
+                isActive && { backgroundColor: colors.surfaceSecondary, borderRadius: Layout.radius.chip }
               ]}
               onPress={() => router.push(item.path as any)}
             >

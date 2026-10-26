@@ -64,7 +64,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     height: 52,
-    borderRadius: Layout.radius.lg,
+    borderRadius: Layout.radius.button,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: Layout.spacing['2xl'],
     width: '100%',

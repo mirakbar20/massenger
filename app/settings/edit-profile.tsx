@@ -344,7 +344,7 @@ const styles = StyleSheet.create({
   },
   coverSection: {
     height: 160,
-    borderRadius: 16,
+    borderRadius: 14,
     overflow: 'hidden',
     marginBottom: 20,
     position: 'relative',
@@ -398,8 +398,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   formCard: {
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
     padding: 16,
     gap: 20,
     shadowColor: '#000',

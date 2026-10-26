@@ -356,14 +356,14 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   aiToolkitList: {
-    borderRadius: 12,
+    borderRadius: Layout.radius.xl,
     overflow: 'hidden',
   },
   aiAction: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 12,
   },
   aiActionText: {

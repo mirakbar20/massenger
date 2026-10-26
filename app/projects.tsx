@@ -438,7 +438,7 @@ export default function ProjectsScreen() {
           return (
             <View key={colName} style={[styles.colContainer, { backgroundColor: raisedSurface }]}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <Text style={{ color: mutedText, fontSize: 9, fontWeight: '800' }} numberOfLines={1}>{colName}</Text>
+                <Text style={{ color: mutedText, fontSize: 9, fontWeight: '700' }} numberOfLines={1}>{colName}</Text>
                 <Pressable onPress={() => { setTaskColumn(colName as any); setShowAddTaskModal(true); }}>
                   <Ionicons name="add" size={12} color={colors.primary} />
                 </Pressable>
@@ -739,7 +739,7 @@ export default function ProjectsScreen() {
   if (!activeRoomData) {
     return (
       <SafeAreaView style={[styles.safeArea, { backgroundColor: workspaceBackground, justifyContent: 'center', alignItems: 'center' }]}>
-        <View style={[styles.createModal, { backgroundColor: panelBg, borderColor, width: '92%', maxWidth: 340, padding: 24, borderRadius: 12 }]}>
+        <View style={[styles.createModal, { backgroundColor: panelBg, borderColor, width: '92%', maxWidth: 340, padding: 24, borderRadius: 14 }]}>
           <Ionicons name="folder-open-outline" size={48} color={colors.primary} style={{ alignSelf: 'center', marginBottom: 16 }} />
           <Text style={[styles.modalTitle, { color: colors.text, textAlign: 'center', marginBottom: 8 }]}>Создайте проект</Text>
           <Text style={{ color: mutedText, textAlign: 'center', marginBottom: 20, fontSize: 13 }}>
@@ -928,7 +928,7 @@ export default function ProjectsScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1 },
   shell: { flex: 1, flexDirection: 'row', gap: 10, padding: 10 },
-  roomsPanel: { width: 260, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, overflow: 'hidden' },
+  roomsPanel: { width: 260, borderRadius: 12, overflow: 'hidden' },
   panelHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -947,8 +947,7 @@ const styles = StyleSheet.create({
   roomsList: { padding: 8, gap: 6 },
   roomCard: {
     minHeight: 64,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    borderRadius: 14,
     padding: 8,
     flexDirection: 'row',
     alignItems: 'center',
@@ -957,7 +956,7 @@ const styles = StyleSheet.create({
   roomAvatar: {
     width: 38,
     height: 38,
-    borderRadius: 8,
+    borderRadius: 19,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
@@ -965,7 +964,7 @@ const styles = StyleSheet.create({
   roomCopy: { flex: 1, minWidth: 0 },
   roomTitle: { fontSize: 13, fontWeight: '700' },
   roomSubtitle: { fontSize: 11, marginTop: 2 },
-  mainPanel: { flex: 1, minWidth: 0, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, overflow: 'hidden' },
+  mainPanel: { flex: 1, minWidth: 0, borderRadius: 12, overflow: 'hidden' },
   mainHeader: {
     minHeight: 64,
     paddingHorizontal: 16,
@@ -978,13 +977,13 @@ const styles = StyleSheet.create({
   roomHeading: { flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0, gap: 8 },
   roomMark: { width: 28, height: 28, borderRadius: 6 },
   roomHeadingText: { flex: 1, minWidth: 0 },
-  mainTitle: { fontSize: 16, fontWeight: '800' },
+  mainTitle: { fontSize: 16, fontWeight: '700' },
   mainSubtitle: { fontSize: 11, marginTop: 1 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   feedScroll: { flex: 1 },
   feedContent: { padding: 12, gap: 10 },
   feedRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  feedBubble: { flex: 1, minWidth: 0, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 10 },
+  feedBubble: { flex: 1, minWidth: 0, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, padding: 10 },
   feedHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -992,7 +991,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   feedAuthor: { flexDirection: 'row', alignItems: 'baseline', flex: 1, minWidth: 0, gap: 4 },
-  feedAuthorText: { fontSize: 12, fontWeight: '800' },
+  feedAuthorText: { fontSize: 12, fontWeight: '700' },
   feedRoleText: { fontSize: 10 },
   feedTime: { fontSize: 10 },
   feedText: { fontSize: 13, lineHeight: 18 },
@@ -1001,7 +1000,7 @@ const styles = StyleSheet.create({
   inputRow: {
     minHeight: 40,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    borderRadius: 12,
     paddingLeft: 10,
     paddingRight: 4,
     flexDirection: 'row',
@@ -1013,28 +1012,26 @@ const styles = StyleSheet.create({
   sendButton: {
     width: 30,
     height: 30,
-    borderRadius: 6,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
   },
   
   // Custom Widgets layout
-  widgetsSidePanel: { width: 340, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, overflow: 'hidden' },
+  widgetsSidePanel: { width: 340, borderRadius: 12, overflow: 'hidden' },
   widgetsScroll: { flex: 1 },
   widgetsContent: { padding: 10, gap: 10 },
   widgetWrapper: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    borderRadius: 14,
     padding: 10,
     gap: 8,
   },
   widgetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  widgetTitle: { fontSize: 12, fontWeight: '800' },
-  sectionTitle: { fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
+  widgetTitle: { fontSize: 12, fontWeight: '700' },
+  sectionTitle: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
   emptyWidgetsCard: {
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
     padding: 24,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1081,7 +1078,7 @@ const styles = StyleSheet.create({
   figmaCommentSendBtn: {
     width: 28,
     height: 28,
-    borderRadius: 4,
+    borderRadius: 14,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1094,7 +1091,7 @@ const styles = StyleSheet.create({
   },
   gitActionBtn: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 6,
+    borderRadius: 10,
     height: 30,
     justifyContent: 'center',
     alignItems: 'center',
@@ -1119,8 +1116,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 8,
-    borderRadius: 6,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 8,
   },
 
   // Mobile / Tablet TabBar
@@ -1151,17 +1147,16 @@ const styles = StyleSheet.create({
   createModal: {
     width: '92%',
     maxWidth: 360,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
     padding: 16,
     gap: 12,
   },
-  modalTitle: { fontSize: 15, fontWeight: '800' },
+  modalTitle: { fontSize: 15, fontWeight: '700' },
   inputLabel: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
   modalInput: {
     height: 38,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    borderRadius: 12,
     paddingHorizontal: 12,
     fontSize: 13,
   },
@@ -1170,22 +1165,22 @@ const styles = StyleSheet.create({
   cancelBtn: {
     height: 36,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 16,
     justifyContent: 'center',
     alignItems: 'center',
   },
   submitButton: {
     height: 36,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 16,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  submitButtonText: { color: '#000', fontSize: 13, fontWeight: '800' },
+  submitButtonText: { color: '#000', fontSize: 13, fontWeight: '700' },
   addBtn: {
     height: 30,
-    borderRadius: 6,
+    borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
     borderStyle: 'dashed',
     flexDirection: 'row',

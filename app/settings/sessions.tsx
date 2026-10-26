@@ -350,15 +350,13 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   card: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Layout.radius.card,
+    borderRadius: Layout.radius.xl,
     padding: Layout.spacing.lg,
     flexDirection: 'row',
     alignItems: 'center',
   },
   listCard: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Layout.radius.card,
+    borderRadius: Layout.radius.xl,
     overflow: 'hidden',
   },
   sessionRow: {
@@ -369,7 +367,7 @@ const styles = StyleSheet.create({
   deviceIcon: {
     width: 48,
     height: 48,
-    borderRadius: 24,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: Layout.spacing.md,
@@ -388,7 +386,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Layout.spacing.sm,
     padding: Layout.spacing.lg,
-    borderRadius: Layout.radius.card,
+    borderRadius: Layout.radius.xl,
   },
   emptyText: { fontSize: Layout.fontSize.sm },
   notice: {

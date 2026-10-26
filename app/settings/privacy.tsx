@@ -354,7 +354,7 @@ const styles = StyleSheet.create({
     marginTop: 24,
   },
   card: {
-    borderRadius: 12,
+    borderRadius: 14,
     overflow: 'hidden',
   },
   row: {

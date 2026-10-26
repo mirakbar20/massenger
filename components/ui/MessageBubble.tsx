@@ -731,7 +731,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: Layout.radius.chip,
     backgroundColor: 'rgba(0,0,0,0.45)',
   },
   videoNoteDuration: { fontSize: 12, fontWeight: '600' },
@@ -899,7 +899,7 @@ timeText: {
     width: '100%',
   },
   linkPreview: {
-    borderRadius: Layout.radius.card,
+    borderRadius: Layout.radius.xl,
     overflow: 'hidden',
   },
   linkImagePlaceholder: {
@@ -985,7 +985,7 @@ timeText: {
     width: '100%',
     marginTop: Layout.spacing.xs,
     backgroundColor: '#1E1E1E',
-    borderRadius: Layout.radius.card,
+    borderRadius: Layout.radius.xl,
     overflow: 'hidden',
   },
   codeHeader: {

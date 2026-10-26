@@ -153,8 +153,7 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   section: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    borderRadius: 12,
     overflow: 'hidden',
   },
   row: {
@@ -170,12 +169,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     height: 44,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 20,
     gap: 8,
     width: '100%',
   },
-  testBtnText: { color: '#000', fontWeight: '800', fontSize: 14 },
+  testBtnText: { color: '#000', fontWeight: '700', fontSize: 14 },
   testCallBox: {
     flexDirection: 'row',
     alignItems: 'center',

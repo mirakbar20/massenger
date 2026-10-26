@@ -151,8 +151,7 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   section: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    borderRadius: 12,
     overflow: 'hidden',
   },
   row: {
@@ -164,15 +163,14 @@ const styles = StyleSheet.create({
   },
   folderName: { fontSize: 15, fontWeight: '600' },
   form: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    borderRadius: 12,
     padding: 16,
   },
   label: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
   input: {
     height: 40,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    borderRadius: 12,
     paddingHorizontal: 12,
     fontSize: 14,
     marginTop: 6,
@@ -185,10 +183,10 @@ const styles = StyleSheet.create({
   checkboxLabel: { fontSize: 14, marginLeft: 10, fontWeight: '500' },
   btn: {
     height: 42,
-    borderRadius: 8,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 20,
   },
-  btnText: { color: '#08192B', fontWeight: '800', fontSize: 14 },
+  btnText: { color: '#08192B', fontWeight: '700', fontSize: 14 },
 });

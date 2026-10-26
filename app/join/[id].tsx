@@ -86,11 +86,11 @@ export default function JoinGroupScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
-  card: { width: '100%', maxWidth: 420, alignItems: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 24 },
+  card: { width: '100%', maxWidth: 420, alignItems: 'center', borderRadius: 14, padding: 24 },
   iconCircle: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', marginBottom: 18 },
   title: { fontSize: 20, fontWeight: '700', textAlign: 'center' },
   subtitle: { fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 10 },
   loader: { marginTop: 20 },
-  button: { marginTop: 22, minWidth: 160, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 12, alignItems: 'center' },
+  button: { marginTop: 22, minWidth: 160, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 12, alignItems: 'center' },
   buttonText: { color: '#FFF', fontSize: 15, fontWeight: '700' },
 });

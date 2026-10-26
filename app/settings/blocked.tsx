@@ -206,7 +206,7 @@ const styles = StyleSheet.create({
   unblockBtn: {
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 16,
+    borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
   },
   unblockText: { fontSize: 13, fontWeight: '600' },

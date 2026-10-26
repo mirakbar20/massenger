@@ -43,6 +43,11 @@ export const Layout: LayoutType = {
     chip: 10,
     card: 12,
     modal: 14,
+    // Пузыри сообщений (tweb _chatBubble.scss): в группе 5px, первый/последний 15px,
+    // угол хвоста 0. Микроярлыки/теги папок (folderTag.module.scss): 4px.
+    bubbleEnd: 5,
+    bubbleStart: 15,
+    tag: 4,
     full: 9999,
   },
 

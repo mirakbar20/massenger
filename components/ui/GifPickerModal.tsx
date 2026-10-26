@@ -260,7 +260,7 @@ const styles = StyleSheet.create({
   },
   tabs: {
     flexDirection: 'row',
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   tab: {
     flex: 1,
@@ -278,7 +278,7 @@ const styles = StyleSheet.create({
   },
   gifItem: {
     margin: GIF_SPACING / 2,
-    borderRadius: 8,
+    borderRadius: Layout.radius.sm,
     overflow: 'hidden',
   },
   gifImage: {

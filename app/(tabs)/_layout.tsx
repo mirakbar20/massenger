@@ -76,7 +76,7 @@ export default function TabLayout() {
         <Pressable
           onPress={deactivateFakeMode}
           hitSlop={12}
-          style={{ backgroundColor: colors.primary, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 12 }}
+          style={{ backgroundColor: colors.primary, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 10 }}
         >
           <Text style={{ color: colors.onPrimary, fontWeight: '600' }}>Вернуться (биометрия)</Text>
         </Pressable>

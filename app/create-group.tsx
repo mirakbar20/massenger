@@ -446,7 +446,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 16,
+    borderRadius: Layout.radius.chip,
     gap: 4,
   },
   chipText: {
@@ -460,7 +460,7 @@ const styles = StyleSheet.create({
     marginLeft: Layout.spacing.xs,
   },
   contactsContainer: {
-    borderRadius: 16,
+    borderRadius: 14,
     overflow: 'hidden',
   },
   contactRow: {

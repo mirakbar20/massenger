@@ -254,7 +254,7 @@ export default function IntegrationsScreen() {
                 <View style={styles.intCardActions}>
                   {isConnected && (
                     <Pressable
-                      style={[styles.actionBtn, { borderColor, borderWidth: 1 }]}
+                      style={[styles.actionBtn, { borderColor, borderWidth: StyleSheet.hairlineWidth }]}
                       onPress={() => handleConfigureClick(item)}
                     >
                       <Ionicons name="settings-outline" size={14} color={colors.text} />
@@ -348,18 +348,18 @@ const styles = StyleSheet.create({
   backBtn: {
     padding: 4,
   },
-  headerTitle: { fontSize: 22, fontWeight: '800' },
+  headerTitle: { fontSize: 22, fontWeight: '700' },
   statsBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
     gap: 6,
     alignSelf: 'flex-start',
   },
-  sectionTitle: { fontSize: 15, fontWeight: '800', marginBottom: 10 },
+  sectionTitle: { fontSize: 15, fontWeight: '700', marginBottom: 10 },
   stackGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -369,8 +369,7 @@ const styles = StyleSheet.create({
   stackCard: {
     flex: 1,
     minWidth: 160,
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
     padding: 10,
     justifyContent: 'space-between',
     minHeight: 105,
@@ -378,7 +377,7 @@ const styles = StyleSheet.create({
   stackCardTitle: { fontSize: 12, fontWeight: '700' },
   stackCardBtn: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 6,
+    borderRadius: 10,
     paddingVertical: 5,
     alignItems: 'center',
     marginTop: 8,
@@ -387,7 +386,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
+    borderRadius: 12,
     paddingHorizontal: 12,
     height: 42,
     marginBottom: 16,
@@ -397,8 +396,7 @@ const styles = StyleSheet.create({
   integrationsGridWeb: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   intCard: {
     width: '100%',
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
     padding: 12,
     gap: 10,
   },
@@ -406,7 +404,7 @@ const styles = StyleSheet.create({
   iconBox: {
     width: 44,
     height: 44,
-    borderRadius: 8,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -414,11 +412,11 @@ const styles = StyleSheet.create({
   statusPill: {
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 6,
+    borderRadius: 10,
   },
   statusText: { fontSize: 10, fontWeight: '700' },
   capabilitiesBox: {
-    borderRadius: 6,
+    borderRadius: 8,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 8,
     gap: 3,
@@ -428,14 +426,14 @@ const styles = StyleSheet.create({
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 6,
+    borderRadius: 10,
     paddingHorizontal: 10,
     height: 32,
   },
   connectBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 6,
+    borderRadius: 10,
     paddingHorizontal: 10,
     height: 32,
   },
@@ -448,23 +446,22 @@ const styles = StyleSheet.create({
   modalBox: {
     width: '92%',
     maxWidth: 360,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
     padding: 18,
   },
-  modalTitle: { fontSize: 15, fontWeight: '800' },
+  modalTitle: { fontSize: 15, fontWeight: '700' },
   modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 16 },
   cancelBtn: {
     height: 36,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 6,
+    borderRadius: 10,
     paddingHorizontal: 14,
     justifyContent: 'center',
     alignItems: 'center',
   },
   submitButton: {
     height: 36,
-    borderRadius: 6,
+    borderRadius: 10,
     paddingHorizontal: 14,
     justifyContent: 'center',
     alignItems: 'center',
@@ -472,7 +469,7 @@ const styles = StyleSheet.create({
   modalInput: {
     height: 38,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 6,
+    borderRadius: 12,
     paddingHorizontal: 10,
     fontSize: 13,
     paddingVertical: 0,

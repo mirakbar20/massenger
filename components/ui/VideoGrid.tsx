@@ -200,7 +200,7 @@ const styles = StyleSheet.create({
   participantContainer: {
     position: 'relative',
     backgroundColor: '#1a1a1a',
-    borderRadius: 16,
+    borderRadius: 14,
     overflow: 'hidden',
     flex: 1,
     minWidth: '45%',

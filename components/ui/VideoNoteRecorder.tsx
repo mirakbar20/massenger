@@ -205,7 +205,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#20202D',
   },
   permissionText: { color: '#FFFFFF', textAlign: 'center', fontSize: 16, marginTop: 16 },
-  permissionButton: { marginTop: 20, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 22, backgroundColor: '#8B7BFF' },
+  permissionButton: { marginTop: 20, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 10, backgroundColor: '#8B7BFF' },
   permissionButtonText: { color: '#FFFFFF', fontWeight: '700' },
   loading: { position: 'absolute' },
   footer: { alignItems: 'center', gap: 12 },
@@ -221,6 +221,6 @@ const styles = StyleSheet.create({
   },
   recordButtonActive: { borderColor: '#FF5F57' },
   recordInner: { width: 60, height: 60, borderRadius: 30, backgroundColor: '#FF5F57' },
-  recordInnerActive: { width: 30, height: 30, borderRadius: 6 },
+  recordInnerActive: { width: 30, height: 30, borderRadius: 15 },
 });
 

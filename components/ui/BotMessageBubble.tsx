@@ -60,7 +60,7 @@ const styles = StyleSheet.create({
   },
   bubble: {
     padding: 12,
-    borderRadius: 16,
+    borderRadius: 14,
     paddingBottom: 20,
     position: 'relative',
   },

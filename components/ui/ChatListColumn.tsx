@@ -76,7 +76,7 @@ export function ChatListColumn() {
             <Ionicons name="add" size={16} color={colors.icon} style={{ marginLeft: 'auto' }} />
           </View>
           {projects.map(chat => (
-            <View key={chat.id} style={chat.id === id ? { backgroundColor: colors.surface, borderRadius: 8 } : {}}>
+            <View key={chat.id} style={chat.id === id ? { backgroundColor: colors.surface, borderRadius: Layout.radius.xl } : {}}>
               <ChatListItem chat={chat} onPress={() => router.push(`/chat/${chat.id}`)} />
             </View>
           ))}
@@ -90,7 +90,7 @@ export function ChatListColumn() {
             <Ionicons name="add" size={16} color={colors.icon} style={{ marginLeft: 'auto' }} />
           </View>
           {directs.map(chat => (
-            <View key={chat.id} style={chat.id === id ? { backgroundColor: colors.surface, borderRadius: 8 } : {}}>
+            <View key={chat.id} style={chat.id === id ? { backgroundColor: colors.surface, borderRadius: Layout.radius.xl } : {}}>
               <ChatListItem chat={chat} onPress={() => router.push(`/chat/${chat.id}`)} />
             </View>
           ))}

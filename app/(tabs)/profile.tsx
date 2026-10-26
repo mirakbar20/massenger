@@ -307,7 +307,7 @@ export default function ProfileScreen() {
             </View>
 
             {/* Telegram-style Info Section */}
-            <View style={[styles.infoSection, { backgroundColor: colors.surface, marginHorizontal: Layout.spacing.lg, marginTop: Layout.spacing['2xl'], borderRadius: Layout.radius.card, padding: Layout.spacing.lg, gap: Layout.spacing.lg }]}>
+            <View style={[styles.infoSection, { backgroundColor: colors.surface, marginHorizontal: Layout.spacing.lg, marginTop: Layout.spacing['2xl'], borderRadius: Layout.radius.xl, padding: Layout.spacing.lg, gap: Layout.spacing.lg }]}>
               {profile?.phone ? (
                 <Pressable style={styles.infoRow} onPress={async () => {
                   await Clipboard.setStringAsync(profile.phone || '');
@@ -358,7 +358,7 @@ export default function ProfileScreen() {
             </View>
 
             {/* Profile Completion */}
-            <View style={[styles.completionCard, { backgroundColor: colors.surface, marginHorizontal: Layout.spacing.lg, marginTop: Layout.spacing.md, borderRadius: Layout.radius.card, padding: Layout.spacing.lg }]}>
+            <View style={[styles.completionCard, { backgroundColor: colors.surface, marginHorizontal: Layout.spacing.lg, marginTop: Layout.spacing.md, borderRadius: Layout.radius.xl, padding: Layout.spacing.lg }]}>
               <View style={styles.completionHeader}>
                 <Text style={[styles.completionTitle, { color: colors.text }]}>Заполненность профиля</Text>
                 <Text style={[styles.completionPercent, { color: colors.primary }]}>
@@ -547,7 +547,7 @@ export default function ProfileScreen() {
             {/* Action Buttons — одна ось с карточками выше (16, как infoSection) */}
             <View style={{ marginHorizontal: Layout.spacing.lg, marginTop: 24, gap: 12 }}>
               <Pressable 
-                style={[styles.quickActionBtn, { backgroundColor: 'rgba(255,59,48,0.08)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,59,48,0.2)' }]} 
+                style={[styles.quickActionBtn, { backgroundColor: 'rgba(255,59,48,0.08)',  }]} 
                 onPress={() => {
                   platformAlert(
                     'Выход',
@@ -677,7 +677,7 @@ const styles = StyleSheet.create({
   avatarWrapper: {
     borderWidth: 4,
     borderColor: 'transparent',
-    borderRadius: 30,
+    borderRadius: Layout.radius.full,
     marginBottom: Layout.spacing.sm,
   },
   nameRow: {
@@ -702,7 +702,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: Layout.spacing.md,
     paddingVertical: Layout.spacing.sm,
-    borderRadius: Layout.radius.card,
+    borderRadius: Layout.radius.chip,
     marginTop: Layout.spacing.sm,
   },
   statusEmoji: {
@@ -762,7 +762,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: Layout.spacing.lg,
-    borderRadius: Layout.radius.card,
+    borderRadius: Layout.radius.xl,
     gap: Layout.spacing.sm,
     ...Layout.shadow[2],
   },
@@ -840,7 +840,7 @@ const styles = StyleSheet.create({
   mediaTile: {
     width: 92,
     height: 92,
-    borderRadius: 10,
+    borderRadius: Layout.radius.md,
     overflow: 'hidden',
   },
   mediaThumb: {

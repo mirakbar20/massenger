@@ -63,7 +63,7 @@ export function StatusSelectorSheet({ sheetRef, onSelectStatus }: StatusSelector
             </Pressable>
           ))}
           <Pressable 
-            style={[styles.statusBtn, { backgroundColor: 'transparent', borderColor: colors.border, borderWidth: 1 }]}
+            style={[styles.statusBtn, { backgroundColor: 'transparent', borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth }]}
             onPress={() => {
               onSelectStatus(null);
               sheetRef.current?.dismiss();
@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
   statusBtn: {
     width: '30%',
     aspectRatio: 1,
-    borderRadius: 16,
+    borderRadius: 14,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 8,

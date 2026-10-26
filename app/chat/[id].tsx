@@ -907,7 +907,7 @@ export default function ChatRoomScreen() {
               <Text style={{ color: colors.text }}>Чат не найден</Text>
               <Pressable
                 onPress={() => fetchChats()}
-                style={{ marginTop: 16, backgroundColor: colors.primary, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12 }}
+                style={{ marginTop: 16, backgroundColor: colors.primary, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 }}
               >
                 <Text style={{ color: colors.onPrimary, fontWeight: '600' }}>Повторить</Text>
               </Pressable>
@@ -1108,7 +1108,7 @@ export default function ChatRoomScreen() {
                       alignSelf: i % 2 === 0 ? 'flex-start' : 'flex-end',
                       width: i % 2 === 0 ? '68%' : '54%',
                       height: 46,
-                      borderRadius: 16,
+      borderRadius: 12,
                       backgroundColor: colors.skeleton,
                       opacity: 1 - i * 0.22,
                     }}
@@ -1131,7 +1131,7 @@ export default function ChatRoomScreen() {
                 </Text>
                 <Pressable
                   onPress={() => fetchMessages(id as string)}
-                  style={{ marginTop: 16, backgroundColor: colors.primary, paddingHorizontal: 24, paddingVertical: 10, borderRadius: 12 }}
+                  style={{ marginTop: 16, backgroundColor: colors.primary, paddingHorizontal: 24, paddingVertical: 10, borderRadius: 10 }}
                 >
                   <Text style={{ color: colors.onPrimary, fontWeight: '600' }}>Повторить</Text>
                 </Pressable>
@@ -1618,15 +1618,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.12)',
     backgroundColor: 'rgba(255,255,255,0.08)',
   },
   // Экраны ≤420: освобождаем место имени — 34→30, зазор 4→2.
   headerActionButtonCompact: {
     width: 30,
     height: 30,
-    borderRadius: 10,
+    borderRadius: 8,
   },
   headerActionsCompact: {
     gap: 2,
@@ -1690,8 +1688,7 @@ const styles = StyleSheet.create({
     paddingVertical: Layout.spacing.sm,
     marginHorizontal: Layout.spacing.md,
     marginTop: Layout.spacing.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 18,
+    borderRadius: 12,
     gap: Layout.spacing.sm,
   },
   searchInput: {
@@ -1706,8 +1703,7 @@ const styles = StyleSheet.create({
     paddingVertical: Layout.spacing.sm,
     marginHorizontal: Layout.spacing.md,
     marginTop: Layout.spacing.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 16,
+    borderRadius: Layout.radius.chip,
   },
   emptyChatCard: {
     alignItems: 'center',
@@ -1715,7 +1711,7 @@ const styles = StyleSheet.create({
     margin: Layout.spacing.md,
     paddingHorizontal: Layout.spacing.lg,
     paddingVertical: Layout.spacing.xl,
-    borderRadius: Layout.radius.card,
+    borderRadius: Layout.radius.xl,
   },
   emptyChatIcon: {
     width: 56,
@@ -1725,8 +1721,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: Layout.spacing.md,
     backgroundColor: 'rgba(167, 139, 250, 0.14)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(167, 139, 250, 0.35)',
   },
   emptyChatTitle: {
     fontSize: 18,
