@@ -31,6 +31,7 @@ import { ChronoMessageBubble } from '@/components/ui/ChronoMessageBubble';
 import type { Message } from '@/types';
 import { BottomSheetModal, BottomSheetView, BottomSheetBackdrop } from '@gorhom/bottom-sheet';
 import { useChatStore } from '@/store/useChatStore';
+import { useStickerStore } from '@/store/useStickerStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useCallStore } from '@/store/useCallStore';
 import { useEncryption } from '@/hooks/useEncryption';
@@ -158,6 +159,7 @@ export default function ChatRoomScreen() {
   // Keeps the list pinned to the newest message only while the user is at the
   // bottom, so reading history is never interrupted by an incoming message.
   const listAtBottomRef = useRef(true);
+  const [isAtBottom, setIsAtBottom] = useState(true);
   // Новая порция сообщений должна докручиваться плавно, а первичная
   // загрузка/подгрузка истории — без анимации, иначе список «прыгает».
   const previousMessageCountRef = useRef(0);
@@ -168,7 +170,13 @@ export default function ChatRoomScreen() {
   const handleListScroll = (event: any) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     const distanceFromBottom = contentSize.height - layoutMeasurement.height - contentOffset.y;
-    listAtBottomRef.current = distanceFromBottom <= 80;
+    const nextAtBottom = distanceFromBottom <= 80;
+    // setState только при пересечении порога — onScroll иначе перерисовывал бы
+    // экран на каждом кадре.
+    if (listAtBottomRef.current !== nextAtBottom) {
+      listAtBottomRef.current = nextAtBottom;
+      setIsAtBottom(nextAtBottom);
+    }
     // Догружаем историю, когда пользователь докрутил до самого верха.
     if (contentOffset.y < 60 && hasMoreMessages && !olderMessagesLoading) {
       void loadOlderMessages(id as string);
@@ -523,7 +531,14 @@ export default function ChatRoomScreen() {
     }, 100);
   };
 
-  const handleSendSticker = (uri: string) => handleSendImage(uri, 'sticker');
+  const addStickerToLibrary = useStickerStore((state) => state.addSticker);
+
+  const handleSendSticker = (uri: string) => {
+    // Свои и полученные стикеры автоматически попадают в личную библиотеку:
+    // повторно искать их в чате не нужно.
+    void addStickerToLibrary(uri);
+    return handleSendImage(uri, 'sticker');
+  };
 
   const handleSendFile = async (uri: string, name: string, mimeType?: string, size?: number) => {
     if (!user) return;
@@ -1073,6 +1088,7 @@ export default function ChatRoomScreen() {
         })()}
 
         {/* Message List */}
+        <View style={styles.messageListWrapper}>
         <FlatList
           ref={flatListRef}
           data={filteredMessages}
@@ -1219,6 +1235,25 @@ export default function ChatRoomScreen() {
           }}
         />
 
+        {!isAtBottom && (
+          <Pressable
+            style={[
+              styles.scrollToBottomButton,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+            onPress={() => {
+              flatListRef.current?.scrollToEnd({ animated: true });
+              listAtBottomRef.current = true;
+              setIsAtBottom(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Прокрутить к последним сообщениям"
+          >
+            <Ionicons name="chevron-down" size={20} color={colors.primary} />
+          </Pressable>
+        )}
+        </View>
+
         {/* Input Area */}
         {screenHeight >= 600 && messages.length > 0 && messages[messages.length - 1]?.senderId !== user?.id && (
           <SmartReplies 
@@ -1249,6 +1284,7 @@ export default function ChatRoomScreen() {
             }}
             onSendAudio={handleSendAudio}
             onSendFile={handleSendFile}
+            onSendSticker={handleSendSticker}
             onLongPressSend={handleChronoLongPress}
             onOpenStickerMaker={() => setIsStickerMakerVisible(true)}
             onOpenGifPicker={() => setIsGifPickerVisible(true)}
@@ -1354,6 +1390,18 @@ export default function ChatRoomScreen() {
               <Ionicons name="arrow-undo-outline" size={22} color={colors.primary} />
               <Text style={[styles.aiActionText, { color: colors.primary }]}>Ответить</Text>
             </Pressable>
+            {selectedMessage?.type === 'sticker' && !!selectedMessage.text && (
+              <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={async () => {
+                if (selectedMessage?.text) {
+                  await addStickerToLibrary(selectedMessage.text);
+                  platformAlert('Стикер добавлен', 'Он появился в панели стикеров.');
+                }
+                contextMenuModalRef.current?.dismiss();
+              }}>
+                <Ionicons name="albums-outline" size={22} color="#22C55E" />
+                <Text style={[styles.aiActionText, { color: '#22C55E' }]}>Добавить в стикеры</Text>
+              </Pressable>
+            )}
             {/* Copy */}
             <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={async () => {
               if (selectedMessage?.text) {
@@ -1663,6 +1711,26 @@ const styles = StyleSheet.create({
   messageListDesktop: {
     paddingHorizontal: Layout.spacing.md,
     paddingBottom: Layout.spacing.sm,
+  },
+  messageListWrapper: {
+    flex: 1,
+    position: 'relative',
+  },
+  scrollToBottomButton: {
+    position: 'absolute',
+    right: Layout.spacing.lg,
+    bottom: Layout.spacing.lg,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
   },
   listContent: {
     paddingBottom: Layout.spacing.lg,

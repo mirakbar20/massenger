@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { CameraView, type CameraType, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
+import Svg, { Circle } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/hooks/useAppTheme';
 
@@ -23,6 +24,13 @@ interface VideoNoteRecorderProps {
 }
 
 const MAX_DURATION_SECONDS = 60;
+
+// Кольцо рисуется снаружи кнопки 82×82 и не влияет на её размер.
+const RECORD_BUTTON_SIZE = 82;
+const RECORD_RING_SIZE = 98;
+const RECORD_RING_STROKE = 3;
+const RECORD_RING_RADIUS = RECORD_RING_SIZE / 2 - RECORD_RING_STROKE / 2 - 1;
+const RECORD_RING_CIRCUMFERENCE = 2 * Math.PI * RECORD_RING_RADIUS;
 
 export function VideoNoteRecorder({ visible, onClose, onRecorded }: VideoNoteRecorderProps) {
   const { colors } = useAppTheme();
@@ -110,6 +118,8 @@ export function VideoNoteRecorder({ visible, onClose, onRecorded }: VideoNoteRec
     cameraRef.current?.stopRecording();
   };
 
+  const recordProgress = Math.min(1, Math.max(0, elapsed / MAX_DURATION_SECONDS));
+
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={closeRecorder}>
       <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -154,14 +164,45 @@ export function VideoNoteRecorder({ visible, onClose, onRecorded }: VideoNoteRec
           <Text style={styles.hint}>
             {isRecording ? `Запись ${elapsed} / ${MAX_DURATION_SECONDS} сек` : 'Нажмите, чтобы начать запись'}
           </Text>
-          <Pressable
-            onPress={isRecording ? stopRecording : startRecording}
-            style={[styles.recordButton, isRecording && styles.recordButtonActive]}
-            accessibilityRole="button"
-            accessibilityLabel={isRecording ? 'Остановить запись' : 'Начать запись'}
-          >
-            <View style={[styles.recordInner, isRecording && styles.recordInnerActive]} />
-          </Pressable>
+          <View style={styles.recordButtonWrap}>
+            {isRecording && (
+              <Svg
+                width={RECORD_RING_SIZE}
+                height={RECORD_RING_SIZE}
+                style={styles.recordRing}
+                pointerEvents="none"
+              >
+                <Circle
+                  cx={RECORD_RING_SIZE / 2}
+                  cy={RECORD_RING_SIZE / 2}
+                  r={RECORD_RING_RADIUS}
+                  stroke="rgba(255,255,255,0.25)"
+                  strokeWidth={RECORD_RING_STROKE}
+                  fill="none"
+                />
+                <Circle
+                  cx={RECORD_RING_SIZE / 2}
+                  cy={RECORD_RING_SIZE / 2}
+                  r={RECORD_RING_RADIUS}
+                  stroke="#FF5F57"
+                  strokeWidth={RECORD_RING_STROKE}
+                  fill="none"
+                  strokeDasharray={`${RECORD_RING_CIRCUMFERENCE} ${RECORD_RING_CIRCUMFERENCE}`}
+                  strokeDashoffset={RECORD_RING_CIRCUMFERENCE * (1 - recordProgress)}
+                  strokeLinecap="round"
+                  transform={`rotate(-90 ${RECORD_RING_SIZE / 2} ${RECORD_RING_SIZE / 2})`}
+                />
+              </Svg>
+            )}
+            <Pressable
+              onPress={isRecording ? stopRecording : startRecording}
+              style={[styles.recordButton, isRecording && styles.recordButtonActive]}
+              accessibilityRole="button"
+              accessibilityLabel={isRecording ? 'Остановить запись' : 'Начать запись'}
+            >
+              <View style={[styles.recordInner, isRecording && styles.recordInnerActive]} />
+            </Pressable>
+          </View>
           <Text style={styles.hint}>Максимум 60 секунд</Text>
         </View>
       </View>
@@ -210,6 +251,17 @@ const styles = StyleSheet.create({
   loading: { position: 'absolute' },
   footer: { alignItems: 'center', gap: 12 },
   hint: { color: 'rgba(255,255,255,0.68)', fontSize: 14 },
+  recordButtonWrap: {
+    width: RECORD_BUTTON_SIZE,
+    height: RECORD_BUTTON_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recordRing: {
+    position: 'absolute',
+    left: (RECORD_BUTTON_SIZE - RECORD_RING_SIZE) / 2,
+    top: (RECORD_BUTTON_SIZE - RECORD_RING_SIZE) / 2,
+  },
   recordButton: {
     width: 82,
     height: 82,

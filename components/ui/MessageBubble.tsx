@@ -21,9 +21,9 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 import { useChatStore } from '@/store/useChatStore';
 import { translateText } from '@/utils/translation';
 import { ActivityIndicator } from 'react-native';
-import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
-import { useVideoPlayer, VideoView } from 'expo-video';
 import { NetworkStateType, useNetworkState } from 'expo-network';
+import { VoiceMessageBubble } from './VoiceMessageBubble';
+import { VideoNoteBubble } from './VideoNoteBubble';
 
 interface MessageBubbleProps {
   message: Message;
@@ -39,11 +39,6 @@ interface MessageBubbleProps {
   onRetry?: (message: Message) => void;
 }
 
-function formatAudioTime(seconds: number) {
-  const safeSeconds = Math.max(0, Math.floor(seconds || 0));
-  return `${Math.floor(safeSeconds / 60)}:${String(safeSeconds % 60).padStart(2, '0')}`;
-}
-
 // Палитра имён отправителей, как в Telegram: цвет определяется ником.
 const SENDER_COLORS_DARK = ['#E17076', '#7BC862', '#65AADD', '#A695E7', '#EE7AAE', '#FAA774'];
 const SENDER_COLORS_LIGHT = ['#D14D4D', '#3E9B47', '#3A82D6', '#7E5BC7', '#C0559D', '#C9713A'];
@@ -53,54 +48,6 @@ function senderColorFor(name?: string, isDark = true) {
   for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
   const palette = isDark ? SENDER_COLORS_DARK : SENDER_COLORS_LIGHT;
   return palette[Math.abs(hash) % palette.length];
-}
-
-function VoiceMessage({ message, isOwn, colors }: { message: Message; isOwn: boolean; colors: any }) {
-  const player = useAudioPlayer(message.text || undefined, { updateInterval: 200 });
-  const status = useAudioPlayerStatus(player);
-  const fallbackDuration = Number(message.metadata?.duration) || 0;
-  const duration = status.duration || fallbackDuration;
-  const progress = duration > 0 ? Math.min(1, Math.max(0, status.currentTime / duration)) : 0;
-
-  const togglePlayback = async () => {
-    if (!message.text || !status.isLoaded) return;
-    try {
-      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
-      if (status.playing) {
-        player.pause();
-      } else {
-        if (status.didJustFinish || (duration > 0 && status.currentTime >= duration)) {
-          await player.seekTo(0);
-        }
-        player.play();
-      }
-    } catch (error) {
-      if (__DEV__) console.warn('Unable to play voice message:', error);
-    }
-  };
-
-  return (
-    <Pressable
-      style={styles.voiceContainer}
-      onPress={togglePlayback}
-      accessibilityRole="button"
-      accessibilityLabel={status.playing ? 'Поставить голосовое сообщение на паузу' : 'Воспроизвести голосовое сообщение'}
-    >
-      <Ionicons
-        name={status.playing ? 'pause-circle' : status.isBuffering ? 'hourglass-outline' : 'play-circle'}
-        size={32}
-        color={isOwn ? '#FFFFFF' : colors.primary}
-      />
-      <View style={styles.voiceProgress}>
-        <View style={[styles.voiceProgressBar, { backgroundColor: isOwn ? 'rgba(255,255,255,0.3)' : colors.border }]}>
-          <View style={[styles.voiceProgressFill, { backgroundColor: isOwn ? '#FFFFFF' : colors.primary, width: `${progress * 100}%` }]} />
-        </View>
-        <Text style={[styles.voiceTime, { color: isOwn ? 'rgba(255,255,255,0.8)' : colors.textTertiary }]}>
-          {formatAudioTime(status.currentTime)} / {formatAudioTime(duration)}
-        </Text>
-      </View>
-    </Pressable>
-  );
 }
 
 function FileMessage({ message, isOwn, colors }: { message: Message; isOwn: boolean; colors: any }) {
@@ -121,44 +68,6 @@ function FileMessage({ message, isOwn, colors }: { message: Message; isOwn: bool
         {!!readableSize && <Text style={[styles.fileSize, { color: isOwn ? 'rgba(255,255,255,0.75)' : colors.textSecondary }]}>{readableSize}</Text>}
       </View>
       <Ionicons name="download-outline" size={21} color={isOwn ? '#FFFFFF' : colors.primary} />
-    </Pressable>
-  );
-}
-
-function VideoNoteMessage({ message, isOwn, colors }: { message: Message; isOwn: boolean; colors: any }) {
-  const player = useVideoPlayer(message.text || null, (videoPlayer) => {
-    videoPlayer.loop = false;
-  });
-  const [isPlaying, setIsPlaying] = React.useState(false);
-
-  const togglePlayback = () => {
-    if (!message.text) return;
-    if (isPlaying) {
-      player.pause();
-      setIsPlaying(false);
-    } else {
-      player.play();
-      setIsPlaying(true);
-    }
-  };
-
-  return (
-    <Pressable onPress={togglePlayback} style={styles.videoNoteContainer} accessibilityRole="button">
-      <VideoView
-        player={player}
-        style={styles.videoNote}
-        contentFit="cover"
-        nativeControls={false}
-      />
-      <View style={styles.videoNoteOverlay}>
-        {!isPlaying && <Ionicons name="play" size={32} color="#FFFFFF" />}
-        <View style={styles.videoNoteBadge}>
-          <Ionicons name="videocam" size={13} color={isOwn ? '#FFFFFF' : colors.primary} />
-          <Text style={[styles.videoNoteDuration, { color: isOwn ? '#FFFFFF' : colors.text }]}>
-            {formatAudioTime(Number(message.metadata?.duration) || 0)}
-          </Text>
-        </View>
-      </View>
     </Pressable>
   );
 }
@@ -253,6 +162,26 @@ export const MessageBubble = React.memo(function MessageBubble({
   const displayText = message.translatedText && !showOriginal ? message.translatedText : (message.text || '');
   const maskedText = displayText.replace(/./g, '█');
 
+  // Стикер — это «наклейка» поверх фона, а не медиа-карточка: пузырь
+  // прозрачный, без отступов и тени, картинка вписывается целиком.
+  const isSticker = message.type === 'sticker';
+  const stickerSize = Math.min(200, Math.max(132, screenWidth * 0.44));
+  const metaTextColor = isSticker
+    ? colors.textTertiary
+    : isOwn
+      ? 'rgba(255,255,255,0.75)'
+      : colors.textTertiary;
+  const metaIconColor = isSticker
+    ? colors.textTertiary
+    : isOwn
+      ? 'rgba(255,255,255,0.75)'
+      : colors.textTertiary;
+  const stickerReactionBackground = isSticker
+    ? colors.surface
+    : isOwn
+      ? 'rgba(0,0,0,0.25)'
+      : colors.surface;
+
   return (
     <Animated.View
       entering={animationsDisabled ? undefined : FadeInUp.duration(180).easing(Easing.out(Easing.cubic))}
@@ -289,10 +218,12 @@ export const MessageBubble = React.memo(function MessageBubble({
             delayLongPress={400}
             style={[
               styles.bubble,
-              isOwn
-                ? [styles.bubbleOwn, { backgroundColor: colors.primary }]
-                : [styles.bubbleOther, { backgroundColor: colors.surfaceSecondary }],
-              showTail && (isOwn ? styles.tailOwn : styles.tailOther),
+              isSticker && styles.bubbleSticker,
+              !isSticker &&
+                (isOwn
+                  ? [styles.bubbleOwn, { backgroundColor: colors.primary }]
+                  : [styles.bubbleOther, { backgroundColor: colors.surfaceSecondary }]),
+              showTail && !isSticker && (isOwn ? styles.tailOwn : styles.tailOther),
             ]}
           >
             {isGroup && !isOwn && showTail && (
@@ -354,9 +285,46 @@ export const MessageBubble = React.memo(function MessageBubble({
                   <Text style={styles.mediaPlaceholderHintLight}>Нажмите, чтобы загрузить</Text>
                 </Pressable>
               ) : (
-                <VideoNoteMessage message={message} isOwn={isOwn} colors={colors} />
+                <VideoNoteBubble message={message} isOwn={isOwn} colors={colors} />
               )
-            ) : message.type === 'image' || message.type === 'sticker' || message.type === 'gif' ? (
+            ) : message.type === 'sticker' ? (
+              <View style={[styles.stickerContainer, { width: stickerSize, height: stickerSize }]}>
+                {isMediaHidden ? (
+                  <Pressable
+                    style={[
+                      styles.stickerImage,
+                      styles.mediaPlaceholder,
+                      { backgroundColor: colors.surfaceSecondary },
+                    ]}
+                    onPress={() => setIsMediaRevealed(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Загрузить стикер"
+                  >
+                    <Ionicons name="happy-outline" size={30} color={colors.primary} />
+                    <Text style={[styles.mediaPlaceholderTitle, { color: colors.text }]}>
+                      Стикер не загружен
+                    </Text>
+                    <Text style={[styles.mediaPlaceholderHint, { color: colors.textSecondary }]}>
+                      Нажмите, чтобы загрузить
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <AnimatedImage
+                    source={{ uri: message.text }}
+                    style={[styles.stickerImage, isMasked && !isRevealed && { opacity: 0.1 }]}
+                    contentFit="contain"
+                    cachePolicy="memory-disk"
+                    recyclingKey={message.id}
+                    transition={0}
+                  />
+                )}
+                {isMasked && !isRevealed && (
+                  <View style={styles.maskedOverlay}>
+                    <Ionicons name="eye-off" size={24} color="#FFF" />
+                  </View>
+                )}
+              </View>
+            ) : message.type === 'image' || message.type === 'gif' ? (
               <View style={styles.imageContainer}>
                 {isMediaHidden ? (
                   <Pressable
@@ -409,7 +377,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                 )}
               </View>
             ) : message.type === 'voice' ? (
-              <VoiceMessage message={message} isOwn={isOwn} colors={colors} />
+              <VoiceMessageBubble message={message} isOwn={isOwn} colors={colors} />
             ) : message.type === 'file' ? (
               <FileMessage message={message} isOwn={isOwn} colors={colors} />
             ) : message.type === 'poll' ? (
@@ -494,9 +462,9 @@ export const MessageBubble = React.memo(function MessageBubble({
             {message.reactions && Object.keys(message.reactions).length > 0 && (
               <View style={[styles.reactionsRow, isOwn && styles.reactionsRowOwn]}>
                 {Object.entries(message.reactions).map(([emoji, users]) => (
-                  <View key={emoji} style={[styles.reactionChip, { backgroundColor: isOwn ? 'rgba(0,0,0,0.25)' : colors.surface }]}>
+                  <View key={emoji} style={[styles.reactionChip, { backgroundColor: stickerReactionBackground }]}>
                     <Text style={styles.reactionEmoji}>{emoji}</Text>
-                    <Text style={[styles.reactionCount, { color: isOwn ? '#FFFFFF' : colors.textSecondary }]}>{users.length}</Text>
+                    <Text style={[styles.reactionCount, { color: isSticker ? colors.textSecondary : isOwn ? '#FFFFFF' : colors.textSecondary }]}>{users.length}</Text>
                   </View>
                 ))}
               </View>
@@ -507,7 +475,7 @@ export const MessageBubble = React.memo(function MessageBubble({
               <Text
                 style={[
                   styles.timeText,
-                  { color: isOwn ? 'rgba(255,255,255,0.75)' : colors.textTertiary },
+                  { color: metaTextColor },
                 ]}
               >
                 {formatMessageTime(message.createdAt)}
@@ -517,10 +485,10 @@ export const MessageBubble = React.memo(function MessageBubble({
                   <Ionicons
                     name="time-outline"
                     size={13}
-                    color={isOwn ? 'rgba(255,255,255,0.6)' : colors.textTertiary}
+                    color={isSticker ? colors.textTertiary : isOwn ? 'rgba(255,255,255,0.6)' : colors.textTertiary}
                     style={styles.statusIcon}
                   />
-                  <Text style={[styles.pendingText, { color: isOwn ? 'rgba(255,255,255,0.6)' : colors.textTertiary }]}>
+                  <Text style={[styles.pendingText, { color: isSticker ? colors.textTertiary : isOwn ? 'rgba(255,255,255,0.6)' : colors.textTertiary }]}>
                     Отправка...
                   </Text>
                 </>
@@ -554,7 +522,13 @@ export const MessageBubble = React.memo(function MessageBubble({
                   <Ionicons
                     name={message.status === 'read' ? 'checkmark-done' : 'checkmark'}
                     size={14}
-                    color={message.status === 'read' ? '#4ADE80' : 'rgba(255,255,255,0.75)'}
+                    color={
+                      message.status === 'read'
+                        ? '#4ADE80'
+                        : isSticker
+                          ? colors.textTertiary
+                          : 'rgba(255,255,255,0.75)'
+                    }
                     style={styles.statusIcon}
                   />
                 </Animated.View>
@@ -563,7 +537,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                 <Ionicons
                   name="timer-outline"
                   size={13}
-                  color={isOwn ? 'rgba(255,255,255,0.8)' : colors.textTertiary}
+                  color={metaIconColor}
                   style={{ marginLeft: 2 }}
                 />
               )}
@@ -652,6 +626,26 @@ const styles = StyleSheet.create({
     // Без рамки, как в Telegram: плоский пузырь, видимый только за счёт заливки.
     borderBottomLeftRadius: 4,
   },
+  bubbleSticker: {
+    // Стикер не должен выглядеть как сообщение: убираем заливку, отступы,
+    // минимальную ширину и тень, оставляя только саму картинку.
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    minWidth: 0,
+    shadowColor: 'transparent',
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 0,
+  },
+  stickerContainer: {
+    position: 'relative',
+  },
+  stickerImage: {
+    width: '100%',
+    height: '100%',
+  },
   tailOwn: {
     borderBottomRightRadius: Layout.radius.xs,
   },
@@ -716,25 +710,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#161622',
   },
-  videoNote: { width: '100%', height: '100%' },
-  videoNoteOverlay: {
-    ...StyleSheet.absoluteFill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  videoNoteBadge: {
-    position: 'absolute',
-    right: 14,
-    bottom: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: Layout.radius.chip,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  videoNoteDuration: { fontSize: 12, fontWeight: '600' },
   messageImage: {
     width: '100%',
     height: '100%',
@@ -744,29 +719,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  voiceContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Layout.spacing.sm,
-    minWidth: 140,
-  },
-  voiceProgress: {
-    flex: 1,
-    gap: Layout.spacing.xs,
-  },
-  voiceProgressBar: {
-    height: 4,
-    borderRadius: 2,
-    width: '100%',
-    overflow: 'hidden',
-  },
-  voiceProgressFill: {
-    height: '100%',
-    borderRadius: 2,
-  },
-  voiceTime: {
-    fontSize: 10,
   },
   fileContainer: {
     minWidth: 190,

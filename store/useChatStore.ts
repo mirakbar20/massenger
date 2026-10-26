@@ -1249,11 +1249,12 @@ export const useChatStore = create<ChatState>()(
         };
 
         try {
-          // Giphy already gives us a CDN URL. Uploading it again through
-          // Supabase makes GIF sending depend on Storage and also breaks on
-          // devices where the CDN response is not readable as a local file.
-          const isRemoteGif = input.type === 'gif' && /^https?:\/\//i.test(input.uri);
-          const upload = isRemoteGif
+          // Giphy already gives us a CDN URL, and a sticker saved from a
+          // received message keeps its public URL. Re-uploading either makes
+          // sending depend on Storage and can mangle the original MIME type.
+          const isRemoteMedia =
+            (input.type === 'gif' || input.type === 'sticker') && /^https?:\/\//i.test(input.uri);
+          const upload = isRemoteMedia
             ? { success: true, url: input.uri }
             : await uploadChatMedia(input.uri, input.fileName, input.mimeType);
           if (!upload.success || !upload.url) {

@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   Platform,
   Text,
-  ScrollView,
+  Keyboard,
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,8 +19,9 @@ import { Layout } from '@/constants/Layout';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { platformAlert } from '@/lib/platformAlert';
-import { useHaptics, pressedStyle } from '@/hooks/useHaptics';
+import { useHaptics } from '@/hooks/useHaptics';
 import { GlassSurface } from './GlassSurface';
+import { ChatExtrasPanel, type ExtrasTab } from './ChatExtrasPanel';
 import { useChatStore } from '@/store/useChatStore';
 import { useAnimationsDisabled } from '@/hooks/useReduceMotion';
 import Animated, {
@@ -42,6 +43,7 @@ interface ChatInputProps {
   chatId?: string;
   onSend: (text: string, isImage?: boolean, type?: 'text' | 'gif' | 'image') => void;
   onSendFile?: (uri: string, name: string, mimeType?: string, size?: number) => void;
+  onSendSticker?: (uri: string) => void;
   onLongPressSend?: (text: string) => void;
   onOpenStickerMaker?: () => void;
   onOpenGifPicker?: () => void;
@@ -54,17 +56,14 @@ interface ChatInputProps {
   onSendAudio?: (uri: string, duration: number) => void;
 }
 
-const QUICK_EMOJIS = [
-  '😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣',
-  '😊', '😇', '🙂', '🙃', '😉', '😌', '😍', '🥰',
-  '😘', '😎', '🤩', '🥳', '🤔', '😐', '😶', '🙄',
-  '😢', '😭', '😡', '🤬', '😱', '😴', '🤯', '🤗',
-  '👍', '👎', '👏', '🙏', '🔥', '❤️', '💔', '🎉',
-  '✅', '❌', '⭐', '💜', '🚀', '✨', '💯', '🙌',
-  '🤝', '💪', '👀', '💡', '🎯', '🍕', '☕', '🐶',
-];
+const LIVE_BAR_COUNT = 16;
 
-export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenStickerMaker, onOpenGifPicker, onOpenVideoNote, replyingToMessage, onCancelReply, editingMessage, onCancelEdit, onEditConfirm, onSendAudio }: ChatInputProps) {
+function formatRecordingTime(durationMillis: number) {
+  const totalSeconds = Math.max(0, Math.floor((durationMillis || 0) / 1000));
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
+}
+
+export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPressSend, onOpenStickerMaker, onOpenGifPicker, onOpenVideoNote, replyingToMessage, onCancelReply, editingMessage, onCancelEdit, onEditConfirm, onSendAudio }: ChatInputProps) {
   const { colors } = useAppTheme();
   // На 320px пять кнопок по flex:1 сжимаются до ~59px — подписи «Голосовое»/
   // «Кружок» не помещаются. Узкие экраны: сетка 3+2 с иконкой над подписью.
@@ -84,10 +83,21 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
   );
   const [isRecording, setIsRecording] = useState(false);
   const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [showExtrasPanel, setShowExtrasPanel] = useState(false);
+  const [extrasTab, setExtrasTab] = useState<ExtrasTab>('emoji');
+  const inputRef = useRef<TextInput>(null);
+  const inputFocusedRef = useRef(false);
+  // Последняя известная позиция курсора. null = поле ещё не получало фокус,
+  // тогда эмодзи добавляется в конец (поведение Telegram).
+  const selectionRef = useRef<{ start: number; end: number } | null>(null);
+  const [selectionOverride, setSelectionOverride] = useState<{ start: number; end: number } | null>(null);
   const recordingStartRef = useRef<Promise<void> | null>(null);
   const recordingActiveRef = useRef(false);
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const cancelledRef = useRef(false);
+  const recorder = useAudioRecorder({
+    ...RecordingPresets.HIGH_QUALITY,
+    isMeteringEnabled: true,
+  });
   const recorderState = useAudioRecorderState(recorder, 200);
 
   // Каждое изменение текста дублируем в черновик чата: закрытие экрана
@@ -101,26 +111,28 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
   React.useEffect(() => {
     if (!chatId) return;
     setText(useChatStore.getState().drafts[chatId] ?? '');
+    selectionRef.current = null;
   }, [chatId]);
 
   // Pre-fill text when editing starts
   React.useEffect(() => {
     if (editingMessage?.text) {
       setText(editingMessage.text);
+      selectionRef.current = null;
     }
   }, [editingMessage?.id]);
 
   const handleSend = () => {
     if (text.trim()) {
       const msg = text.trim();
-      
+
       // If editing, confirm the edit instead of sending new
       if (editingMessage && onEditConfirm) {
         onEditConfirm(editingMessage.id, msg);
         updateText('');
         return;
       }
-      
+
       onSend(msg);
       updateText('');
       trigger('light');
@@ -195,9 +207,13 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
     }
   };
 
+  const closeExtrasPanel = () => {
+    setShowExtrasPanel(false);
+  };
+
   const handleAttachPress = async () => {
     setShowAttachmentMenu((visible) => !visible);
-    setShowEmojiPicker(false);
+    closeExtrasPanel();
   };
 
   const openGifPicker = () => {
@@ -210,14 +226,43 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
     onOpenStickerMaker?.();
   };
 
+  const toggleExtrasPanel = () => {
+    setShowAttachmentMenu(false);
+    if (showExtrasPanel) {
+      setShowExtrasPanel(false);
+      // Закрытие панели возвращает клавиатуру — как в Telegram.
+      inputRef.current?.focus();
+      return;
+    }
+    Keyboard.dismiss();
+    setShowExtrasPanel(true);
+  };
+
+  /**
+   * Вставка эмодзи в позицию курсора, а не в конец строки. Панель остаётся
+   * открытой, поэтому можно добавить несколько эмодзи подряд.
+   */
   const addEmoji = (emoji: string) => {
-    updateText(`${text}${emoji}`);
-    setShowEmojiPicker(false);
+    const current = text;
+    const selection = selectionRef.current;
+    const start = selection ? Math.min(selection.start, current.length) : current.length;
+    const end = selection ? Math.min(selection.end, current.length) : current.length;
+    const next = `${current.slice(0, start)}${emoji}${current.slice(end)}`;
+    const cursor = start + emoji.length;
+    updateText(next);
+    selectionRef.current = { start: cursor, end: cursor };
+    setSelectionOverride({ start: cursor, end: cursor });
+    trigger('light');
+  };
+
+  const handleStickerPress = (uri: string) => {
+    onSendSticker?.(uri);
     trigger('light');
   };
 
   const handleMicPressIn = async () => {
     if (!onSendAudio || recordingActiveRef.current || recordingStartRef.current) return;
+    cancelledRef.current = false;
 
     const startPromise = (async () => {
       const permission = await requestRecordingPermissionsAsync();
@@ -227,6 +272,14 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
       recorder.record();
+
+      // Пользователь мог нажать «Отмена», пока открывался диалог разрешений.
+      if (cancelledRef.current) {
+        try { await recorder.stop(); } catch {}
+        try { await setAudioModeAsync({ allowsRecording: false }); } catch {}
+        return;
+      }
+
       recordingActiveRef.current = true;
       setIsRecording(true);
       trigger('medium');
@@ -244,7 +297,7 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
     }
   };
 
-  const handleMicPressOut = async () => {
+  const finishRecording = async (send: boolean) => {
     const startPromise = recordingStartRef.current;
     if (startPromise) {
       try { await startPromise; } catch { return; }
@@ -255,6 +308,8 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
     setIsRecording(false);
     try {
       await recorder.stop();
+      if (!send) return;
+
       const uri = recorder.uri;
       const duration = Math.max(0, Math.round((recorder.currentTime || recorderState.durationMillis / 1000) * 10) / 10);
       if (uri && duration >= 0.4) {
@@ -264,11 +319,34 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
         platformAlert('Голосовое сообщение', 'Запись слишком короткая. Удерживайте кнопку дольше.');
       }
     } catch (error: any) {
-      platformAlert('Ошибка записи', error?.message || 'Не удалось сохранить голосовое сообщение.');
+      if (send) {
+        platformAlert('Ошибка записи', error?.message || 'Не удалось сохранить голосовое сообщение.');
+      }
     } finally {
       try { await setAudioModeAsync({ allowsRecording: false }); } catch {}
     }
   };
+
+  const handleMicPressOut = async () => {
+    if (cancelledRef.current) return;
+    await finishRecording(true);
+  };
+
+  const cancelRecording = () => {
+    cancelledRef.current = true;
+    setIsRecording(false);
+    trigger('light');
+    // Если запись ещё стартует, finishRecording дождётся старта и остановит её.
+    void finishRecording(false);
+  };
+
+  const meteringLevel = (() => {
+    const metering = recorderState.metering;
+    if (typeof metering !== 'number' || !Number.isFinite(metering)) return 0.3;
+    // metering приходит в dBFS (примерно -160…0). Для полосок достаточно
+    // диапазона -50…0 дБ.
+    return Math.max(0, Math.min(1, (metering + 50) / 50));
+  })();
 
   return (
     <GlassSurface style={[styles.container, { borderTopColor: colors.border }]} intensity={26}>
@@ -303,18 +381,14 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
         </View>
       )}
 
-      {showEmojiPicker && (
-        <View style={[styles.emojiPanel, { borderColor: colors.border, backgroundColor: colors.surfaceSecondary }]}>
-          <ScrollView style={styles.emojiScroll} showsVerticalScrollIndicator={false}>
-            <View style={styles.emojiGrid}>
-              {QUICK_EMOJIS.map((emoji, index) => (
-                <TouchableOpacity key={`${emoji}-${index}`} style={styles.emojiCell} onPress={() => addEmoji(emoji)}>
-                  <Text style={styles.emojiText}>{emoji}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </ScrollView>
-        </View>
+      {showExtrasPanel && (
+        <ChatExtrasPanel
+          tab={extrasTab}
+          onChangeTab={setExtrasTab}
+          onEmoji={addEmoji}
+          onSticker={handleStickerPress}
+          onCreateSticker={openStickerMaker}
+        />
       )}
 
       {/* Edit Banner */}
@@ -333,7 +407,7 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
           </TouchableOpacity>
         </View>
       )}
-      
+
       {/* Reply Banner */}
       {replyingToMessage && !editingMessage && (
         <View style={[styles.replyBanner, { borderLeftColor: colors.primary }]}>
@@ -350,16 +424,18 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
           </TouchableOpacity>
         </View>
       )}
-      
+
       <View style={styles.inputRow}>
       <TouchableOpacity
         style={[styles.attachButton, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth }]}
         activeOpacity={0.6}
         onPress={handleAttachPress}
+        accessibilityRole="button"
+        accessibilityLabel="Вложения"
       >
         <Ionicons name="attach" size={25} color={colors.primary} />
       </TouchableOpacity>
-      
+
       <View
         style={[
           styles.inputContainer,
@@ -369,21 +445,54 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
         {isRecording ? (
           <View style={styles.recordingContainer}>
             <View style={styles.recordingDot} />
-            <Text style={{ color: colors.text }}>Запись {Math.floor(recorderState.durationMillis / 1000)}с</Text>
+            <Text style={[styles.recordingTime, { color: colors.text }]}>
+              {formatRecordingTime(recorderState.durationMillis)}
+            </Text>
             <View style={styles.waveform}>
-              {[8, 16, 11, 22, 14, 19, 9, 17].map((height, index) => (
-                <View key={index} style={[styles.waveBar, { height, backgroundColor: colors.primary }]} />
-              ))}
+              {Array.from({ length: LIVE_BAR_COUNT }, (_, index) => {
+                const shape = 0.4 + 0.6 * Math.abs(Math.sin((index + 1) * 1.37));
+                const height = 4 + Math.round(meteringLevel * shape * 22);
+                return (
+                  <View
+                    key={index}
+                    style={[styles.waveBar, { height, backgroundColor: colors.primary }]}
+                  />
+                );
+              })}
             </View>
+            <TouchableOpacity
+              style={styles.cancelRecordingButton}
+              onPress={cancelRecording}
+              accessibilityRole="button"
+              accessibilityLabel="Отменить запись голосового сообщения"
+            >
+              <Ionicons name="close-circle" size={22} color={colors.error} />
+            </TouchableOpacity>
           </View>
         ) : (
           <TextInput
+            ref={inputRef}
             style={[styles.input, { color: colors.text }]}
             placeholder="Сообщение..."
             placeholderTextColor={colors.textTertiary}
             value={text}
             onChangeText={updateText}
             onKeyPress={handleInputKeyPress}
+            selection={selectionOverride ?? undefined}
+            onSelectionChange={(event) => {
+              if (inputFocusedRef.current) {
+                selectionRef.current = event.nativeEvent.selection;
+              }
+              if (selectionOverride) setSelectionOverride(null);
+            }}
+            onFocus={() => {
+              inputFocusedRef.current = true;
+              closeExtrasPanel();
+              setShowAttachmentMenu(false);
+            }}
+            onBlur={() => {
+              inputFocusedRef.current = false;
+            }}
             multiline
             maxLength={1000}
             accessibilityLabel="Поле сообщения"
@@ -393,12 +502,16 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
           <TouchableOpacity
             style={styles.emojiButton}
             activeOpacity={0.6}
-            onPress={() => {
-              setShowEmojiPicker((visible) => !visible);
-              setShowAttachmentMenu(false);
-            }}
+            onPress={toggleExtrasPanel}
+            accessibilityRole="button"
+            accessibilityLabel={showExtrasPanel ? 'Скрыть эмодзи и стикеры' : 'Открыть эмодзи и стикеры'}
+            accessibilityState={{ expanded: showExtrasPanel }}
           >
-            <Ionicons name="happy-outline" size={24} color={colors.icon} />
+            <Ionicons
+              name={showExtrasPanel ? 'close' : 'happy-outline'}
+              size={24}
+              color={showExtrasPanel ? colors.primary : colors.icon}
+            />
           </TouchableOpacity>
         )}
       </View>
@@ -412,6 +525,7 @@ export function ChatInput({ chatId, onSend, onSendFile, onLongPressSend, onOpenS
             style={[styles.sendButton, { backgroundColor: editingMessage ? '#F59E0B' : colors.primary }]}
             activeOpacity={0.7}
             onPress={handleSend}
+            onLongPress={handleLongPress}
             onPressIn={() => animateSendPress(true)}
             onPressOut={() => animateSendPress(false)}
             accessibilityRole="button"
@@ -536,31 +650,6 @@ const styles = StyleSheet.create({
     padding: 6,
     alignSelf: 'center',
   },
-  emojiPanel: {
-    borderRadius: 14,
-    marginBottom: Layout.spacing.sm,
-    overflow: 'hidden',
-    maxHeight: 220,
-  },
-  emojiScroll: {
-    width: '100%',
-  },
-  emojiGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: Layout.spacing.sm,
-    paddingVertical: Layout.spacing.sm,
-  },
-  emojiCell: {
-    width: '12.5%',
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 12,
-  },
-  emojiText: {
-    fontSize: 25,
-  },
   sendButtonWrap: {
     marginLeft: Layout.spacing.sm,
     marginBottom: 2,
@@ -584,24 +673,34 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: Layout.spacing.sm,
+    gap: 6,
   },
   recordingDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
     backgroundColor: '#FF3B30',
-    marginRight: Layout.spacing.sm,
+  },
+  recordingTime: {
+    fontSize: 13,
+    fontWeight: Layout.fontWeight.semibold,
+    fontVariant: ['tabular-nums'],
+    minWidth: 34,
   },
   waveform: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    marginLeft: 'auto',
-    marginRight: Layout.spacing.md,
+    justifyContent: 'flex-end',
     gap: 3,
   },
   waveBar: {
     width: 3,
     borderRadius: 1.5,
+  },
+  cancelRecordingButton: {
+    padding: 2,
+    marginLeft: 2,
   },
   replyBanner: {
     flexDirection: 'row',
