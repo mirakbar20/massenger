@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { SafeScreen } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { useIntegrationStore, Integration } from '@/store/useIntegrationStore';
@@ -147,7 +148,7 @@ export default function IntegrationsScreen() {
   const subtitleColor = isDark ? '#8B949E' : '#586069';
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen edges={['top']} style={[styles.container, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
         
         {/* Header Summary */}
@@ -328,7 +329,7 @@ export default function IntegrationsScreen() {
           </KeyboardAvoidingView>
         </View>
       </Modal>
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

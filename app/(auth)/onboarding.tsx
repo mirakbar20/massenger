@@ -17,7 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { Colors } from '@/constants/Colors';
-import { AppButton } from '@/components/ui';
+import { SafeScreen, AppButton } from '@/components/ui';
 import { useAuthStore } from '@/store/useAuthStore';
 
 interface OnboardingSlide {
@@ -58,6 +58,9 @@ const slides: OnboardingSlide[] = [
 export default function OnboardingScreen() {
   const { width: screenWidth } = useWindowDimensions();
   const { colors, isDark } = useAppTheme();
+  // Reactive width so the paging carousel stays aligned on rotation / tablets /
+  // split-screen (Dimensions.get snapshots once and never updates).
+  const { width: SCREEN_WIDTH } = useWindowDimensions();
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef<FlatList<OnboardingSlide>>(null);
   const scrollX = useRef(new Animated.Value(0)).current;
@@ -115,7 +118,7 @@ export default function OnboardingScreen() {
   );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Skip button */}
       <View style={styles.topBar}>
         <View style={styles.topSpacer} />
@@ -197,7 +200,7 @@ export default function OnboardingScreen() {
           />
         </View>
       </View>
-    </SafeAreaView>
+    </SafeScreen>
   );
 }
 

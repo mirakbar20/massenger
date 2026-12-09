@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Pressable,
   Text,
+  View,
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
@@ -15,9 +16,11 @@ interface SocialButtonProps {
   provider: SocialProvider;
   onPress?: () => void;
   loading?: boolean;
+  disabled?: boolean;
+  badge?: string;
 }
 
-export function SocialButton({ provider, onPress, loading = false }: SocialButtonProps) {
+export function SocialButton({ provider, onPress, loading = false, disabled = false, badge }: SocialButtonProps) {
   const { colors, isDark } = useAppTheme();
 
   const config = {
@@ -34,26 +37,36 @@ export function SocialButton({ provider, onPress, loading = false }: SocialButto
   };
 
   const { title, icon, iconColor } = config[provider];
+  const isInteractive = !loading && !disabled;
 
   return (
     <Pressable
-      onPress={loading ? undefined : onPress}
+      onPress={isInteractive ? onPress : undefined}
+      disabled={!isInteractive}
       style={({ pressed }) => [
         styles.button,
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
         },
-        pressed && !loading && styles.pressed,
+        pressed && isInteractive && styles.pressed,
         loading && { opacity: 0.7 },
+        disabled && { opacity: 0.5 },
       ]}
     >
       {loading ? (
         <ActivityIndicator size="small" color={iconColor} style={styles.icon} />
       ) : (
-        <Ionicons name={icon} size={22} color={iconColor} style={styles.icon} />
+        <Ionicons name={icon} size={22} color={disabled ? colors.textTertiary : iconColor} style={styles.icon} />
       )}
-      <Text style={[styles.text, { color: colors.text }]}>{loading ? 'Загрузка...' : title}</Text>
+      <Text style={[styles.text, { color: disabled ? colors.textTertiary : colors.text }]}>
+        {loading ? 'Загрузка...' : title}
+      </Text>
+      {badge ? (
+        <View style={[styles.badge, { backgroundColor: colors.primary }]}>
+          <Text style={styles.badgeText}>{badge}</Text>
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -79,5 +92,18 @@ const styles = StyleSheet.create({
   text: {
     fontSize: Layout.fontSize.md,
     fontWeight: '600',
+  },
+  badge: {
+    position: 'absolute',
+    top: -8,
+    right: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  badgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
   },
 });

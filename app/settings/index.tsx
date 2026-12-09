@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useAuthStore } from '@/store/useAuthStore';
-import { Avatar, Divider } from '@/components/ui';
+import { Avatar, Divider, SafeScreen } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { platformAlert } from '@/lib/platformAlert';
 
@@ -118,7 +118,7 @@ export default function SettingsIndexScreen() {
   ];
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeScreen style={styles.container}>
       {/* Header */}
       <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border, paddingTop: insets.top + 8 }]}>
         <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={12}>
@@ -197,7 +197,7 @@ export default function SettingsIndexScreen() {
           </Pressable>
         </View>
       </ScrollView>
-    </View>
+    </SafeScreen>
   );
 }
 

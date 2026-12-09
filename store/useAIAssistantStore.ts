@@ -15,6 +15,9 @@ interface AIAssistantState {
   clearMessages: () => void;
 }
 
+// Cap persisted history so it can't grow without bound (memory + AsyncStorage).
+const MAX_MESSAGES = 100;
+
 const WELCOME_MESSAGE: AIMessage = {
   id: 'm-init',
   sender: 'assistant',
@@ -27,8 +30,8 @@ export const useAIAssistantStore = create<AIAssistantState>()(
     (set) => ({
       messages: [WELCOME_MESSAGE],
 
-      addMessage: (sender, text) => set((state) => ({
-        messages: [
+      addMessage: (sender, text) => set((state) => {
+        const next = [
           ...state.messages,
           {
             id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -36,8 +39,9 @@ export const useAIAssistantStore = create<AIAssistantState>()(
             text,
             timestamp: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
           },
-        ],
-      })),
+        ];
+        return { messages: next.length > MAX_MESSAGES ? next.slice(-MAX_MESSAGES) : next };
+      }),
 
       clearMessages: () => set({ messages: [WELCOME_MESSAGE] }),
     }),

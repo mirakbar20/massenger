@@ -8,7 +8,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
+import { haptics, Haptics } from '@/lib/haptics';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { MessageBubble } from './MessageBubble';
 import type { Message } from '@/types';
@@ -69,7 +69,7 @@ export function ChronoMessageBubble({
 
   const handlePressLocked = () => {
     // Трясем замок
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    haptics.notify(Haptics.NotificationFeedbackType.Warning);
     shakeTranslation.value = withSequence(
       withTiming(10, { duration: 50 }),
       withTiming(-10, { duration: 50 }),

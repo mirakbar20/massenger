@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
+import { SafeScreen } from './SafeScreen';
 import { WorkflowNode } from '@/store/useWorkflowStore';
 import { platformAlert } from '@/lib/platformAlert';
 
@@ -115,7 +116,7 @@ export function WorkflowBuilder({ visible, onClose, onSave }: WorkflowBuilderPro
 
   return (
     <Modal visible={visible} animationType="slide">
-      <SafeAreaView style={[styles.container, { backgroundColor: bg }]}>
+      <SafeScreen backgroundColor={bg} style={styles.container}>
         
         {/* Header */}
         <View style={[styles.header, { borderBottomColor: border, backgroundColor: cardBg }]}>
@@ -269,7 +270,7 @@ export function WorkflowBuilder({ visible, onClose, onSave }: WorkflowBuilderPro
           </View>
         </Modal>
 
-      </SafeAreaView>
+      </SafeScreen>
     </Modal>
   );
 }
