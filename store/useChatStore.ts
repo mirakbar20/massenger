@@ -61,6 +61,8 @@ interface ChatState {
   olderLoadingByChat: Record<string, boolean>;
   /** Отметка прочтения: last_read_at на сервере + локальный счётчик. */
   markChatRead: (chatId: string) => Promise<void>;
+  /** Проставляет read моим сообщениям до чужого read-cursor (read receipts). */
+  markOwnMessagesRead: (chatId: string, myUserId: string, upTo: string) => void;
   /** Открытый на экране чат — чтобы не накручивать бейдж непрочитанных. */
   activeChatId: string | null;
   setActiveChat: (chatId: string | null) => void;
@@ -1864,6 +1866,27 @@ export const useChatStore = create<ChatState>()(
           // Прочтение восстановится при следующем fetchChats; не шумим алертом.
           if (__DEV__) console.warn('[ChatStore] Failed to mark chat read:', error);
         }
+      },
+      markOwnMessagesRead: (chatId, myUserId, upTo) => {
+        if (!upTo) return;
+        set((state) => {
+          const list = state.messagesByChat[chatId] || [];
+          let changed = false;
+          const updated = list.map((message) => {
+            if (
+              message.senderId === myUserId &&
+              message.status !== 'read' &&
+              message.createdAt <= upTo
+            ) {
+              changed = true;
+              return { ...message, status: 'read' as const };
+            }
+            return message;
+          });
+          return changed
+            ? { messagesByChat: { ...state.messagesByChat, [chatId]: updated } }
+            : state;
+        });
       },
       sendEncryptedMessage: async (chatId, content, replyTo, existingTempId, fromQueue = false): Promise<SendResult> => {
         const senderId = await getChatUserId();
