@@ -37,8 +37,8 @@ serve(async (req) => {
   }
 
   // Jira dynamic webhooks sign the raw body and send X-Hub-Signature:
-  // "sha256=<hex>". Classic webhooks can only carry a URL token, so a
-  // ?secret=<value> fallback is supported for them.
+  // "sha256=<hex>". Header secrets are accepted for static webhooks; query
+  // strings are rejected because proxies and access logs retain them.
   const rawBody = await req.text()
   const signatureHeader = req.headers.get('x-hub-signature')
   let authorized = false
@@ -48,9 +48,7 @@ serve(async (req) => {
     const expected = await hmacSha256Hex(configuredSecret, rawBody)
     authorized = timingSafeEqual(supplied, expected)
   } else {
-    const urlSecret = new URL(req.url).searchParams.get('secret')
-    const suppliedSecret =
-      getHeaderSecret(req, ['x-webhook-secret']) || urlSecret
+    const suppliedSecret = getHeaderSecret(req, ['x-webhook-secret'])
     authorized =
       !!suppliedSecret && timingSafeEqual(suppliedSecret, configuredSecret)
   }

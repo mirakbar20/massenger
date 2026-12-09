@@ -44,7 +44,7 @@ if ([string]::IsNullOrWhiteSpace($secretKey)) { $secretKey = $envValues['SUPABAS
 $headers = @{ apikey = $anonKey; Authorization = "Bearer $anonKey" }
 $baseUrl = $supabaseUrl.TrimEnd('/')
 $failures = 0
-$repairHint = 'apply supabase/migrations/202610180001_core_repair.sql in the SQL Editor'
+$repairHint = 'apply supabase/migrations/202612080001_production_hardening.sql in the SQL Editor'
 
 function Get-ErrorBody {
   param($ErrorRecord)
@@ -79,8 +79,31 @@ function Test-RestTable {
   }
 }
 
-function Test-StorageBucket {
-  param([string]$Bucket, [bool]$IsPrivate = $false)
+function Test-RestColumnDenied {
+  param([string]$Table, [string]$Column, [string]$Hint)
+  $uri = "$baseUrl/rest/v1/${Table}?select=${Column}&limit=0"
+  try {
+    Invoke-WebRequest -Uri $uri -Headers $headers -Method Get -UseBasicParsing -TimeoutSec 25 | Out-Null
+    Write-Host "[FAIL] $Table.$Column is still readable by the anon key. $Hint" -ForegroundColor Red
+    return $false
+  } catch {
+    $status = $null
+    if ($_.Exception.Response) { try { $status = [int]$_.Exception.Response.StatusCode } catch {} }
+    if ($status -eq 404) {
+      Write-Host "[FAIL] $Table.$Column - table missing. $Hint" -ForegroundColor Red
+      return $false
+    }
+    $body = Get-ErrorBody $_
+    if ($status -eq 401 -or $status -eq 403 -or $body -match 'permission denied') {
+      Write-Host "[OK]   $Table.$Column - not readable by anon" -ForegroundColor Green
+      return $true
+    }
+    Write-Host "[FAIL] $Table.$Column - unexpected HTTP $status $body" -ForegroundColor Red
+    return $false
+  }
+}
+
+function Test-StorageBucket {  param([string]$Bucket, [bool]$IsPrivate = $false)
   if ($IsPrivate) {
     if (-not [string]::IsNullOrWhiteSpace($secretKey)) {
       $uri = "$baseUrl/storage/v1/bucket/$Bucket"
@@ -130,6 +153,19 @@ if (-not (Test-RestTable -Table 'push_tokens' -Columns 'token,platform,is_active
     -Hint "$repairHint (push notifications cannot work without it)")) { $failures++ }
 if (-not (Test-RestTable -Table 'call_participants' -Columns 'call_id,user_id,is_video_enabled' `
     -Hint "$repairHint (incoming calls cannot be accepted without it)")) { $failures++ }
+
+Write-Host '--- chat preferences schema ---' -ForegroundColor Cyan
+if (-not (Test-RestTable -Table 'chat_participants' `
+    -Columns 'chat_id,user_id,is_muted,is_pinned,is_archived' `
+    -Hint 'apply supabase/migrations/202612080001_production_hardening.sql')) { $failures++ }
+
+Write-Host '--- production hardening ---' -ForegroundColor Cyan
+if (-not (Test-RestColumnDenied -Table 'voice_rooms' -Column 'access_code' `
+    -Hint 'apply supabase/migrations/202612080001_production_hardening.sql')) { $failures++ }
+if (-not (Test-RestColumnDenied -Table 'profiles' -Column 'phone' `
+    -Hint 'apply supabase/migrations/202612090001_private_profile_contact.sql')) { $failures++ }
+if (-not (Test-RestColumnDenied -Table 'profiles' -Column 'birthday' `
+    -Hint 'apply supabase/migrations/202612090001_private_profile_contact.sql')) { $failures++ }
 
 if ($failures -eq 0) {
   Write-Host 'Supabase prerequisites are ready.' -ForegroundColor Green

@@ -8,8 +8,8 @@ import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { AppState, useColorScheme } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, useColorScheme, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import 'react-native-reanimated';
 import '@/lib/i18n';
@@ -99,6 +99,65 @@ export default function RootLayout() {
   const refreshPresence = useChatStore((state) => state.refreshPresence);
   const networkState = useNetworkState();
   const isOnline = networkState.isConnected !== false;
+  // MFA gate: OAuth and restored sessions can be AAL1 even when the account has
+  // a verified TOTP factor. Route them through the challenge screen instead of
+  // letting a Google login bypass 2FA.
+  const [mfaGate, setMfaGate] = useState<{ checked: boolean; required: boolean }>({
+    checked: false,
+    required: false,
+  });
+  const [mfaCheckedUserId, setMfaCheckedUserId] = useState<string | null>(null);
+  // Only blank the app for a different user, not for every hourly token refresh.
+  const mfaUserIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!session?.user?.id) {
+      mfaUserIdRef.current = null;
+      setMfaCheckedUserId(null);
+      setMfaGate({ checked: true, required: false });
+      return;
+    }
+
+    const isSameUser = mfaUserIdRef.current === session.user.id;
+    mfaUserIdRef.current = session.user.id;
+    if (!isSameUser) {
+      setMfaGate({ checked: false, required: false });
+    }
+
+    supabase.auth.mfa
+      .getAuthenticatorAssuranceLevel()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        setMfaCheckedUserId(session.user.id);
+        if (error) {
+          // Fail closed: an AAL1 session must not enter the app just because
+          // the local assurance check failed.
+          setMfaGate({ checked: true, required: true });
+          return;
+        }
+        setMfaGate({
+          checked: true,
+          required: data?.nextLevel === 'aal2' && data.currentLevel !== 'aal2',
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setMfaCheckedUserId(session.user.id);
+        setMfaGate({ checked: true, required: true });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.user?.id, session?.access_token]);
+
+  // While an AAL1 session is being challenged, do not load chat data, presence,
+  // or call subscriptions. Navigation gating alone would still mount the data
+  // layer in the background.
+  const mfaAccessGranted = !session?.user?.id
+    ? true
+    : mfaGate.checked && !mfaGate.required;
 
   // Sync online status + process pending queue when connectivity returns
   useEffect(() => {
@@ -108,31 +167,31 @@ export default function RootLayout() {
   // Mirror the signed-in device into public.user_sessions so Settings → Sessions
   // can show a real list instead of pretending Supabase Auth exposes devices.
   useEffect(() => {
-    if (session?.user?.id) {
+    if (session?.user?.id && mfaAccessGranted) {
       void registerCurrentSession(session.user.id);
     }
-  }, [session?.user?.id]);
+  }, [session?.user?.id, mfaAccessGranted]);
 
   // Keep server-side presence fresh while the app is active. The server marks
   // us offline if the heartbeat is older than two minutes, so a killed app
   // cannot stay "online" forever.
-  usePresenceHeartbeat(Boolean(session?.user?.id));
+  usePresenceHeartbeat(Boolean(session?.user?.id) && mfaAccessGranted);
 
   // Re-render online dots/lastSeen without reloading the inbox.
   useEffect(() => {
-    if (!session?.user?.id) return;
+    if (!session?.user?.id || !mfaAccessGranted) return;
     void refreshPresence();
     const interval = setInterval(() => {
       void refreshPresence();
     }, 60_000);
     return () => clearInterval(interval);
-  }, [session?.user?.id, refreshPresence]);
+  }, [session?.user?.id, mfaAccessGranted, refreshPresence]);
 
   // Очередь отправки должна проигрываться при старте приложения, после
   // возврата из фона и по таймеру — раньше она ждала только события
   // offline→online, поэтому сообщения из прошлой сессии «висели» вечно.
   useEffect(() => {
-    if (!session) return;
+    if (!session || !mfaAccessGranted) return;
     void processQueue();
     const interval = setInterval(() => {
       void processQueue();
@@ -150,7 +209,7 @@ export default function RootLayout() {
       clearInterval(interval);
       subscription.remove();
     };
-  }, [session, processQueue, fetchChats, fetchMessages]);
+  }, [session, mfaAccessGranted, processQueue, fetchChats, fetchMessages]);
 
   usePushNotifications();
 
@@ -224,12 +283,22 @@ export default function RootLayout() {
   // Handle routing based on auth state
   useEffect(() => {
     if (!fontsReady || !isInitialized) return;
+    // Wait for the local AAL check before deciding where an authenticated
+    // session may land.
+    if (!mfaGate.checked) return;
 
     const currentSegment = segments[0] as string | undefined;
     const inAuthGroup = currentSegment === '(auth)';
     const isPasswordResetRoute = currentSegment === 'settings' && (segments[1] as string | undefined) === 'reset-password';
     const isMfaRoute = currentSegment === '(auth)' && (segments[1] as string | undefined) === 'mfa';
     const isJoinRoute = currentSegment === 'join';
+
+    if (session && mfaGate.required) {
+      if (!isMfaRoute) {
+        router.replace('/(auth)/mfa' as any);
+      }
+      return;
+    }
 
     if (session && inAuthGroup && !isMfaRoute) {
       // Redirect away from auth screens if signed in
@@ -238,23 +307,23 @@ export default function RootLayout() {
       // Redirect to auth screens if not signed in
       router.replace('/(auth)/onboarding');
     }
-  }, [session, isInitialized, fontsReady, segments]);
+  }, [session, isInitialized, fontsReady, segments, mfaGate.checked, mfaGate.required]);
 
   const subscribeToCalls = useCallStore((state) => state.subscribeToCalls);
   const unsubscribeFromCalls = useCallStore((state) => state.unsubscribeFromCalls);
   const incomingCalls = useCallStore((state) => state.incomingCalls);
 
   useEffect(() => {
-    if (session) {
+    if (session && mfaAccessGranted) {
       subscribeToCalls();
       return () => {
         unsubscribeFromCalls();
       };
     }
-  }, [session]);
+  }, [session, mfaAccessGranted, subscribeToCalls, unsubscribeFromCalls]);
 
   useEffect(() => {
-    if (!fontsReady || !isInitialized || !session) return;
+    if (!fontsReady || !isInitialized || !session || !mfaAccessGranted) return;
     if (incomingCalls.length > 0) {
       const latestCall = incomingCalls[incomingCalls.length - 1];
       const pathStr = segments.join('/');
@@ -271,10 +340,30 @@ export default function RootLayout() {
         });
       }
     }
-  }, [incomingCalls, session, fontsReady, isInitialized, segments]);
+  }, [incomingCalls, session, fontsReady, isInitialized, segments, mfaAccessGranted]);
 
   if (!fontsReady || !isInitialized) {
     return null;
+  }
+
+  const currentSegment = segments[0] as string | undefined;
+  const isMfaRoute = currentSegment === '(auth)' && (segments[1] as string | undefined) === 'mfa';
+  const mfaPending = Boolean(session?.user?.id) && mfaCheckedUserId !== session?.user?.id;
+  if (session?.user?.id && (mfaPending || !mfaGate.checked || (mfaGate.required && !isMfaRoute))) {
+    // Do not mount tabs/index until the AAL check is known, and do not let an
+    // AAL1 session render the app while it is being redirected to the challenge.
+    return (
+      <View
+        style={{
+          flex: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: isDark ? '#0B0F16' : '#F5F7FB',
+        }}
+      >
+        <ActivityIndicator size="large" color="#2AABEE" />
+      </View>
+    );
   }
 
   return (

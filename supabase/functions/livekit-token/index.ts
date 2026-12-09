@@ -59,31 +59,39 @@ serve(async (req) => {
     if (!roomName || roomName.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(roomName)) {
       return json({ error: 'Invalid roomName' }, 400);
     }
+    if (accessCode.length > 128) {
+      return json({ error: 'Invalid access code' }, 400);
+    }
 
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
     // Resolve the room against a real call or an active voice room. A token is
-    // never issued for an arbitrary room name.
+    // never issued for an arbitrary room name. Calls and voice rooms live in
+    // separate namespaces (`call-…` vs `room-…`), so a call row cannot be
+    // pointed at a private voice room to bypass its access code.
     let roomType: 'call' | 'voice' | null = null;
     let callId: string | null = null;
 
-    const { data: call, error: callError } = await admin
-      .from('calls')
-      .select('id, chat_id, status')
-      .eq('room_name', roomName)
-      .in('status', ['ringing', 'active'])
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    if (roomName.startsWith('call-')) {
+      const { data: call, error: callError } = await admin
+        .from('calls')
+        .select('id, chat_id, status, room_name')
+        .eq('room_name', roomName)
+        .in('status', ['ringing', 'active'])
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
 
-    if (callError) {
-      console.error('[livekit-token] call lookup failed:', callError.message);
-      return json({ error: 'Failed to verify room access' }, 500);
-    }
+      if (callError) {
+        console.error('[livekit-token] call lookup failed:', callError.message);
+        return json({ error: 'Failed to verify room access' }, 500);
+      }
+      if (!call) {
+        return json({ error: 'Call is not active or does not exist' }, 403);
+      }
 
-    if (call) {
       const { data: membership, error: membershipError } = await admin
         .from('chat_participants')
         .select('user_id')
@@ -101,7 +109,7 @@ serve(async (req) => {
 
       roomType = 'call';
       callId = call.id;
-    } else {
+    } else if (roomName.startsWith('room-')) {
       const { data: voiceRoom, error: voiceError } = await admin
         .from('voice_rooms')
         .select('id, is_active, is_private, access_code, creator_id, created_by_id')
@@ -129,6 +137,8 @@ serve(async (req) => {
       }
 
       roomType = 'voice';
+    } else {
+      return json({ error: 'Invalid roomName' }, 400);
     }
 
     // Never trust a client-supplied display name: take it from the profile.

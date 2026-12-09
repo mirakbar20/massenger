@@ -52,7 +52,7 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-supabase-chat-schema.ps1
 - `LINEAR_WEBHOOK_SECRET` — если включены Linear webhooks
 
 Jira dynamic webhook подписывает тело через `X-Hub-Signature`; Linear — через `Linear-Signature`.
-Classic Jira webhook без подписи использует `?secret=...`. Полная инструкция: `INTEGRATIONS_SETUP.md`.
+Classic Jira webhook без подписи должен использовать заголовок x-webhook-secret; секрет в query-string отклоняется.
 
 Секреты не хранить в репозитории и не передавать в чат.
 

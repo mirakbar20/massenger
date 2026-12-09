@@ -8,6 +8,7 @@ import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { deletePrivateKey } from '@/lib/keyStorage';
 import { revokeCurrentSession } from '@/lib/sessionRegistry';
 import { markPresenceOffline } from '@/lib/presenceHeartbeat';
+import { flushPendingLegalConsent } from '@/lib/legalConsent';
 
 import { User as AppUser } from '@/types';
 
@@ -62,6 +63,9 @@ export const useAuthStore = create<AuthState>()(
     }
     set({ session, user: session?.user || null, isInitialized: true });
     if (session?.user) {
+      // OAuth sign-up stores consent locally before leaving the app; attach it
+      // to user metadata once the session exists.
+      void flushPendingLegalConsent();
       // Update last_seen timestamp
       try {
         await supabase.rpc('touch_last_seen');
@@ -89,9 +93,11 @@ export const useAuthStore = create<AuthState>()(
         // presence is always visible and the session itself is online.
         const { data, error } = await supabase
           .from('profiles')
-          .select('id, username, full_name, avatar_url, phone, birthday, cover_url, bio, rich_status, is_premium, is_bot, privacy_settings')
+          .select('id, username, full_name, avatar_url, cover_url, bio, rich_status, is_premium, is_bot, privacy_settings')
           .eq('id', session.user.id)
           .single();
+        const { data: privateProfile } = await supabase.rpc('get_my_private_profile');
+        const privateRow = Array.isArray(privateProfile) ? privateProfile[0] : privateProfile;
         if (data && !error) {
           set({
             profile: {
@@ -100,8 +106,8 @@ export const useAuthStore = create<AuthState>()(
               username: data.username || '',
               email: session.user.email,
               avatar: data.avatar_url,
-              phone: data.phone || '',
-              birthday: data.birthday || '',
+              phone: privateRow?.phone || '',
+              birthday: privateRow?.birthday || '',
               isOnline: true,
               isPremium: data.is_premium,
               isBot: data.is_bot,
@@ -112,7 +118,13 @@ export const useAuthStore = create<AuthState>()(
             }
           });
         } else {
-          set({ profile: fallbackProfile });
+          set({
+            profile: {
+              ...fallbackProfile,
+              phone: privateRow?.phone || fallbackProfile.phone || '',
+              birthday: privateRow?.birthday || '',
+            },
+          });
         }
       } catch (err) {
         if (__DEV__) console.warn('[Auth] Failed to fetch profile:', err);
@@ -147,7 +159,7 @@ export const useAuthStore = create<AuthState>()(
       const { data, error } = await supabase
         .from('profiles')
         .upsert(dbUpdates, { onConflict: 'id' })
-        .select('id, username, full_name, avatar_url, phone, birthday, cover_url, bio, rich_status, is_premium, is_bot, privacy_settings')
+        .select('id, username, full_name, avatar_url, cover_url, bio, rich_status, is_premium, is_bot, privacy_settings')
         .single();
 
       if (error) {
@@ -164,8 +176,8 @@ export const useAuthStore = create<AuthState>()(
           username: data.username || '',
           email: user.email,
           avatar: data.avatar_url,
-          phone: data.phone || '',
-          birthday: data.birthday || '',
+          phone: updates.phone !== undefined ? updates.phone : profile.phone,
+          birthday: updates.birthday !== undefined ? updates.birthday : profile.birthday,
           isOnline: true,
           isPremium: data.is_premium,
           isBot: data.is_bot,

@@ -44,11 +44,12 @@ const ATTACHMENT_META: Partial<Record<Message['type'], { icon: any; label: strin
 interface ChatListItemProps {
   chat: Chat;
   onPress: (chatId: string) => void;
+  onLongPress?: (chat: Chat) => void;
   onDelete?: (chatId: string) => void;
   onPin?: (chatId: string, currentlyPinned: boolean) => void;
 }
 
-export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, onDelete, onPin }: ChatListItemProps) {
+export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, onLongPress, onDelete, onPin }: ChatListItemProps) {
   const { colors, isDark } = useAppTheme();
   const { trigger } = useHaptics();
   const [hovered, setHovered] = React.useState(false);
@@ -163,6 +164,11 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, on
           trigger('selection');
           onPress(chat.id);
         }}
+        onLongPress={onLongPress ? () => {
+          trigger('medium');
+          onLongPress(chat);
+        } : undefined}
+        delayLongPress={350}
         onHoverIn={Platform.OS === 'web' ? () => setHovered(true) : undefined}
         onHoverOut={Platform.OS === 'web' ? () => setHovered(false) : undefined}
         accessibilityRole="button"

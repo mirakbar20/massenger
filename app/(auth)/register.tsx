@@ -28,6 +28,13 @@ import {
 } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { LEGAL_DOCS_READY, MINIMUM_AGE } from '@/constants/Legal';
+import {
+  clearPendingLegalConsent,
+  createLegalConsent,
+  flushPendingLegalConsent,
+  storePendingLegalConsent,
+} from '@/lib/legalConsent';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import { platformAlert } from '@/lib/platformAlert';
@@ -41,6 +48,7 @@ export default function RegisterScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [socialLoading, setSocialLoading] = useState<'google' | 'apple' | null>(null);
+  const [legalAccepted, setLegalAccepted] = useState(false);
 
   // Username validation state
   const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
@@ -107,13 +115,22 @@ export default function RegisterScreen() {
     usernameStatus === 'available' &&
     email.trim().length > 0 &&
     password.length >= 6 &&
-    passwordsMatch;
+    passwordsMatch &&
+    legalAccepted;
 
   const handleRegister = async () => {
     if (!isValid) return;
+    if (!LEGAL_DOCS_READY && !__DEV__) {
+      platformAlert(
+        'Регистрация временно недоступна',
+        'Юридические документы и реквизиты оператора ещё не готовы к публичному запуску.',
+      );
+      return;
+    }
 
     setLoading(true);
     try {
+      const consent = createLegalConsent();
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
@@ -121,6 +138,7 @@ export default function RegisterScreen() {
           data: {
             name: name.trim(),
             username: username.toLowerCase(),
+            legal_consent: consent,
           },
         },
       });
@@ -152,8 +170,21 @@ export default function RegisterScreen() {
   };
 
   const handleSocialRegister = async (provider: 'google' | 'apple') => {
+    if (!legalAccepted) {
+      platformAlert('Подтвердите условия', 'Отметьте возраст и согласие с документами.');
+      return;
+    }
+    if (!LEGAL_DOCS_READY && !__DEV__) {
+      platformAlert(
+        'Регистрация временно недоступна',
+        'Юридические документы и реквизиты оператора ещё не готовы к публичному запуску.',
+      );
+      return;
+    }
+
     setSocialLoading(provider);
     try {
+      await storePendingLegalConsent(createLegalConsent());
       const redirectUrl = Linking.createURL('/');
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider,
@@ -163,7 +194,10 @@ export default function RegisterScreen() {
       if (!data?.url) throw new Error('Не удалось получить ссылку авторизации.');
 
       const result = await WebBrowser.openAuthSessionAsync(data.url, redirectUrl);
-      if (result.type !== 'success') return;
+      if (result.type !== 'success') {
+        await clearPendingLegalConsent();
+        return;
+      }
 
       const callbackUrl = new URL(result.url);
       const hashParams = callbackUrl.hash
@@ -179,7 +213,9 @@ export default function RegisterScreen() {
         const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(callbackUrl.searchParams.get('code')!);
         if (exchangeError) throw exchangeError;
       }
+      await flushPendingLegalConsent();
     } catch (err: any) {
+      await clearPendingLegalConsent();
       if (__DEV__) console.error(`[${provider} registration] Error:`, err);
       platformAlert('Ошибка', err?.message || `Не удалось зарегистрироваться через ${provider}.`);
     } finally {
@@ -331,17 +367,31 @@ export default function RegisterScreen() {
               }
             />
 
-            {/* Terms */}
-            <Text style={[styles.terms, { color: colors.textTertiary }]}>
-              Регистрируясь, вы соглашаетесь с{' '}
-              <Text style={{ color: colors.primary, fontWeight: '600' }}>
-                Условиями использования
-              </Text>{' '}
-              и{' '}
-              <Text style={{ color: colors.primary, fontWeight: '600' }}>
-                Политикой конфиденциальности
+            {/* Age + legal consent */}
+            <Pressable
+              style={styles.legalCheckRow}
+              onPress={() => setLegalAccepted((value) => !value)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: legalAccepted }}
+            >
+              <Ionicons
+                name={legalAccepted ? 'checkbox' : 'square-outline'}
+                size={22}
+                color={legalAccepted ? colors.primary : colors.textTertiary}
+              />
+              <Text style={[styles.legalText, { color: colors.textSecondary }]}>
+                Мне исполнилось {MINIMUM_AGE} лет, и я принимаю юридические документы
               </Text>
-            </Text>
+            </Pressable>
+            <View style={styles.legalLinksRow}>
+              <Pressable onPress={() => router.push('/legal/terms' as any)} hitSlop={6}>
+                <Text style={[styles.legalLink, { color: colors.primary }]}>Условия использования</Text>
+              </Pressable>
+              <Text style={{ color: colors.textTertiary }}>·</Text>
+              <Pressable onPress={() => router.push('/legal/privacy' as any)} hitSlop={6}>
+                <Text style={[styles.legalLink, { color: colors.primary }]}>Политика конфиденциальности</Text>
+              </Pressable>
+            </View>
 
             {/* Register button */}
             <AppButton
@@ -445,11 +495,29 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
   },
-  terms: {
+  legalCheckRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: Layout.spacing.md,
+    paddingTop: Layout.spacing.sm,
+  },
+  legalText: {
+    flex: 1,
     fontSize: Layout.fontSize.xs,
     lineHeight: 18,
-    textAlign: 'center',
+  },
+  legalLinksRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
     paddingHorizontal: Layout.spacing.md,
+    paddingBottom: Layout.spacing.sm,
+  },
+  legalLink: {
+    fontSize: Layout.fontSize.xs,
+    fontWeight: Layout.fontWeight.semibold,
   },
   socialSection: {
     gap: Layout.spacing.md,

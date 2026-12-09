@@ -36,12 +36,14 @@ export default function PrivacySettingsScreen() {
     if (!user || isExporting) return;
     setIsExporting(true);
     try {
-      const [{ data: ownProfile, error: profileError }, { data: memberships, error: membershipError }] = await Promise.all([
-        supabase.from('profiles').select('id,username,full_name,avatar_url,phone,birthday,bio,updated_at').eq('id', user.id).maybeSingle(),
+      const [{ data: ownProfile, error: profileError }, { data: memberships, error: membershipError }, { data: privateProfile }] = await Promise.all([
+        supabase.from('profiles').select('id,username,full_name,avatar_url,bio,updated_at').eq('id', user.id).maybeSingle(),
         supabase.from('chat_participants').select('chat_id').eq('user_id', user.id),
+        supabase.rpc('get_my_private_profile'),
       ]);
       if (profileError) throw profileError;
       if (membershipError) throw membershipError;
+      const privateRow = Array.isArray(privateProfile) ? privateProfile[0] : privateProfile;
 
       const chatIds = (memberships || []).map((item) => item.chat_id);
       const [{ data: chats, error: chatsError }, { data: messages, error: messagesError }] = chatIds.length > 0
@@ -55,8 +57,16 @@ export default function PrivacySettingsScreen() {
 
       const json = JSON.stringify({
         exportedAt: new Date().toISOString(),
-        account: { id: user.id, email: user.email || null },
-        profile: ownProfile,
+        account: {
+          id: user.id,
+          email: user.email || null,
+          legalConsent: user.user_metadata?.legal_consent ?? null,
+        },
+        profile: {
+          ...(ownProfile || {}),
+          phone: privateRow?.phone ?? null,
+          birthday: privateRow?.birthday ?? null,
+        },
         chats: chats || [],
         messages: messages || [],
       }, null, 2);

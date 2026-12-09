@@ -65,7 +65,7 @@ export function GroupSettingsSheet({
   const [editName, setEditName] = useState(groupName);
   const [editDescription, setEditDescription] = useState(description || '');
   const [onlyAdminsCanSend, setOnlyAdminsCanSend] = useState(false);
-  const resolvedInviteLink = inviteLink || `messengerapp://join/group`;
+  const resolvedInviteLink = inviteLink || null;
 
   React.useEffect(() => {
     if (visible) {
@@ -175,14 +175,16 @@ export function GroupSettingsSheet({
             <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>ССЫЛКА ДЛЯ ПРИГЛАШЕНИЯ</Text>
             <View style={[styles.settingRow, { borderBottomColor: colors.border, paddingVertical: 12 }]}>
               <View style={{ flex: 1, marginRight: 12 }}>
-                <Text style={[styles.settingLabel, { color: colors.text, fontSize: 14 }]} numberOfLines={1}>
-                  {resolvedInviteLink}
+                <Text style={[styles.settingLabel, { color: resolvedInviteLink ? colors.text : colors.textSecondary, fontSize: 14 }]} numberOfLines={1}>
+                  {resolvedInviteLink || 'Ссылка появится после загрузки чата'}
                 </Text>
               </View>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <Pressable
-                  style={{ padding: 6, backgroundColor: colors.surfaceSecondary, borderRadius: 8 }}
+                  style={{ padding: 6, backgroundColor: colors.surfaceSecondary, borderRadius: 8, opacity: resolvedInviteLink ? 1 : 0.4 }}
+                  disabled={!resolvedInviteLink}
                   onPress={async () => {
+                    if (!resolvedInviteLink) return;
                     await Clipboard.setStringAsync(resolvedInviteLink);
                     platformAlert('Скопировано', 'Ссылка приглашения скопирована в буфер обмена');
                   }}
@@ -190,8 +192,10 @@ export function GroupSettingsSheet({
                   <Ionicons name="copy-outline" size={18} color={colors.primary} />
                 </Pressable>
                 <Pressable
-                  style={{ padding: 6, backgroundColor: colors.surfaceSecondary, borderRadius: 8 }}
+                  style={{ padding: 6, backgroundColor: colors.surfaceSecondary, borderRadius: 8, opacity: resolvedInviteLink ? 1 : 0.4 }}
+                  disabled={!resolvedInviteLink}
                   onPress={async () => {
+                    if (!resolvedInviteLink) return;
                     await Share.share({ message: `Присоединяйтесь к нашей группе в Messenger: ${resolvedInviteLink}` });
                   }}
                 >

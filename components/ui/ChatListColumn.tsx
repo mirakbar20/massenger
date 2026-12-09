@@ -20,8 +20,9 @@ export function ChatListColumn() {
 
   const filteredChats = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
+    const visibleChats = chats.filter((chat) => chat.isArchived !== true);
     const result = query
-      ? chats.filter(chat => {
+      ? visibleChats.filter(chat => {
           const otherUser = chat.participants[0];
           const values = [
             chat.displayName,
@@ -33,7 +34,7 @@ export function ChatListColumn() {
           ];
           return values.some(value => value?.toLowerCase().includes(query));
         })
-      : chats;
+      : visibleChats;
 
     return [...result].sort((a, b) => {
       if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;

@@ -137,37 +137,43 @@ export function useEncryption() {
     async (chatId: string, participantIds: string[]): Promise<string> => {
       if (!user) throw new Error('Not authenticated');
 
-      const groupKey = generateGroupKey();
       const senderPrivateKey = await getPrivateKey(user.id);
-
       if (!senderPrivateKey) {
         throw new Error('Sender private key not found');
       }
 
-      // Save session key for each participant
-      // Encrypt group key with each participant's public key before storing
-      for (const participantId of participantIds) {
-        // Save locally (unencrypted for current user)
-        if (participantId === user.id) {
-          await saveSessionKey(chatId, participantId, groupKey);
-        }
+      // Never store plaintext key material on the server. Resolve every
+      // recipient key first; if anyone is missing one, fail before writing
+      // partial group keys.
+      const recipients = await Promise.all(
+        participantIds
+          .filter((participantId) => participantId !== user.id)
+          .map(async (participantId) => ({
+            participantId,
+            publicKey: await getPublicKeyFromServer(participantId),
+          })),
+      );
+      const missing = recipients.filter((recipient) => !recipient.publicKey);
+      if (missing.length > 0) {
+        throw new Error(
+          'Не у всех участников настроен ключ шифрования. Групповой секретный чат не создан.',
+        );
+      }
 
-        // Get participant's public key
-        const participantPublicKey = await getPublicKeyFromServer(participantId);
-        
-        if (participantPublicKey) {
-          // Encrypt group key with participant's public key
-          const encryptedGroupKey = await encryptGroupKeyForUser(
-            groupKey,
-            participantPublicKey,
-            senderPrivateKey
-          );
-          // Store encrypted key on server
-          await saveSessionKeyToServer(chatId, participantId, JSON.stringify(encryptedGroupKey));
-        } else {
-          // Fallback: store unencrypted (less secure)
-          await saveSessionKeyToServer(chatId, participantId, groupKey);
-        }
+      const groupKey = generateGroupKey();
+      await saveSessionKey(chatId, user.id, groupKey);
+
+      for (const recipient of recipients) {
+        const encryptedGroupKey = await encryptGroupKeyForUser(
+          groupKey,
+          recipient.publicKey as string,
+          senderPrivateKey,
+        );
+        await saveSessionKeyToServer(
+          chatId,
+          recipient.participantId,
+          JSON.stringify(encryptedGroupKey),
+        );
       }
 
       return groupKey;

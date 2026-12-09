@@ -14,11 +14,11 @@ export function GlobalSidebar() {
   const { t } = useTranslation();
 
   const navItems = [
-    { name: t('sidebar.chats'), icon: 'chatbubbles' as const, path: '/(tabs)/chats', hasNew: false },
-    { name: t('sidebar.projects'), icon: 'folder' as const, path: '/projects', hasNew: true },
-    { name: t('sidebar.voice_rooms'), icon: 'mic' as const, path: '/(tabs)/voice', hasNew: true },
-    { name: t('sidebar.integrations'), icon: 'apps' as const, path: '/integrations', hasNew: true },
-    { name: t('sidebar.workflow'), icon: 'git-network' as const, path: '/workflow', hasNew: true },
+    { name: t('sidebar.chats'), icon: 'chatbubbles' as const, path: '/(tabs)/chats' },
+    { name: t('sidebar.projects'), icon: 'folder' as const, path: '/projects' },
+    { name: t('sidebar.voice_rooms'), icon: 'mic' as const, path: '/(tabs)/voice' },
+    { name: t('sidebar.integrations'), icon: 'apps' as const, path: '/integrations' },
+    { name: t('sidebar.workflow'), icon: 'git-network' as const, path: '/workflow' },
   ];
 
   const bottomItems = [
@@ -57,11 +57,6 @@ export function GlobalSidebar() {
             >
               <Ionicons name={isActive ? item.icon : `${item.icon}-outline` as any} size={20} color={isActive ? colors.primary : colors.icon} />
               <Text style={[styles.navText, { color: isActive ? colors.text : colors.textSecondary }]}>{item.name}</Text>
-              {item.hasNew && (
-                <View style={[styles.newBadge, { backgroundColor: colors.primaryLight }]}>
-                  <Text style={styles.newBadgeText}>{t('sidebar.new')}</Text>
-                </View>
-              )}
             </Pressable>
           );
         })}

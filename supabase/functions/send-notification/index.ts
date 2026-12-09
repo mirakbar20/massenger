@@ -160,19 +160,24 @@ serve(async (req: Request) => {
 
     const { data: participants, error: participantsError } = await supabase
       .from("chat_participants")
-      .select("user_id")
+      .select("user_id, is_muted")
       .eq("chat_id", chatId)
       .neq("user_id", senderId);
     if (participantsError) fail("Failed to fetch participants", 500);
 
-    if (!participants || participants.length === 0) {
+    // A muted chat suppresses message pushes (calls still ring, like Telegram).
+    const recipients = (participants || []).filter(
+      (participant) => type === "call" || participant.is_muted !== true
+    );
+
+    if (recipients.length === 0) {
       return new Response(
         JSON.stringify({ success: true, message: "No participants to notify" }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 200 }
       );
     }
 
-    const participantIds = participants.map((p) => p.user_id);
+    const participantIds = recipients.map((p) => p.user_id);
 
     // Notification preferences are stored on the profile so the server can
     // honour toggles even when the recipient app is not running.
@@ -269,10 +274,11 @@ serve(async (req: Request) => {
 
     if (!expoResponse.ok) {
       const errorBody = await expoResponse.text();
-      fail(
-        `Expo push failed (${expoResponse.status}): ${errorBody.slice(0, 300)}`,
-        502
+      console.error(
+        `[send-notification] Expo push failed (${expoResponse.status}):`,
+        errorBody.slice(0, 300)
       );
+      fail("Push provider request failed", 502);
     }
 
     const expoResult = await expoResponse.json();

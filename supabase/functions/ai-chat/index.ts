@@ -56,10 +56,14 @@ serve(async (req) => {
     let providerResponse: Response;
     try {
       providerResponse = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${googleApiKey}`,
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            // Keep the key out of the URL: query strings leak into proxy logs.
+            'x-goog-api-key': googleApiKey,
+          },
           body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
           signal: controller.signal,
         },

@@ -11,6 +11,7 @@ import {
   Pressable,
   ScrollView,
   ActivityIndicator,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
@@ -30,6 +31,7 @@ import { platformAlert } from '@/lib/platformAlert';
 import * as Haptics from 'expo-haptics';
 import { useHaptics } from '@/hooks/useHaptics';
 import { useResponsive } from '@/hooks/useResponsive';
+import type { Chat } from '@/types';
 
 interface SearchResult {
   id: string;
@@ -55,12 +57,20 @@ export default function ChatsScreen() {
   const chats = useChatStore((state) => state.chats);
   const displayChats = chats;
   const fetchChats = useChatStore((state) => state.fetchChats);
+  const ensureChat = useChatStore((state) => state.ensureChat);
+  const setChatPinned = useChatStore((state) => state.setChatPinned);
+  const setChatArchived = useChatStore((state) => state.setChatArchived);
+  const setChatMuted = useChatStore((state) => state.setChatMuted);
   const isChatsLoading = useChatStore((state) => state.isChatsLoading);
   const chatLoadError = useChatStore((state) => state.chatLoadError);
+  // Long-press menu: pin / mute / archive / delete without hiding these
+  // actions behind swipe gestures that are hard to discover.
+  const [contextChat, setContextChat] = useState<Chat | null>(null);
+  const [isOpeningSaved, setIsOpeningSaved] = useState(false);
   // Вкладки списка = «Все» + папки пользователя (создаются в Настройки → Папки)
   // + «Непрочитанные». Папка применяется как объединение её фильтров.
   const folders = useSettingsStore((state) => state.folders);
-  const [filter, setFilter] = useState<'all' | 'personal' | 'groups' | 'unread' | `folder:${string}`>('all');
+  const [filter, setFilter] = useState<'all' | 'personal' | 'groups' | 'unread' | 'archive' | `folder:${string}`>('all');
 
   const subscribeToMessages = useChatStore((state) => state.subscribeToMessages);
   const unsubscribeFromMessages = useChatStore((state) => state.unsubscribeFromMessages);
@@ -256,7 +266,7 @@ export default function ChatsScreen() {
   };
 
   const filteredChats = useMemo(() => {
-    let result = displayChats;
+    let result = displayChats.filter((chat) => chat.isSaved !== true);
 
     const matchesKey = (chat: (typeof displayChats)[number], key: 'personal' | 'groups' | 'unread') => {
       if (key === 'personal') return !chat.isGroup;
@@ -280,6 +290,12 @@ export default function ChatsScreen() {
       result = result.filter(c => c.unreadCount > 0);
     }
 
+    // Архив — отдельный режим списка. Во всех остальных вкладках архивные
+    // чаты скрыты, но остаются на сервере (is_archived).
+    result = filter === 'archive'
+      ? result.filter((c) => c.isArchived === true)
+      : result.filter((c) => c.isArchived !== true);
+
     if (!searchQuery.trim() || searchQuery.startsWith('@')) {
       return [...result].sort((a, b) => {
         if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
@@ -299,8 +315,46 @@ export default function ChatsScreen() {
     }).sort((a, b) => Number(b.isPinned) - Number(a.isPinned));
   }, [searchQuery, displayChats, filter, folders]);
 
+  const openSavedMessages = async () => {
+    if (isOpeningSaved) return;
+    setIsOpeningSaved(true);
+    try {
+      const { data, error } = await supabase.rpc('create_saved_messages');
+      if (error) throw error;
+      const savedChatId = typeof data === 'string' ? data : data?.id;
+      if (!savedChatId) throw new Error('Сервер не вернул чат «Избранное».');
+      await ensureChat(savedChatId);
+      router.push(`/chat/${savedChatId}`);
+    } catch (error: any) {
+      platformAlert('Ошибка', error?.message || 'Не удалось открыть «Избранное».');
+    } finally {
+      setIsOpeningSaved(false);
+    }
+  };
+
   const handleChatPress = (chatId: string) => {
     router.push(`/chat/${chatId}`);
+  };
+
+  const handleDeleteChat = (chatId: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    platformAlert('Удалить чат', 'Чат исчезнет из вашего списка. История собеседника не будет удалена.', [
+      { text: 'Отмена', style: 'cancel' },
+      { text: 'Удалить', style: 'destructive', onPress: async () => {
+        try {
+          const { error } = await supabase
+            .from('chat_participants')
+            .delete()
+            .eq('chat_id', chatId)
+            .eq('user_id', user?.id || '');
+          if (error) throw error;
+          useChatStore.getState().setChats(useChatStore.getState().chats.filter(chat => chat.id !== chatId));
+        } catch (err) {
+          if (__DEV__) console.error(err);
+          platformAlert('Ошибка', 'Не удалось удалить чат из списка. Попробуйте ещё раз.');
+        }
+      }}
+    ]);
   };
 
   const renderEmptyState = () => {
@@ -366,6 +420,22 @@ export default function ChatsScreen() {
       );
     }
 
+    if (archivedCount > 0 && activeChats.length === 0 && filter !== 'archive') {
+      return (
+        <View style={styles.emptyContainer}>
+          <View style={[styles.emptyIcon, { backgroundColor: colors.primary + '18' }]}>
+            <Ionicons name="archive-outline" size={30} color={colors.primary} />
+          </View>
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>Все диалоги в архиве</Text>
+          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>Откройте архив, чтобы вернуть чат в основной список.</Text>
+          <Pressable style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={() => setFilter('archive')}>
+            <Ionicons name="archive-outline" size={17} color={colors.onPrimary} />
+            <Text style={styles.retryText}>Открыть архив</Text>
+          </Pressable>
+        </View>
+      );
+    }
+
     return (
       <View style={styles.emptyContainer}>
         <View style={[styles.emptyIcon, { backgroundColor: colors.primary + '18' }]}>
@@ -384,12 +454,14 @@ export default function ChatsScreen() {
   const isGlobalSearch = searchQuery.trim().length >= 3 || searchQuery.trim().startsWith('@');
   const showGlobalResults = isGlobalSearch && (isSearching || globalResults.length > 0 || searchQuery.startsWith('@'));
 
-  const unreadTotal = chats.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
-  const subtitle = chats.length === 0
+  const activeChats = chats.filter((chat) => chat.isArchived !== true && chat.isSaved !== true);
+  const archivedCount = chats.filter((chat) => chat.isArchived === true && chat.isSaved !== true).length;
+  const unreadTotal = activeChats.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+  const subtitle = activeChats.length === 0
     ? 'Начните новый разговор'
     : unreadTotal > 0
       ? `${unreadTotal} ${pluralRu(unreadTotal, ['непрочитанное', 'непрочитанных', 'непрочитанных'])}`
-      : `${chats.length} ${pluralRu(chats.length, ['диалог', 'диалога', 'диалогов'])}`;
+      : `${activeChats.length} ${pluralRu(activeChats.length, ['диалог', 'диалога', 'диалогов'])}`;
 
   const renderDesktopWelcome = () => (
     <View style={[styles.desktopWelcome, { borderLeftColor: colors.border }]}>
@@ -466,6 +538,7 @@ export default function ChatsScreen() {
             { key: 'all' as const, label: t('chats.filter_all') },
             ...folders.map((folder) => ({ key: `folder:${folder.id}` as const, label: folder.name })),
             { key: 'unread' as const, label: t('chats.filter_unread') },
+            ...(archivedCount > 0 ? [{ key: 'archive' as const, label: `Архив (${archivedCount})` }] : []),
           ]).map(f => (
             <Pressable
               key={f.key}
@@ -501,6 +574,35 @@ export default function ChatsScreen() {
           </Pressable>
         </ScrollView>
       </View>
+
+      {filter === 'all' && !searchQuery.trim() && (
+        <Pressable
+          style={({ pressed }) => [
+            styles.savedRow,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+            pressed && { opacity: 0.8 },
+          ]}
+          onPress={openSavedMessages}
+          disabled={isOpeningSaved}
+          accessibilityRole="button"
+          accessibilityLabel="Открыть Избранное"
+        >
+          <View style={[styles.savedIcon, { backgroundColor: colors.primary }]}>
+            <Ionicons name="bookmark" size={20} color={colors.onPrimary} />
+          </View>
+          <View style={styles.savedTextContainer}>
+            <Text style={[styles.savedTitle, { color: colors.text }]}>Избранное</Text>
+            <Text style={[styles.savedSubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
+              Заметки, ссылки и файлы
+            </Text>
+          </View>
+          {isOpeningSaved ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
+          )}
+        </Pressable>
+      )}
 
       {/* Global Search Results */}
       {showGlobalResults && (
@@ -570,34 +672,12 @@ export default function ChatsScreen() {
           <ChatListItem
             chat={item}
             onPress={handleChatPress}
-onDelete={(chatId) => {
-  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-  platformAlert('Удалить чат', 'Чат исчезнет из вашего списка. История собеседника не будет удалена.', [
-    { text: 'Отмена', style: 'cancel' },
-    { text: 'Удалить', style: 'destructive', onPress: async () => {
-      try {
-        const { error } = await supabase
-          .from('chat_participants')
-          .delete()
-          .eq('chat_id', chatId)
-          .eq('user_id', user?.id || '');
-        if (error) throw error;
-        useChatStore.getState().setChats(useChatStore.getState().chats.filter(chat => chat.id !== chatId));
-      } catch (err) {
-        if (__DEV__) console.error(err);
-        platformAlert('Ошибка', 'Не удалось удалить чат из списка. Попробуйте ещё раз.');
-      }
-    }}
-  ]);
-}}
+            onLongPress={setContextChat}
+            onDelete={handleDeleteChat}
             onPin={(chatId, isPinned) => {
-              // Pinning is a per-user preference. Keep it local until the
-              // per-participant preference columns are available server-side.
-              useChatStore.getState().setChats(
-                useChatStore.getState().chats.map(chat => chat.id === chatId
-                  ? { ...chat, isPinned: !isPinned }
-                  : chat)
-              );
+              void setChatPinned(chatId, !isPinned).then((ok) => {
+                if (!ok) platformAlert('Ошибка', 'Не удалось сохранить закрепление чата.');
+              });
             }}
           />
         )}
@@ -617,6 +697,73 @@ onDelete={(chatId) => {
         </View>
         {showDesktopSplit && renderDesktopWelcome()}
       </View>
+
+      <Modal
+        visible={Boolean(contextChat)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setContextChat(null)}
+      >
+        <Pressable style={styles.contextBackdrop} onPress={() => setContextChat(null)}>
+          <Pressable
+            style={[styles.contextSheet, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            onPress={(event) => event.stopPropagation()}
+          >
+            <Text style={[styles.contextTitle, { color: colors.textSecondary }]} numberOfLines={1}>
+              {contextChat?.displayName || contextChat?.groupName || 'Чат'}
+            </Text>
+            {contextChat && [
+              {
+                icon: contextChat.isPinned ? 'pin-outline' : 'pin',
+                label: contextChat.isPinned ? 'Открепить' : 'Закрепить',
+                color: colors.text,
+                run: () => setChatPinned(contextChat.id, !contextChat.isPinned),
+              },
+              {
+                icon: contextChat.isMuted ? 'notifications-outline' : 'notifications-off-outline',
+                label: contextChat.isMuted ? 'Включить уведомления' : 'Без звука',
+                color: colors.text,
+                run: () => setChatMuted(contextChat.id, !contextChat.isMuted),
+              },
+              {
+                icon: contextChat.isArchived ? 'archive-outline' : 'archive',
+                label: contextChat.isArchived ? 'Вернуть из архива' : 'В архив',
+                color: colors.text,
+                run: () => setChatArchived(contextChat.id, !contextChat.isArchived),
+              },
+              {
+                icon: 'trash-outline',
+                label: 'Удалить чат',
+                color: '#FF3B30',
+                run: async () => {
+                  handleDeleteChat(contextChat.id);
+                  return true;
+                },
+              },
+            ].map((action) => (
+              <Pressable
+                key={action.label}
+                style={({ pressed }) => [
+                  styles.contextRow,
+                  { borderTopColor: colors.border, backgroundColor: pressed ? colors.surfaceSecondary : 'transparent' },
+                ]}
+                onPress={async () => {
+                  setContextChat(null);
+                  const ok = await action.run();
+                  if (!ok) {
+                    platformAlert('Ошибка', 'Не удалось сохранить настройку чата.');
+                  }
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={action.label}
+              >
+                <Ionicons name={action.icon as any} size={21} color={action.color} />
+                <Text style={[styles.contextRowText, { color: action.color }]}>{action.label}</Text>
+              </Pressable>
+            ))}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -918,5 +1065,69 @@ const styles = StyleSheet.create({
   typeBadgeText: {
     fontSize: 11,
     fontWeight: Layout.fontWeight.semibold,
+  },
+  contextBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+    padding: Layout.spacing.lg,
+  },
+  contextSheet: {
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
+    borderRadius: Layout.radius.xl,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+    marginBottom: Layout.spacing.lg,
+  },
+  contextTitle: {
+    fontSize: 13,
+    fontWeight: Layout.fontWeight.semibold,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingVertical: Layout.spacing.md,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  contextRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.md,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingVertical: Layout.spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  contextRowText: {
+    fontSize: 16,
+    fontWeight: Layout.fontWeight.medium,
+  },
+  savedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.md,
+    marginHorizontal: Layout.spacing.lg,
+    marginBottom: Layout.spacing.sm,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: Layout.spacing.sm,
+    borderRadius: Layout.radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  savedIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  savedTextContainer: {
+    flex: 1,
+  },
+  savedTitle: {
+    fontSize: 15,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  savedSubtitle: {
+    fontSize: 12,
+    marginTop: 2,
   },
 });

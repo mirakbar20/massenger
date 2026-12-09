@@ -37,6 +37,35 @@ serve(async (req) => {
     }
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
+
+    // Remove the user's uploaded objects before deleting the account. The
+    // profile/message cascade removes database rows, but storage is independent.
+    for (const bucket of ['chat-media', 'avatars', 'covers']) {
+      try {
+        let offset = 0;
+        while (true) {
+          const { data: objects, error: listError } = await adminClient.storage
+            .from(bucket)
+            .list(user.id, { limit: 100, offset });
+          if (listError) {
+            console.warn(`[delete-account] ${bucket} list failed:`, listError.message);
+            break;
+          }
+          if (!objects || objects.length === 0) break;
+          const paths = objects.map((object) => `${user.id}/${object.name}`);
+          const { error: removeError } = await adminClient.storage.from(bucket).remove(paths);
+          if (removeError) {
+            console.warn(`[delete-account] ${bucket} remove failed:`, removeError.message);
+            break;
+          }
+          if (objects.length < 100) break;
+          offset += objects.length;
+        }
+      } catch (error) {
+        console.warn(`[delete-account] ${bucket} cleanup crashed:`, error);
+      }
+    }
+
     const { error } = await adminClient.auth.admin.deleteUser(user.id);
     if (error) throw error;
 

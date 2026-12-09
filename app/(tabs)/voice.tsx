@@ -2,7 +2,7 @@
 // Voice Rooms Screen — реальные голосовые комнаты через LiveKit
 // ============================================================
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import {
 View,
 Text,
@@ -14,7 +14,9 @@ Modal,
 Platform,
 KeyboardAvoidingView,
 ActivityIndicator,
+AppState,
 } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -36,7 +38,6 @@ interface VoiceRoom {
   created_at: string;
   is_active: boolean;
   is_private: boolean;
-  access_code: string | null;
 }
 
 export default function VoiceRoomsScreen() {
@@ -71,41 +72,47 @@ export default function VoiceRoomsScreen() {
   const muted = isDark ? '#8B949E' : '#586069';
   const subBg = isDark ? '#0D1117' : '#F6F8FA';
 
+  const hasLoadedRoomsRef = useRef(false);
+
   // ── Загрузить комнаты из Supabase ──────────────────────
-  const loadRooms = useCallback(async () => {
-    setLoadingRooms(true);
+  const loadRooms = useCallback(async (silent = false) => {
+    if (!silent) setLoadingRooms(true);
     try {
       const { data, error } = await supabase
         .from('voice_rooms')
-        .select('*')
+        .select('id, name, topic, created_by, creator_id, participants_count, is_active, is_private, created_at')
         .eq('is_active', true)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
       setRooms(data || []);
+      hasLoadedRoomsRef.current = true;
     } catch (e) {
       // A missing/unapplied migration must be visible in development and
       // must not be treated as a valid empty directory.
       console.warn('[VoiceRooms] Failed to load rooms:', e);
-      setRooms([]);
+      if (!silent) setRooms([]);
     } finally {
-      setLoadingRooms(false);
+      if (!silent) setLoadingRooms(false);
     }
   }, []);
 
-  useEffect(() => {
-    loadRooms();
+  useFocusEffect(
+    useCallback(() => {
+      void loadRooms(!hasLoadedRoomsRef.current);
 
-    // Realtime подписка на обновление комнат
-    const channel = supabase
-      .channel('voice-rooms')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'voice_rooms' }, () => {
-        loadRooms();
-      })
-      .subscribe();
+      // Realtime would broadcast the full row (including the private access
+      // code) regardless of column grants, so the table is not in the realtime
+      // publication. Poll only while this tab is focused and the app is active.
+      const interval = setInterval(() => {
+        if (AppState.currentState === 'active') {
+          void loadRooms(true);
+        }
+      }, 15_000);
 
-    return () => { channel.unsubscribe(); };
-  }, [loadRooms]);
+      return () => clearInterval(interval);
+    }, [loadRooms]),
+  );
 
   // ── Создать комнату ────────────────────────────────────
   const [isCreatingRoom, setIsCreatingRoom] = React.useState(false);
@@ -150,7 +157,7 @@ export default function VoiceRoomsScreen() {
 
   // ── Войти в комнату ────────────────────────────────────
   const handleJoinRoom = (room: VoiceRoom) => {
-    if (room.is_private && room.access_code) {
+    if (room.is_private) {
       setPendingRoom(room);
       setEnteredCode('');
       setShowCodeModal(true);
@@ -161,15 +168,12 @@ export default function VoiceRoomsScreen() {
 
   const handleCodeSubmit = () => {
     if (!pendingRoom) return;
-    if (enteredCode.trim() === pendingRoom.access_code) {
-      setShowCodeModal(false);
-      joinRoom(pendingRoom.id, pendingRoom.name, enteredCode.trim());
-      setPendingRoom(null);
-      setEnteredCode('');
-    } else {
-      platformAlert('Неверный код', 'Код доступа неверный. Попробуйте снова.');
-      setEnteredCode('');
-    }
+    // Код проверяется только на сервере (livekit-token). Клиент не хранит и
+    // не сравнивает секретный код комнаты.
+    setShowCodeModal(false);
+    joinRoom(pendingRoom.id, pendingRoom.name, enteredCode.trim());
+    setPendingRoom(null);
+    setEnteredCode('');
   };
 
   const joinRoom = async (roomId: string, roomName: string, accessCode?: string) => {
@@ -181,7 +185,7 @@ export default function VoiceRoomsScreen() {
   const leaveRoom = async () => {
     await disconnect();
     setActiveRoomName(null);
-    loadRooms();
+      void loadRooms(true);
   };
 
   const getConnectionLabel = () => {

@@ -431,7 +431,7 @@ export default function ProfileScreen() {
                 </View>
                 <View style={styles.counterItem}>
                   <Text style={[styles.counterValue, { color: colors.text }]}>{stats.channels}</Text>
-                  <Text style={[styles.counterLabel, { color: colors.textTertiary }]}>Каналы</Text>
+                  <Text style={[styles.counterLabel, { color: colors.textTertiary }]}>Чаты</Text>
                 </View>
                 <View style={styles.counterItem}>
                   <Text style={[styles.counterValue, { color: colors.text }]}>{stats.days}</Text>

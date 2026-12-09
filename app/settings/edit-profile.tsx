@@ -104,7 +104,7 @@ export default function EditProfileScreen() {
         setAvatar(uri);
 
         // Upload to Supabase Storage
-        const uploadedUrl = await uploadImage(uri, 'avatars', user.id);
+        const uploadedUrl = await uploadImage(uri, 'avatars', user.id, result.assets[0].mimeType);
         if (uploadedUrl) {
           setAvatar(uploadedUrl);
         }
@@ -128,7 +128,7 @@ export default function EditProfileScreen() {
         setCoverUrl(uri);
 
         // Upload to Supabase Storage
-        const uploadedUrl = await uploadImage(uri, 'covers', user.id);
+        const uploadedUrl = await uploadImage(uri, 'covers', user.id, result.assets[0].mimeType);
         if (uploadedUrl) {
           setCoverUrl(uploadedUrl);
         }

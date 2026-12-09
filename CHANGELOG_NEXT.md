@@ -2,6 +2,49 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-09 — compliance and safety baseline
+
+- Added Terms/Privacy screens, a consent checkbox with age confirmation, and a
+  versioned consent record in Supabase user metadata. Production registration is
+  blocked while `LEGAL_DOCS_READY` is false and placeholders remain.
+- Added `user_reports` with a cross-platform “Пожаловаться” reason picker in the
+  profile sheet and manual review data in Supabase.
+- Added message/report rate limits (60/min, 1,000/day; reports 20/day).
+- Phone/birthday are no longer readable by other authenticated users; the owner
+  reads them through `get_my_private_profile()`.
+- Account deletion now removes the user's objects from `chat-media`, `avatars`,
+  and `covers` before deleting the auth user.
+- OAuth consent is bound to the current attempt (15-minute window) and cleared
+  on cancel/error so it cannot attach to a different account.
+- Added `COMPLIANCE.md` with jurisdiction blockers, media-privacy and moderation
+  gaps, and launch gates.
+- Data export now includes the consent record.
+
+## 2026-12-09 — review warnings closed
+
+- Chat loading fallback now retries when any of `is_muted`, `is_pinned`, or `is_archived` is missing, instead of failing the whole inbox.
+- Forwarding preserves `poll`, `link`, `task`, `meeting`, and `code` types and metadata instead of flattening them to text.
+- Failed chrono capsules unlock and become retryable; a synchronous guard prevents double-tap duplicates, and temp ids are never persisted on unlock.
+- Voice-room polling runs only while the tab is focused and the app is active, and silent refreshes no longer replace the list with a spinner.
+- Encrypted history resolves the private key, group key, DM counterpart, and sender public keys once per page (no N+1 SecureStore/DB calls).
+- Added Saved Messages: the “Избранное” cell calls the existing `create_saved_messages` RPC, opens a self-only chat, and hides calls/profile actions there.
+- Removed the legacy `participants_insert` policy in production; only chat admins can insert participants directly.
+
+## 2026-12-08 — production-readiness pass (source-verified, device QA pending)
+
+- Archive and pin are now persisted per participant (`chat_participants.is_archived/is_pinned`) with an archive chip and a long-press menu (pin, mute, archive, delete).
+- Forwarding text and attachments goes through the optimistic/offline outbox instead of a direct insert; forwarded messages render a marker; uploadable attachments are restricted to this project's chat-media URLs.
+- Chrono (“capsule”) messages use the same outbox and keep a retry payload on failure.
+- Own encrypted messages decrypt with the recipient's public key; group encrypted chats use the group key and never store plaintext key material.
+- OAuth sessions are forced through the TOTP challenge when the account has a verified factor.
+- Avatar/cover uploads use the native-safe reader (fixes Android content:// URIs) with a 50 MB cap; chat media uses the same cap.
+- Supabase session storage is chunked across SecureStore values (Android ~2 KB limit).
+- Voice-room access codes are no longer selected by the client; `livekit-token` enforces the code server-side and separates `call-…` / `room-…` namespaces.
+- `auto-delete-inactive` fails closed without `CRON_SECRET`, requires POST, uses a constant-time comparison and returns no deleted-user PII; `ai-chat` moved the provider key out of the URL; `jira-webhook` rejects query-string secrets; `send-notification` honors per-chat mute for message pushes.
+- Applied `supabase/migrations/202612080001_production_hardening.sql` (2026-12-09). It closes the chat_participants self-join/retarget escalation and removes the legacy `participants_insert` policy, so only chat admins can insert participants directly.
+- Added `npm test` (13 pure unit tests), `npm run verify`, and a GitHub Actions CI workflow.
+- `npm run typecheck` and `npm test` pass.
+
 ## Unreleased
 
 - Sprint 0 audit completed and stored in `AUDIT_CURRENT_STATE.md`.

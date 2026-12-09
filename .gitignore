@@ -40,6 +40,10 @@ yarn-error.*
 
 # typescript
 *.tsbuildinfo
+.test-build/
+
+# local MCP credentials
+.supabase-mcp-token
 
 # generated native folders
 /ios

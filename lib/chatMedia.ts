@@ -10,11 +10,19 @@ import { decode as decodeBase64 } from 'base64-arraybuffer';
 
 const BUCKET = 'chat-media';
 const SIGNED_URL_TTL_SECONDS = 60 * 60 * 24 * 7;
+/** Keep a single attachment from exhausting device memory/Storage quota. */
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 export interface UploadResult {
   success: boolean;
   url?: string;
   error?: string;
+}
+
+export interface UploadPayload {
+  body: ArrayBuffer | Blob;
+  contentType: string;
+  size: number;
 }
 
 /**
@@ -88,18 +96,28 @@ export async function uploadChatMedia(
   }
 }
 
-async function readLocalMedia(
+/**
+ * Read a local/remote URI into an upload body, enforcing a size cap before the
+ * whole file is materialized in memory. Shared by chat media and avatar/cover
+ * uploads so Android `file://` URIs behave the same everywhere.
+ */
+export async function prepareUploadBody(
   uri: string,
   mimeType?: string
-): Promise<{ body: ArrayBuffer | Blob; contentType: string }> {
+): Promise<UploadPayload> {
   const isLocalNativeUri = Platform.OS !== 'web' && /^(file|content|ph):\/\//i.test(uri);
 
   if (isLocalNativeUri) {
     const file = new File(uri);
+    const size = typeof file.size === 'number' ? file.size : 0;
+    if (size > MAX_UPLOAD_BYTES) {
+      throw new Error(`Файл больше ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} МБ.`);
+    }
     const base64 = await file.base64();
     return {
       body: decodeBase64(base64),
       contentType: mimeType || 'application/octet-stream',
+      size: size || Math.ceil((base64.length * 3) / 4),
     };
   }
 
@@ -107,10 +125,30 @@ async function readLocalMedia(
   if (!response.ok) {
     throw new Error(`Не удалось прочитать файл (${response.status})`);
   }
+
+  const declaredSize = Number(response.headers.get('content-length') || 0);
+  if (declaredSize > MAX_UPLOAD_BYTES) {
+    throw new Error(`Файл больше ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} МБ.`);
+  }
+
+  const blob = await response.blob();
+  if (blob.size > MAX_UPLOAD_BYTES) {
+    throw new Error(`Файл больше ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} МБ.`);
+  }
+
   return {
-    body: await response.blob(),
+    body: blob,
     contentType: mimeType || response.headers.get('content-type') || 'application/octet-stream',
+    size: blob.size,
   };
+}
+
+async function readLocalMedia(
+  uri: string,
+  mimeType?: string
+): Promise<{ body: ArrayBuffer | Blob; contentType: string }> {
+  const payload = await prepareUploadBody(uri, mimeType);
+  return { body: payload.body, contentType: payload.contentType };
 }
 
 export function inferMimeType(name: string): string {

@@ -1,8 +1,9 @@
 // ============================================================
 // Supabase Edge Function: Auto-Delete Inactive Accounts
 // ============================================================
-// Runs on a schedule (e.g., daily via pg_cron or external cron)
-// Deletes accounts inactive for 3, 6, 9, or 12 months
+// Runs on a schedule (e.g. daily via pg_cron or an external cron).
+// Deletes accounts inactive for 3, 6, 9 or 12 months.
+// Fails closed: without CRON_SECRET the function refuses to run.
 // ============================================================
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -10,90 +11,86 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+
+/** Constant-time string comparison to avoid leaking the cron secret by timing. */
+function timingSafeEqual(a: string, b: string): boolean {
+  const left = new TextEncoder().encode(a);
+  const right = new TextEncoder().encode(b);
+  const length = Math.max(left.length, right.length);
+  let diff = left.length ^ right.length;
+  for (let i = 0; i < length; i += 1) {
+    diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
+  }
+  return diff === 0;
+}
+
 serve(async (req) => {
-  // Handle CORS preflight
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
+  if (req.method !== "POST") {
+    return json({ error: "Method not allowed" }, 405);
+  }
 
   try {
-    // Create Supabase client with service role key
+    const cronSecret = Deno.env.get("CRON_SECRET");
+    if (!cronSecret) {
+      // An unauthenticated destructive endpoint is worse than a disabled job.
+      console.error("[Auto-Delete] CRON_SECRET is not configured; refusing to run.");
+      return json({ error: "Endpoint is not configured" }, 503);
+    }
+
+    const authHeader = req.headers.get("Authorization") ?? "";
+    if (!timingSafeEqual(authHeader, `Bearer ${cronSecret}`)) {
+      return json({ error: "Unauthorized" }, 401);
+    }
+
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-
-    const supabase = createClient(supabaseUrl, supabaseServiceKey);
-
-    // Verify the request is from a legitimate source
-    // (In production, you'd verify a secret header or JWT)
-    const authHeader = req.headers.get("Authorization");
-    const cronSecret = Deno.env.get("CRON_SECRET");
-
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-      return new Response(
-        JSON.stringify({ error: "Unauthorized" }),
-        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+    if (!supabaseUrl || !supabaseServiceKey) {
+      console.error("[Auto-Delete] Supabase service credentials are missing.");
+      return json({ error: "Endpoint is not configured" }, 503);
     }
+
+    const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
 
     const results = {
       timestamp: new Date().toISOString(),
-      deleted: [] as any[],
-      errors: [] as string[],
+      deletedCounts: {} as Record<string, number>,
+      failedThresholds: [] as number[],
     };
 
-    // Delete inactive accounts for each threshold
-    const thresholds = [3, 6, 9, 12];
-
-    for (const months of thresholds) {
+    for (const months of [3, 6, 9, 12]) {
       try {
         const { data, error } = await supabase.rpc("delete_inactive_accounts", {
           months_threshold: months,
         });
-
         if (error) {
-          results.errors.push(`Error for ${months} months: ${error.message}`);
-        } else if (data && data.length > 0) {
-          results.deleted.push({
-            threshold_months: months,
-            count: data.length,
-            users: data.map((u: any) => ({
-              id: u.deleted_user_id,
-              username: u.deleted_username,
-              last_seen: u.last_seen_at,
-            })),
-          });
+          console.error(`[Auto-Delete] ${months} months failed:`, error.message);
+          results.failedThresholds.push(months);
+          continue;
         }
-      } catch (err: any) {
-        results.errors.push(`Exception for ${months} months: ${err.message}`);
+        results.deletedCounts[String(months)] = Array.isArray(data) ? data.length : 0;
+      } catch (error) {
+        console.error(`[Auto-Delete] ${months} months crashed:`, error);
+        results.failedThresholds.push(months);
       }
     }
 
-    // Log the results
     console.log("[Auto-Delete] Results:", JSON.stringify(results));
-
-    return new Response(JSON.stringify(results), {
-      status: 200,
-      headers: {
-        ...corsHeaders,
-        "Content-Type": "application/json",
-      },
-    });
-  } catch (error: any) {
+    return json(results);
+  } catch (error) {
     console.error("[Auto-Delete] Fatal error:", error);
-
-    return new Response(
-      JSON.stringify({ error: error.message }),
-      {
-        status: 500,
-        headers: {
-          ...corsHeaders,
-          "Content-Type": "application/json",
-        },
-      }
-    );
+    return json({ error: "Internal server error" }, 500);
   }
 });

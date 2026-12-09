@@ -21,6 +21,7 @@ import { fetchPresence, type PresenceEntry } from '@/lib/presence';
 import { fetchChatMediaCounts, type ChatMediaCounts } from '@/lib/chatMediaGallery';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useChatStore } from '@/store/useChatStore';
+import { useCallStore } from '@/store/useCallStore';
 import { pluralRu } from '@/utils';
 import { router } from 'expo-router';
 import { platformAlert } from '@/lib/platformAlert';
@@ -40,8 +41,6 @@ interface UserData {
   username: string;
   full_name: string;
   avatar_url: string;
-  phone: string;
-  birthday: string;
   bio: string;
   privacy_settings?: {
     lastSeen?: 'all' | 'contacts' | 'none';
@@ -61,6 +60,7 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
   const [presence, setPresence] = useState<PresenceEntry | null>(null);
   const [loading, setLoading] = useState(true);
   const [showMoreActions, setShowMoreActions] = useState(false);
+  const [showReportReasons, setShowReportReasons] = useState(false);
   const [mediaCounts, setMediaCounts] = useState<ChatMediaCounts | null>(null);
   const [mediaCountsLoading, setMediaCountsLoading] = useState(false);
 
@@ -111,7 +111,7 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, username, full_name, avatar_url, phone, birthday, bio, privacy_settings')
+        .select('id, username, full_name, avatar_url, bio, privacy_settings')
         .eq('id', userId)
         .single();
       if (!error && data) {
@@ -274,6 +274,33 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
     ]);
   };
 
+  const handleReport = () => {
+    if (!currentUser) return;
+    setShowReportReasons(true);
+  };
+
+  const submitReport = async (reason: string) => {
+    try {
+      const { error } = await supabase.from('user_reports').insert({
+        reporter_id: currentUser?.id,
+        reported_user_id: userId,
+        chat_id: chatId || null,
+        reason,
+        status: 'open',
+      });
+      if (error) throw error;
+      platformAlert('Жалоба отправлена', 'Спасибо. Мы проверим её и примем меры, если нарушение подтвердится.');
+    } catch (error: any) {
+      const message = String(error?.message || '');
+      platformAlert(
+        'Не удалось отправить жалобу',
+        /rate limit/i.test(message)
+          ? 'Слишком много жалоб за сутки. Попробуйте позже.'
+          : message || 'Попробуйте позже.',
+      );
+    }
+  };
+
   const handleBlock = async () => {
     if (!currentUser) return;
     platformAlert('Заблокировать', 'Заблокированный пользователь не сможет писать вам', [
@@ -393,8 +420,27 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
                 onClose();
                 if (onStartCall) {
                   await onStartCall('video');
-                } else {
-                  router.push({ pathname: `/call/[id]`, params: { id: userId, isVideo: 'true' } });
+                  return;
+                }
+                if (!chatId) {
+                  platformAlert('Недоступно', 'Откройте личный чат с пользователем, чтобы позвонить.');
+                  return;
+                }
+                try {
+                  await useCallStore.getState().startCall(chatId, 'video');
+                  const activeCall = useCallStore.getState().activeCall;
+                  if (!activeCall) throw new Error('Не удалось создать звонок.');
+                  router.push({
+                    pathname: '/call/[id]',
+                    params: {
+                      id: chatId,
+                      isVideo: 'true',
+                      callId: activeCall.id,
+                      roomName: activeCall.roomName || '',
+                    },
+                  });
+                } catch (callError: any) {
+                  platformAlert('Ошибка', callError?.message || 'Не удалось начать звонок.');
                 }
               }}>
                 <View style={[styles.actionIcon, { backgroundColor: colors.surfaceSecondary }]}>
@@ -412,30 +458,12 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
 
             {/* Info Section */}
             <View style={[styles.infoSection, { backgroundColor: colors.surfaceSecondary }]}>
-              {userData?.phone ? (
-                <View style={styles.infoRow}>
-                  <Ionicons name="call-outline" size={20} color={colors.primary} style={styles.infoIcon} />
-                  <View style={styles.infoContent}>
-                    <Text style={[styles.infoValue, { color: colors.text }]}>{userData.phone}</Text>
-                    <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>Телефон</Text>
-                  </View>
-                </View>
-              ) : null}
               {userData?.username ? (
                 <View style={styles.infoRow}>
                   <Ionicons name="at-outline" size={20} color={colors.primary} style={styles.infoIcon} />
                   <View style={styles.infoContent}>
                     <Text style={[styles.infoValue, { color: colors.primary }]}>@{userData.username}</Text>
                     <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>Имя пользователя</Text>
-                  </View>
-                </View>
-              ) : null}
-              {userData?.birthday ? (
-                <View style={styles.infoRow}>
-                  <Ionicons name="gift-outline" size={20} color={colors.primary} style={styles.infoIcon} />
-                  <View style={styles.infoContent}>
-                    <Text style={[styles.infoValue, { color: colors.text }]}>{userData.birthday}</Text>
-                    <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>День рождения</Text>
                   </View>
                 </View>
               ) : null}
@@ -497,11 +525,48 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
                   </>
                 )}
                 <MoreAction icon="share-outline" label="Поделиться контактом" onPress={handleShareContact} colors={colors} />
+                <MoreAction icon="flag-outline" label="Пожаловаться" onPress={() => { setShowMoreActions(false); handleReport(); }} colors={colors} danger />
                 {!isBlocked ? (
                   <MoreAction icon="hand-left-outline" label="Заблокировать" onPress={handleBlock} colors={colors} danger />
                 ) : (
                   <MoreAction icon="checkmark-circle-outline" label="Разблокировать" onPress={handleUnblock} colors={colors} />
                 )}
+              </View>
+            </Pressable>
+          </Modal>
+
+          {/* Report reasons */}
+          <Modal visible={showReportReasons} transparent animationType="fade">
+            <Pressable style={styles.moreOverlay} onPress={() => setShowReportReasons(false)}>
+              <View style={[styles.moreMenu, { backgroundColor: colors.surface }]}>
+                <Text style={[styles.editTitle, { color: colors.text, marginBottom: 8, textAlign: 'left' }]}>
+                  Причина жалобы
+                </Text>
+                <MoreAction
+                  icon="alert-circle-outline"
+                  label="Спам или реклама"
+                  onPress={() => { setShowReportReasons(false); void submitReport('spam'); }}
+                  colors={colors}
+                />
+                <MoreAction
+                  icon="hand-left-outline"
+                  label="Травля или угрозы"
+                  onPress={() => { setShowReportReasons(false); void submitReport('harassment'); }}
+                  colors={colors}
+                />
+                <MoreAction
+                  icon="warning-outline"
+                  label="Незаконный контент"
+                  onPress={() => { setShowReportReasons(false); void submitReport('illegal'); }}
+                  colors={colors}
+                  danger
+                />
+                <MoreAction
+                  icon="ellipsis-horizontal"
+                  label="Другое"
+                  onPress={() => { setShowReportReasons(false); void submitReport('other'); }}
+                  colors={colors}
+                />
               </View>
             </Pressable>
           </Modal>

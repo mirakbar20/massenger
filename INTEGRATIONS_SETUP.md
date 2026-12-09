@@ -53,13 +53,7 @@ Jira присылает `X-Hub-Signature: sha256=<hex>`. Функция счит
 
 ### Вариант B: classic webhook
 
-Classic webhooks в admin UI не подписывают тело и не умеют произвольные заголовки. Использовать URL с секретом:
-
-```text
-https://ksbdutksktiwibwmllfx.supabase.co/functions/v1/jira-webhook?secret=<JIRA_WEBHOOK_SECRET>
-```
-
-URL с секретом считается чувствительным: он может попасть в логи Jira/прокси.
+Classic webhooks в admin UI не подписывают тело и не умеют произвольные заголовки. `?secret=` больше не принимается (секрет утекает в логи Jira/прокси). Используйте Jira Automation (вариант C) или dynamic webhook с HMAC (вариант A).
 
 ### Вариант C: Jira Automation
 

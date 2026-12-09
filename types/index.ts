@@ -69,6 +69,8 @@ export interface Message {
   clientMessageId?: string;
   /** Время последнего редактирования (messages.edited_at). */
   editedAt?: string;
+  /** Серверный флаг messages.is_encrypted для текущего пузыря. */
+  isEncrypted?: boolean;
 }
 
 // --- Bots & AI ---
@@ -114,7 +116,9 @@ export interface Chat {
   username?: string;
   displayName?: string;
   isPinned: boolean;
+  isArchived?: boolean;
   isMuted: boolean;
+  isSaved?: boolean;
   isSecret?: boolean;
   isEncrypted?: boolean;
   wallpaper?: string;

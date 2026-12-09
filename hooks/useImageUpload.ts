@@ -4,6 +4,7 @@
 
 import { useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { inferMimeType, prepareUploadBody } from '@/lib/chatMedia';
 
 interface UploadState {
   isUploading: boolean;
@@ -23,25 +24,35 @@ export function useImageUpload() {
   const uploadImage = async (
     uri: string,
     bucket: 'avatars' | 'covers',
-    userId: string
+    userId: string,
+    providedMimeType?: string,
   ): Promise<string | null> => {
     setState({ isUploading: true, progress: 0, error: null, url: null });
 
     try {
-      // Read the file as blob
-      const response = await fetch(uri);
-      const blob = await response.blob();
+      // `fetch(uri).blob()` is unreliable for Android content:// / file://
+      // URIs. Use the shared reader (base64 on native) and size cap.
+      const rawExt = uri.split('.').pop()?.split('?')[0]?.toLowerCase() || '';
+      const mimeType = providedMimeType
+        || (rawExt && rawExt.length <= 5 ? inferMimeType(`file.${rawExt}`) : 'image/jpeg');
+      const extension = mimeType === 'image/png'
+        ? 'png'
+        : mimeType === 'image/webp'
+          ? 'webp'
+          : mimeType === 'image/gif'
+            ? 'gif'
+            : mimeType === 'image/heic' || mimeType === 'image/heif'
+              ? 'heic'
+              : 'jpg';
+      const payload = await prepareUploadBody(uri, mimeType);
 
-      // Create file path
-      const fileExt = uri.split('.').pop() || 'jpg';
-      const fileName = `${userId}/${Date.now()}.${fileExt}`;
-      const contentType = `image/${fileExt === 'jpg' ? 'jpeg' : fileExt}`;
+      const fileName = `${userId}/${Date.now()}.${extension}`;
 
       // Upload to Supabase Storage
       const { data, error: uploadError } = await supabase.storage
         .from(bucket)
-        .upload(fileName, blob, {
-          contentType,
+        .upload(fileName, payload.body, {
+          contentType: payload.contentType,
           upsert: true,
         });
 

@@ -103,7 +103,7 @@ export const useCallStore = create<CallState>()((set, get) => ({
       );
     }
 
-    const roomName = `call-${Date.now()}`;
+    const roomName = `call-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
     const { data, error } = await supabase
       .from('calls')

@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import { AppState } from 'react-native';
 
 import { Platform } from 'react-native';
+import { chunkCountKey, chunkKey, splitIntoChunks } from './secureStoreChunks';
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
@@ -27,11 +28,70 @@ if (!hasSupabaseConfig && __DEV__) {
 // Diagnostic logging for debugging connection issues (never log the key)
 if (__DEV__ && hasSupabaseConfig) console.log('[Supabase] URL:', clientUrl);
 
+const AUTH_KEY_PREFIX = 'nexus-auth-';
+
+async function secureGetItem(storageKey: string): Promise<string | null> {
+  const manifest = await SecureStore.getItemAsync(chunkCountKey(storageKey));
+  if (manifest) {
+    const count = Number(manifest);
+    if (!Number.isInteger(count) || count <= 0) return null;
+    const parts = await Promise.all(
+      Array.from({ length: count }, (_, index) => SecureStore.getItemAsync(chunkKey(storageKey, index)))
+    );
+    if (parts.some((part) => part == null)) return null;
+    return parts.join('');
+  }
+  return SecureStore.getItemAsync(storageKey);
+}
+
+async function secureSetItem(storageKey: string, value: string): Promise<void> {
+  const previousManifest = await SecureStore.getItemAsync(chunkCountKey(storageKey));
+  const previousCount = Number(previousManifest);
+  const chunks = splitIntoChunks(value);
+
+  if (chunks.length <= 1) {
+    await SecureStore.setItemAsync(storageKey, value);
+    await SecureStore.deleteItemAsync(chunkCountKey(storageKey));
+    if (Number.isInteger(previousCount)) {
+      for (let index = 0; index < previousCount; index += 1) {
+        await SecureStore.deleteItemAsync(chunkKey(storageKey, index));
+      }
+    }
+    return;
+  }
+
+  // Write all chunks before publishing the manifest so a crash never makes a
+  // half-written session look complete.
+  for (let index = 0; index < chunks.length; index += 1) {
+    await SecureStore.setItemAsync(chunkKey(storageKey, index), chunks[index]);
+  }
+  await SecureStore.setItemAsync(chunkCountKey(storageKey), String(chunks.length));
+  await SecureStore.deleteItemAsync(storageKey);
+
+  if (Number.isInteger(previousCount) && previousCount > chunks.length) {
+    for (let index = chunks.length; index < previousCount; index += 1) {
+      await SecureStore.deleteItemAsync(chunkKey(storageKey, index));
+    }
+  }
+}
+
+async function secureRemoveItem(storageKey: string): Promise<void> {
+  const manifest = await SecureStore.getItemAsync(chunkCountKey(storageKey));
+  const count = Number(manifest);
+  if (Number.isInteger(count)) {
+    for (let index = 0; index < count; index += 1) {
+      await SecureStore.deleteItemAsync(chunkKey(storageKey, index));
+    }
+  }
+  await SecureStore.deleteItemAsync(chunkCountKey(storageKey));
+  await SecureStore.deleteItemAsync(storageKey);
+}
+
 const SupabaseAuthStorage: any = {
   getItem: (key: string) => {
     if (Platform.OS === 'web' && typeof window === 'undefined') return null;
     if (Platform.OS === 'web') return AsyncStorage.getItem(key);
-    return SecureStore.getItemAsync(`nexus-auth-${key}`).catch((error) => {
+    return secureGetItem(`${AUTH_KEY_PREFIX}${key}`).catch((error) => {
       if (__DEV__) console.warn('[Supabase] SecureStore read failed:', error);
       return null;
     });
@@ -39,14 +99,14 @@ const SupabaseAuthStorage: any = {
   setItem: (key: string, value: string) => {
     if (Platform.OS === 'web' && typeof window === 'undefined') return null;
     if (Platform.OS === 'web') return AsyncStorage.setItem(key, value);
-    return SecureStore.setItemAsync(`nexus-auth-${key}`, value).catch((error) => {
+    return secureSetItem(`${AUTH_KEY_PREFIX}${key}`, value).catch((error) => {
       if (__DEV__) console.warn('[Supabase] SecureStore write failed:', error);
     });
   },
   removeItem: (key: string) => {
     if (Platform.OS === 'web' && typeof window === 'undefined') return null;
     if (Platform.OS === 'web') return AsyncStorage.removeItem(key);
-    return SecureStore.deleteItemAsync(`nexus-auth-${key}`).catch((error) => {
+    return secureRemoveItem(`${AUTH_KEY_PREFIX}${key}`).catch((error) => {
       if (__DEV__) console.warn('[Supabase] SecureStore delete failed:', error);
     });
   },

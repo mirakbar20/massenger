@@ -113,9 +113,10 @@ export default function ChatRoomScreen() {
   const setStoreMessages = useChatStore((state) => state.setMessages);
   const setChats = useChatStore((state) => state.setChats);
   const addMessage = useChatStore((state) => state.addMessage);
-  const deleteMessage = useChatStore((state) => state.deleteMessage);
   const sendMessage = useChatStore((state) => state.sendMessage);
   const sendMediaMessage = useChatStore((state) => state.sendMediaMessage);
+  const forwardMessage = useChatStore((state) => state.forwardMessage);
+  const sendChronoMessage = useChatStore((state) => state.sendChronoMessage);
   const retryMessage = useChatStore((state) => state.retryMessage);
   const editMessage = useChatStore((state) => state.editMessage);
   const deleteMessageForEveryone = useChatStore((state) => state.deleteMessageForEveryone);
@@ -148,7 +149,8 @@ export default function ChatRoomScreen() {
   // Find chat details
   const chat = chats.find((c) => c.id === id);
   const otherUser = chat?.participants.find((p) => p.id !== user?.id);
-  const name = chat?.isGroup ? chat.groupName : otherUser?.name;
+  const isSavedChat = chat?.isSaved === true;
+  const name = chat?.isGroup ? chat.groupName : otherUser?.name || chat?.displayName || (isSavedChat ? 'Избранное' : undefined);
   const avatar = chat?.isGroup ? chat.groupAvatar : otherUser?.avatar;
   const isOnline = chat?.isGroup ? false : otherUser?.isOnline;
   const canSeePresence = chat?.isGroup ? false : otherUser?.presenceVisible === true;
@@ -286,6 +288,7 @@ export default function ChatRoomScreen() {
   const bottomSheetModalRef = useRef<BottomSheetModal>(null);
   // Bottom Sheet for Chrono Message
   const chronoSheetModalRef = useRef<BottomSheetModal>(null);
+  const chronoSendingRef = useRef(false);
   const [pendingChronoText, setPendingChronoText] = useState('');
   
   const snapPoints = ['50%'];
@@ -662,106 +665,52 @@ export default function ChatRoomScreen() {
   };
 
   const forwardMessageToChat = async (targetChatId: string, source: Message) => {
-    if (!user) return;
-    // Text messages use the normal queue-aware path. Attachments are copied
-    // by reference, preserving their type and metadata instead of flattening
-    // them into a misleading text prefix.
-    if (source.type === 'text') {
-      await sendMessage(targetChatId, source.text);
-      return;
+    const result = await forwardMessage(targetChatId, source);
+    if (result.status === 'failed') {
+      throw new Error(result.error || 'Не удалось переслать сообщение.');
     }
-
-    const metadata = {
-      ...(source.metadata || {}),
-      forwardedFrom: source.senderId,
-    };
-    const { data, error } = await supabase
-      .from('messages')
-      .insert({
-        chat_id: targetChatId,
-        sender_id: user.id,
-        content: source.text,
-        type: source.type,
-        metadata,
-      })
-      .select()
-      .single();
-    if (error) throw error;
-
-    addMessage(targetChatId, {
-      id: data.id,
-      chatId: targetChatId,
-      senderId: user.id,
-      text: source.text,
-      type: source.type,
-      status: 'delivered',
-      createdAt: data.created_at,
-      metadata,
-    });
+    if (result.status === 'queued') {
+      platformAlert(
+        'Ожидает сети',
+        'Сообщение добавлено в очередь и будет переслано после восстановления соединения.',
+      );
+    }
   };
 
   const handleSendChrono = async (minutesFromNow: number) => {
     if (!user || !pendingChronoText) return;
+    if (chronoSendingRef.current) return;
     if (!canSendToChat) {
       platformAlert('Сообщения ограничены', 'В этой группе отправлять капсулы могут только администраторы.');
       chronoSheetModalRef.current?.dismiss();
       return;
     }
-    
-    const unlockAt = new Date(Date.now() + minutesFromNow * 60000).toISOString();
-    
-    const newMessage: Message = {
-      id: `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      chatId: id as string,
-      senderId: user.id,
-      type: 'text',
-      text: pendingChronoText,
-      createdAt: new Date().toISOString(),
-      status: 'pending',
-      isLocked: true,
-      unlockAt,
-    };
-    
-    addMessage(id as string, newMessage);
-    chronoSheetModalRef.current?.dismiss();
-    setPendingChronoText('');
 
+    chronoSendingRef.current = true;
     try {
-      const { data, error } = await supabase
-        .from('messages')
-        .upsert(
-          {
-            chat_id: id as string,
-            sender_id: user.id,
-            client_message_id: newMessage.id,
-            content: pendingChronoText,
-            type: 'text',
-            status: 'sent',
-            unlock_at: unlockAt,
-            is_locked: true,
-          },
-          { onConflict: 'sender_id,client_message_id' },
-        )
-        .select()
-        .single();
-      if (error) throw error;
-      if (data) {
-        updateMessage(id as string, newMessage.id, {
-          id: data.id,
-          status: 'delivered',
-        });
+      const unlockAt = new Date(Date.now() + minutesFromNow * 60000).toISOString();
+      const result = await sendChronoMessage(id as string, pendingChronoText, unlockAt);
+
+      if (result.status === 'failed') {
+        platformAlert('Ошибка', result.error || 'Не удалось сохранить капсулу времени.');
+        return;
       }
-    } catch (error: any) {
-      deleteMessage(id as string, newMessage.id);
-      platformAlert('Ошибка', error?.message || 'Не удалось сохранить капсулу времени.');
+      if (result.status === 'queued') {
+        platformAlert('Ожидает сети', 'Капсула сохранена локально и отправится автоматически.');
+      }
+
+      chronoSheetModalRef.current?.dismiss();
+      setPendingChronoText('');
+      setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: true });
+      }, 100);
+    } finally {
+      chronoSendingRef.current = false;
     }
-    
-    setTimeout(() => {
-      flatListRef.current?.scrollToEnd({ animated: true });
-    }, 100);
   };
 
   const handleStartCall = async (type: 'voice' | 'video') => {
+    if (isSavedChat) return;
     // The chat screen can stay mounted underneath the call screen. Modal sheets
     // rendered from it must be closed explicitly, otherwise they float above
     // the call UI and hide the controls.
@@ -983,7 +932,10 @@ export default function ChatRoomScreen() {
             <Ionicons name="chevron-back" size={26} color={chat.isSecret ? '#FF3B30' : colors.primary} />
           </Pressable>
           
-          <Pressable style={styles.headerInfo} onPress={() => chat.isGroup ? setIsGroupSettingsVisible(true) : setIsProfileVisible(true)}>
+          <Pressable style={styles.headerInfo} onPress={() => {
+            if (isSavedChat) return;
+            chat.isGroup ? setIsGroupSettingsVisible(true) : setIsProfileVisible(true);
+          }}>
             <Avatar uri={avatar} name={name || ''} size="sm" />
             <View style={styles.headerTextContainer}>
               <View style={styles.headerNameRow}>
@@ -996,19 +948,21 @@ export default function ChatRoomScreen() {
                 )}
               </View>
               <View style={styles.headerStatusRow}>
-                {!chat.isGroup && !chat.isEncrypted && (
+                {!chat.isGroup && !chat.isEncrypted && !isSavedChat && (
                   <View style={[styles.onlineDot, { backgroundColor: isOnline ? colors.success : colors.textTertiary }]} />
                 )}
                 <Text style={[styles.headerStatus, { color: isOnline ? colors.primary : colors.textSecondary }]} numberOfLines={1}>
-                  {chat.isEncrypted
-                    ? '🔒 E2E Зашифровано'
-                    : chat.isGroup
-                      ? `${chat.participants.length} участников`
-                      : !canSeePresence
-                        ? 'активность скрыта'
-                        : isOnline
-                          ? 'В сети'
-                          : 'Был(а) недавно'}
+                  {isSavedChat
+                    ? 'Личные заметки'
+                    : chat.isEncrypted
+                      ? '🔒 E2E Зашифровано'
+                      : chat.isGroup
+                        ? `${chat.participants.length} участников`
+                        : !canSeePresence
+                          ? 'активность скрыта'
+                          : isOnline
+                            ? 'В сети'
+                            : 'Был(а) недавно'}
                 </Text>
               </View>
             </View>
@@ -1028,12 +982,16 @@ export default function ChatRoomScreen() {
                 <Ionicons name="sparkles" size={21} color="#A855F7" />
               </Pressable>
             )}
-            <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => handleStartCall('voice')}>
-              <Ionicons name="call-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
-            </Pressable>
-            <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => handleStartCall('video')}>
-              <Ionicons name="videocam-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
-            </Pressable>
+            {!isSavedChat && (
+              <>
+                <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => handleStartCall('voice')}>
+                  <Ionicons name="call-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
+                </Pressable>
+                <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => handleStartCall('video')}>
+                  <Ionicons name="videocam-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
+                </Pressable>
+              </>
+            )}
           </View>
         </GlassSurface>
 
@@ -1200,14 +1158,14 @@ export default function ChatRoomScreen() {
                   senderName={senderUser?.name}
                   senderAvatar={senderUser?.avatar}
                   onUnlock={(msgId) => {
-                    if (__DEV__) console.log('Unlocked msg:', msgId);
-                    // Update state to mark as unlocked
-                    const updatedMessages = messages.map(m => m.id === msgId ? { ...m, isLocked: false } : m);
-                    setStoreMessages(id as string, updatedMessages);
-                    supabase.from('messages').update({ is_locked: false }).eq('id', msgId).then(({ error }) => {
-                      if (error && __DEV__) console.warn('Failed to persist chrono unlock:', error);
-                    });
-                  }}
+                  if (__DEV__) console.log('Unlocked msg:', msgId);
+                  const updatedMessages = messages.map(m => m.id === msgId ? { ...m, isLocked: false } : m);
+                  setStoreMessages(id as string, updatedMessages);
+                  if (msgId.startsWith('temp-')) return;
+                  supabase.from('messages').update({ is_locked: false }).eq('id', msgId).then(({ error }) => {
+                    if (error && __DEV__) console.warn('Failed to persist chrono unlock:', error);
+                  });
+                }}
                 />
               );
             }

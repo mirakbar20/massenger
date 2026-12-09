@@ -230,6 +230,24 @@ export const MessageBubble = React.memo(function MessageBubble({
               <Text style={[styles.senderName, { color: senderColorFor(senderName, isDark) }]}>{senderName}</Text>
             )}
 
+            {message.metadata?.forwardedFrom && (
+              <View style={styles.forwardedRow}>
+                <Ionicons
+                  name="arrow-redo"
+                  size={13}
+                  color={isOwn ? 'rgba(255,255,255,0.85)' : colors.primary}
+                />
+                <Text
+                  style={[
+                    styles.forwardedText,
+                    { color: isOwn ? 'rgba(255,255,255,0.85)' : colors.primary },
+                  ]}
+                >
+                  Пересланное сообщение
+                </Text>
+              </View>
+            )}
+
             {repliedMessage && (
               <View style={[styles.replyBubble, { borderLeftColor: isOwn ? 'rgba(255,255,255,0.7)' : colors.primary }]}>
                 <Text style={[styles.replyName, { color: isOwn ? 'rgba(255,255,255,0.9)' : colors.primary }]}>В ответ на сообщение</Text>
@@ -667,6 +685,16 @@ const styles = StyleSheet.create({
   replyText: {
     fontSize: 12,
     fontWeight: Layout.fontWeight.regular,
+  },
+  forwardedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 4,
+  },
+  forwardedText: {
+    fontSize: 11,
+    fontWeight: Layout.fontWeight.semibold,
   },
   imageContainer: {
     borderRadius: Layout.radius.card,

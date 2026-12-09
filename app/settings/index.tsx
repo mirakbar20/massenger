@@ -105,6 +105,11 @@ export default function SettingsIndexScreen() {
       route: '/settings/battery-animation',
     },
     {
+      icon: 'document-text-outline',
+      title: 'Правовая информация',
+      route: '/legal',
+    },
+    {
       icon: 'language-outline',
       title: 'Язык',
       route: '/settings/language',
