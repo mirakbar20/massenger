@@ -58,6 +58,7 @@
 | Connect (video/audio/screen) | ✅/🟡 | звонки; screen share требует QA |
 | AI Toolkit | 🟡 | переход в assistant; провайдер/бюджет не настроены |
 | Calendars widget | ✅ | задачи со сроком в Team Hub; полноценный календарь событий — позже |
+| Widget visibility/settings | ✅ | per-user `team_hub_preferences` + offline cache |
 | Feeds widget (GitHub/Jira) | 🟡 | GitHub PR/issues в Team Hub; Jira/Linear feeds — позже |
 | Workflow builder | 🟡 | UI/таблицы есть, исполнение и health не проверены |
 | Figma inspector | 🔴 | mock-канвас и локальные комментарии |

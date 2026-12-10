@@ -2,6 +2,10 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — Team Hub widget settings
+
+- Added per-user Team Hub widget visibility (Plan, Calendar, Members, Connect, AI Toolkit) with an options sheet, server persistence in `team_hub_preferences`, and an offline AsyncStorage cache.
+
 ## 2026-12-10 — Team Hub GitHub feeds
 
 - Added a Feeds tab to Team Hub: connects to the existing GitHub integration and shows recent PRs/issues with state, author, date and open-in-GitHub, plus refresh and connect states.

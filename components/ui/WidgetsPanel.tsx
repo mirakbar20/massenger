@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Modal } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
@@ -16,8 +17,19 @@ import { openExternal } from '@/lib/openExternal';
 import { formatFileSize } from '@/utils';
 import { useGitHubAPI } from '@/hooks/useGitHubAPI';
 import { useIntegrationStore } from '@/store/useIntegrationStore';
+import { useAuthStore } from '@/store/useAuthStore';
 
 const EMPTY_TASKS: KanbanCard[] = [];
+
+const WIDGET_TOGGLES = [
+  { key: 'plan', label: 'План и kanban' },
+  { key: 'calendar', label: 'Календарь' },
+  { key: 'members', label: 'Участники' },
+  { key: 'connect', label: 'Связь' },
+  { key: 'ai', label: 'ИИ Инструменты' },
+] as const;
+
+type HiddenWidgets = Record<string, boolean>;
 
 interface Props {
   chatId?: string;
@@ -33,6 +45,9 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
   const allowScreenShare = useSettingsStore((state) => state.screenSharing);
   const [activeTab, setActiveTab] = useState<'files' | 'plan' | 'feeds'>('plan');
   const [chatTasks, setChatTasks] = useState<KanbanCard[]>([]);
+  const user = useAuthStore((state) => state.user);
+  const [hiddenWidgets, setHiddenWidgets] = useState<HiddenWidgets>({});
+  const [showWidgetSettings, setShowWidgetSettings] = useState(false);
   const [chatFiles, setChatFiles] = useState<ChatMediaItem[]>([]);
   const [isLoadingFiles, setIsLoadingFiles] = useState(false);
   const github = useGitHubAPI();
@@ -144,6 +159,74 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
     .slice(0, 10);
 
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    const cacheKey = `team-hub-hidden-${user.id}`;
+
+    AsyncStorage.getItem(cacheKey)
+      .then((raw) => {
+        if (cancelled || !raw) return;
+        try {
+          setHiddenWidgets(JSON.parse(raw) as HiddenWidgets);
+        } catch {}
+      })
+      .catch(() => undefined);
+
+    void (async () => {
+      try {
+        const { data } = await supabase
+          .from('team_hub_preferences')
+          .select('hidden')
+          .eq('user_id', user.id)
+          .maybeSingle();
+        if (cancelled || !data?.hidden) return;
+        setHiddenWidgets(data.hidden as HiddenWidgets);
+        void AsyncStorage.setItem(cacheKey, JSON.stringify(data.hidden));
+      } catch {
+        // Offline/cache-only works.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  const toggleWidget = (key: string) => {
+    setHiddenWidgets((previous) => {
+      const next = { ...previous, [key]: !previous[key] };
+      if (user) {
+        const cacheKey = `team-hub-hidden-${user.id}`;
+        void AsyncStorage.setItem(cacheKey, JSON.stringify(next));
+        void supabase
+          .from('team_hub_preferences')
+          .upsert(
+            { user_id: user.id, hidden: next, updated_at: new Date().toISOString() },
+            { onConflict: 'user_id' },
+          )
+          .then(({ error }) => {
+            if (error && __DEV__) console.warn('[TeamHub] Failed to save widget visibility:', error.message);
+          });
+      }
+      return next;
+    });
+  };
+
+  const resetWidgets = () => {
+    setHiddenWidgets({});
+    if (user) {
+      const cacheKey = `team-hub-hidden-${user.id}`;
+      void AsyncStorage.setItem(cacheKey, '{}');
+      void supabase
+        .from('team_hub_preferences')
+        .upsert(
+          { user_id: user.id, hidden: {}, updated_at: new Date().toISOString() },
+          { onConflict: 'user_id' },
+        );
+    }
+  };
+
   const handleStartCall = async (type: 'voice' | 'video', withScreenShare = false) => {
     if (!chatId) return;
     try {
@@ -180,11 +263,16 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
     <View style={[styles.container, { backgroundColor: colors.surface, borderLeftColor: colors.border }]}>
       <View style={styles.header}>
         <Text style={[styles.title, { color: colors.text }]}>Командный центр</Text>
-        {onClose && (
-          <Pressable onPress={onClose}>
-            <Ionicons name="close" size={24} color={colors.icon} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Pressable onPress={() => setShowWidgetSettings(true)} hitSlop={8}>
+            <Ionicons name="options-outline" size={20} color={colors.icon} />
           </Pressable>
-        )}
+          {onClose && (
+            <Pressable onPress={onClose}>
+              <Ionicons name="close" size={24} color={colors.icon} />
+            </Pressable>
+          )}
+        </View>
       </View>
 
       {/* Tabs */}
@@ -216,7 +304,7 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
         {activeTab === 'plan' ? (
           <>
             {/* Kanban Section */}
-            <View style={styles.section}>
+            <View style={[styles.section, hiddenWidgets.plan && { display: 'none' }]}>
               <View style={styles.sectionHeader}>
                 <Text style={[styles.sectionTitle, { color: colors.text }]}>План</Text>
                 <Ionicons name="ellipsis-horizontal" size={16} color={colors.icon} />
@@ -261,7 +349,7 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
             </View>
 
             {/* Calendar Section */}
-            <View style={styles.section}>
+            <View style={[styles.section, hiddenWidgets.calendar && { display: 'none' }]}>
               <View style={styles.sectionHeader}>
                 <Text style={[styles.sectionTitle, { color: colors.text }]}>Календарь</Text>
                 <Ionicons name="calendar-outline" size={16} color={colors.icon} />
@@ -293,7 +381,7 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
             </View>
 
             {/* Members Section */}
-            <View style={styles.section}>
+            <View style={[styles.section, hiddenWidgets.members && { display: 'none' }]}>
               <View style={styles.sectionHeader}>
                 <Text style={[styles.sectionTitle, { color: colors.text }]}>Участники</Text>
                 <Ionicons name="ellipsis-horizontal" size={16} color={colors.icon} />
@@ -312,7 +400,7 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
 
             {/* Connect Section */}
             {chatId && (
-              <View style={styles.section}>
+              <View style={[styles.section, hiddenWidgets.connect && { display: 'none' }]}>
                 <View style={styles.sectionHeader}>
                   <Text style={[styles.sectionTitle, { color: colors.text }]}>Связь</Text>
                   <Ionicons name="ellipsis-horizontal" size={16} color={colors.icon} />
@@ -343,7 +431,7 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
             )}
 
             {/* AI Toolkit Section */}
-            <View style={styles.section}>
+            <View style={[styles.section, hiddenWidgets.ai && { display: 'none' }]}>
               <View style={styles.sectionHeader}>
                 <Text style={[styles.sectionTitle, { color: colors.text }]}>ИИ Инструменты</Text>
                 <Ionicons name="ellipsis-horizontal" size={16} color={colors.icon} />
@@ -491,6 +579,53 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
           </View>
         )}
       </ScrollView>
+
+      <Modal visible={showWidgetSettings} transparent animationType="fade" onRequestClose={() => setShowWidgetSettings(false)}>
+        <Pressable style={styles.settingsOverlay} onPress={() => setShowWidgetSettings(false)}>
+          <Pressable
+            style={[styles.settingsSheet, { backgroundColor: colors.surface }]}
+            onPress={(event) => event.stopPropagation()}
+          >
+            <View style={styles.settingsHeader}>
+              <Text style={[styles.settingsTitle, { color: colors.text }]}>Виджеты Team Hub</Text>
+              <Pressable onPress={() => setShowWidgetSettings(false)} hitSlop={10}>
+                <Ionicons name="close" size={22} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+            <Text style={[styles.settingsHint, { color: colors.textSecondary }]}>
+              Настройте, какие блоки видеть в командном центре.
+            </Text>
+            {WIDGET_TOGGLES.map((widget) => {
+              const isHidden = Boolean(hiddenWidgets[widget.key]);
+              return (
+                <Pressable
+                  key={widget.key}
+                  style={[styles.settingsRow, { borderBottomColor: colors.border }]}
+                  onPress={() => toggleWidget(widget.key)}
+                >
+                  <Ionicons
+                    name={isHidden ? 'eye-off-outline' : 'eye-outline'}
+                    size={20}
+                    color={isHidden ? colors.textTertiary : colors.primary}
+                  />
+                  <Text style={[styles.settingsLabel, { color: colors.text }]}>{widget.label}</Text>
+                  <Ionicons
+                    name={isHidden ? 'ellipse-outline' : 'checkmark-circle'}
+                    size={20}
+                    color={isHidden ? colors.textTertiary : colors.primary}
+                  />
+                </Pressable>
+              );
+            })}
+            <Pressable
+              style={[styles.settingsReset, { borderColor: colors.border }]}
+              onPress={resetWidgets}
+            >
+              <Text style={[styles.settingsResetText, { color: colors.primary }]}>Показать все</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -736,6 +871,57 @@ const styles = StyleSheet.create({
   feedConnectText: {
     color: '#fff',
     fontSize: 12,
+    fontWeight: '700',
+  },
+  settingsOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  settingsSheet: {
+    width: '100%',
+    maxWidth: 380,
+    alignSelf: 'center',
+    borderRadius: 18,
+    padding: 18,
+  },
+  settingsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  settingsTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  settingsHint: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginBottom: 10,
+  },
+  settingsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  settingsLabel: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  settingsReset: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+    marginTop: 14,
+  },
+  settingsResetText: {
+    fontSize: 13,
     fontWeight: '700',
   },
 });
