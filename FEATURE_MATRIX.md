@@ -68,10 +68,10 @@
 
 | Integration | Status | Gap |
 |---|---|---|
-| GitHub | 🟡 | PR/issues/health check; OAuth-токен пока локальный |
+| GitHub | 🟡 | PR/issues/health check; токен в SecureStore |
 | Jira | 🟡 | webhook + health check; classic-хуки требуют заголовка |
 | Linear | 🟡 | health check; webhook/адаптер не проверен |
-| Google Drive | 🟡 | API + health check; требует OAuth-токен |
+| Google Drive | 🟡 | API + health check; OAuth-токен в SecureStore |
 | Figma | 🟡 | health check; сам inspector остаётся mock |
 | Notion | 🔴 | только статус «connected» |
 | Slack/Stripe/KYC | 🔴 | статус в UI без серверного коннектора |

@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  readIntegrationSecrets,
+  removeIntegrationSecrets,
+  saveIntegrationSecrets,
+} from '@/lib/integrationSecrets';
 
 export interface Integration {
   id: string;
@@ -23,6 +28,7 @@ interface IntegrationState {
   updateConfig: (id: string, config: Record<string, string>) => void;
   addToRoadmap: (featureName: string) => void;
   setHealth: (id: string, health: 'unknown' | 'healthy' | 'error', error?: string) => void;
+  hydrateSecrets: () => Promise<void>;
 }
 
 const INITIAL_INTEGRATIONS: Integration[] = [
@@ -122,9 +128,8 @@ const isSensitiveConfigKey = (key: string) =>
   /token|secret|password|api[-_]?key|private/i.test(key);
 
 // Integration credentials must never be serialized into the default
-// AsyncStorage persistence layer. They remain available for the current
-// session, but a restart requires re-authentication instead of exposing a
-// long-lived token to any local storage reader.
+// AsyncStorage persistence layer. Non-sensitive config is persisted; secrets
+// live in SecureStore and are hydrated on startup.
 const redactPersistedIntegrations = (state: IntegrationState) => ({
   integrations: state.integrations.map((item) => {
     const config = Object.fromEntries(
@@ -133,14 +138,7 @@ const redactPersistedIntegrations = (state: IntegrationState) => ({
         isSensitiveConfigKey(key) ? '' : value,
       ])
     );
-    const hadSensitiveValue = Object.entries(item.config).some(
-      ([key, value]) => isSensitiveConfigKey(key) && Boolean(value)
-    );
-    return {
-      ...item,
-      config,
-      status: hadSensitiveValue ? 'Not connected' as const : item.status,
-    };
+    return { ...item, config };
   }),
   roadmapItems: state.roadmapItems,
 });
@@ -173,23 +171,40 @@ export const useIntegrationStore = create<IntegrationState>()(
       integrations: INITIAL_INTEGRATIONS,
       roadmapItems: [],
 
-      connectIntegration: (id, config = {}) => set((state) => ({
-        integrations: state.integrations.map(item =>
-          item.id === id ? { ...item, status: 'Connected', config: { ...item.config, ...config } } : item
-        )
-      })),
+      connectIntegration: (id, config = {}) => {
+        set((state) => ({
+          integrations: state.integrations.map(item =>
+            item.id === id ? { ...item, status: 'Connected', config: { ...item.config, ...config } } : item
+          )
+        }));
+        void saveIntegrationSecrets(id, config);
+      },
 
-      disconnectIntegration: (id) => set((state) => ({
-        integrations: state.integrations.map(item =>
-          item.id === id ? { ...item, status: 'Not connected', config: Object.keys(item.config).reduce((acc, key) => ({ ...acc, [key]: '' }), {}) } : item
-        )
-      })),
+      disconnectIntegration: (id) => {
+        set((state) => ({
+          integrations: state.integrations.map(item =>
+            item.id === id
+              ? {
+                  ...item,
+                  status: 'Not connected',
+                  health: 'unknown',
+                  healthError: undefined,
+                  config: Object.keys(item.config).reduce((acc, key) => ({ ...acc, [key]: '' }), {}),
+                }
+              : item
+          )
+        }));
+        void removeIntegrationSecrets(id);
+      },
 
-      updateConfig: (id, config) => set((state) => ({
-        integrations: state.integrations.map(item =>
-          item.id === id ? { ...item, config: { ...item.config, ...config } } : item
-        )
-      })),
+      updateConfig: (id, config) => {
+        set((state) => ({
+          integrations: state.integrations.map(item =>
+            item.id === id ? { ...item, config: { ...item.config, ...config } } : item
+          )
+        }));
+        void saveIntegrationSecrets(id, config);
+      },
 
       addToRoadmap: (featureName) => set((state) => {
         if (state.roadmapItems.includes(featureName)) return {};
@@ -205,6 +220,21 @@ export const useIntegrationStore = create<IntegrationState>()(
             }
           : item),
       })),
+      hydrateSecrets: async () => {
+        const secrets = await readIntegrationSecrets();
+        if (Object.keys(secrets).length === 0) return;
+        set((state) => ({
+          integrations: state.integrations.map((item) => {
+            const extra = secrets[item.id];
+            if (!extra) return item;
+            return {
+              ...item,
+              status: 'Connected',
+              config: { ...item.config, ...extra },
+            };
+          }),
+        }));
+      },
     }),
     {
       name: 'integration-storage',

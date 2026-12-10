@@ -26,6 +26,7 @@ export {
 import { router, useSegments } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useIntegrationStore } from '@/store/useIntegrationStore';
 import { useCallStore } from '@/store/useCallStore';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -159,6 +160,12 @@ export default function RootLayout() {
   // While an AAL1 session is being challenged, do not load chat data, presence,
   // or call subscriptions. Navigation gating alone would still mount the data
   // layer in the background.
+  const hydrateIntegrationSecrets = useIntegrationStore((state) => state.hydrateSecrets);
+
+  useEffect(() => {
+    void hydrateIntegrationSecrets();
+  }, [hydrateIntegrationSecrets]);
+
   const mfaAccessGranted = !session?.user?.id
     ? true
     : mfaGate.checked && !mfaGate.required;

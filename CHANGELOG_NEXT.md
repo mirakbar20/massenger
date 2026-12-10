@@ -2,6 +2,11 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — secure integration credentials
+
+- Integration tokens/secrets now live in SecureStore, not AsyncStorage; only non-sensitive config is persisted, and credentials are hydrated on app start.
+- Disconnect removes the stored secrets; status persists so connected integrations survive restarts.
+
 ## 2026-12-10 — integration health checks
 
 - Connected integrations now have a “Проверить” action: GitHub, Jira, Linear, Google Drive, Figma and webhooks are probed with their real APIs; status shows healthy/error and the last error text.
