@@ -2,6 +2,11 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — task from message
+
+- Added “Создать задачу” to the message action menu: choose a project and column, edit the title, and insert a row into `tasks`.
+- Posts a linked `task` card into the chat (title, status, short ticket, source message id), so the conversation and the project board stay in sync.
+
 ## 2026-12-10 — typing indicators and read receipts
 
 - Wired `useChatRealtime` into the chat screen: per-chat presence, throttled “печатает…” broadcasts, and read-receipt cursor application (`markOwnMessagesRead`).
