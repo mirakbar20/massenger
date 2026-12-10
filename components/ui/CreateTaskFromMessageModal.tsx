@@ -22,6 +22,7 @@ import { platformAlert } from '@/lib/platformAlert';
 import type { Message } from '@/types';
 
 type TaskColumn = 'Kanban' | 'Review' | 'Project';
+type DueOption = 'none' | 'today' | 'tomorrow' | 'week';
 
 interface ProjectOption {
   id: string;
@@ -45,6 +46,17 @@ const COLUMN_LABELS: Record<TaskColumn, string> = {
 
 const COLORS = ['#22D3EE', '#A78BFA', '#F59E0B', '#34D399', '#F472B6'];
 
+function dueDateFor(option: DueOption): string | null {
+  if (option === 'none') return null;
+  const date = new Date();
+  if (option === 'tomorrow') date.setDate(date.getDate() + 1);
+  if (option === 'week') date.setDate(date.getDate() + 7);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 function defaultLabel(message: Message | null): string {
   const text = (message?.text || '').trim();
   if (text && message?.type === 'text') {
@@ -67,6 +79,7 @@ export function CreateTaskFromMessageModal({ visible, chatId, message, onClose }
   const [projectId, setProjectId] = useState<string | null>(null);
   const [label, setLabel] = useState('');
   const [column, setColumn] = useState<TaskColumn>('Kanban');
+  const [due, setDue] = useState<DueOption>('none');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const loadProjects = useCallback(async () => {
@@ -120,6 +133,7 @@ export function CreateTaskFromMessageModal({ visible, chatId, message, onClose }
     if (!visible) return;
     setLabel(defaultLabel(message));
     setColumn('Kanban');
+    setDue('none');
     void loadProjects();
   }, [visible, message, loadProjects]);
 
@@ -146,6 +160,7 @@ export function CreateTaskFromMessageModal({ visible, chatId, message, onClose }
           label: trimmed.slice(0, 200),
           color: COLORS[Math.floor(Math.random() * COLORS.length)],
           status: column,
+          due_date: dueDateFor(due),
           created_by: user.id,
         })
         .select('id')
@@ -167,6 +182,7 @@ export function CreateTaskFromMessageModal({ visible, chatId, message, onClose }
           projectTitle: selectedProject.title,
           status: COLUMN_LABELS[column],
           taskStatus: column,
+          dueDate: dueDateFor(due),
           sourceMessageId: message?.id,
         },
         'task',
@@ -288,6 +304,35 @@ export function CreateTaskFromMessageModal({ visible, chatId, message, onClose }
                       >
                         <Text style={[styles.columnText, { color: active ? colors.primary : colors.textSecondary }]}>
                           {COLUMN_LABELS[item]}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Text style={[styles.label, { color: colors.textSecondary }]}>Срок</Text>
+                <View style={styles.columnsRow}>
+                  {([
+                    ['none', 'Без срока'],
+                    ['today', 'Сегодня'],
+                    ['tomorrow', 'Завтра'],
+                    ['week', '7 дней'],
+                  ] as const).map(([key, title]) => {
+                    const active = due === key;
+                    return (
+                      <Pressable
+                        key={key}
+                        onPress={() => setDue(key)}
+                        style={[
+                          styles.columnChip,
+                          {
+                            borderColor: active ? colors.primary : colors.border,
+                            backgroundColor: active ? colors.primary + '1A' : 'transparent',
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.columnText, { color: active ? colors.primary : colors.textSecondary }]}>
+                          {title}
                         </Text>
                       </Pressable>
                     );

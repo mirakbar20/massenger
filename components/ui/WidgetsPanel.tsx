@@ -49,7 +49,7 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
     const load = async () => {
       const { data, error } = await supabase
         .from('tasks')
-        .select('id, label, color, status, created_at')
+        .select('id, label, color, status, due_date, created_at')
         .eq('chat_id', chatId)
         .order('created_at', { ascending: true });
       if (cancelled || error || !data) return;
@@ -59,6 +59,7 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
           label: row.label || 'Задача',
           color: row.color || '#22D3EE',
           status: (row.status || 'Kanban') as KanbanCard['status'],
+          dueDate: row.due_date || null,
         })),
       );
     };
@@ -80,6 +81,9 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
   }, [chatId]);
 
   const tasksForChat = chatId ? chatTasks : workspaceTasks;
+  const upcomingTasks = tasksForChat
+    .filter((task) => Boolean(task.dueDate))
+    .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
 
   // Team Hub Files: real documents shared in this chat, signed URLs included
   // by the gallery helper. Refreshes when the tab is opened.
@@ -208,6 +212,38 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
                   <Pressable onPress={() => router.push('/projects')}>
                     <Text style={[styles.emptyLink, { color: colors.primary }]}>Открыть рабочие пространства</Text>
                   </Pressable>
+                </View>
+              )}
+            </View>
+
+            {/* Calendar Section */}
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Календарь</Text>
+                <Ionicons name="calendar-outline" size={16} color={colors.icon} />
+              </View>
+              {upcomingTasks.length === 0 ? (
+                <Text style={[styles.calendarEmpty, { color: colors.textSecondary }]}>
+                  Нет задач со сроком
+                </Text>
+              ) : (
+                <View style={{ gap: 6 }}>
+                  {upcomingTasks.slice(0, 6).map((task) => (
+                    <View key={task.id} style={[styles.calendarRow, { backgroundColor: colors.surfaceSecondary }]}>
+                      <View style={[styles.calendarDot, { backgroundColor: task.color || colors.primary }]} />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={[styles.calendarTask, { color: colors.text }]} numberOfLines={1}>
+                          {task.label}
+                        </Text>
+                        <Text style={[styles.calendarDate, { color: colors.textSecondary }]}>
+                          {new Date(String(task.dueDate)).toLocaleDateString('ru-RU', {
+                            day: '2-digit',
+                            month: 'short',
+                          })}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
                 </View>
               )}
             </View>
@@ -525,5 +561,30 @@ const styles = StyleSheet.create({
   fileMeta: {
     fontSize: 11,
     marginTop: 2,
+  },
+  calendarEmpty: {
+    fontSize: 12,
+    paddingVertical: 8,
+  },
+  calendarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  calendarDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  calendarTask: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  calendarDate: {
+    fontSize: 10,
+    marginTop: 1,
   },
 });

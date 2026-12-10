@@ -45,6 +45,7 @@ export interface KanbanCard {
   label: string;
   color: string;
   status: 'Kanban' | 'Review' | 'Project';
+  dueDate?: string | null;
 }
 
 export interface FileItem {
