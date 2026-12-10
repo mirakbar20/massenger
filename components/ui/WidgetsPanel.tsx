@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -10,6 +10,7 @@ import { useCallStore } from '@/store/useCallStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { platformAlert } from '@/lib/platformAlert';
 import { router } from 'expo-router';
+import { supabase } from '@/lib/supabase';
 
 const EMPTY_TASKS: KanbanCard[] = [];
 
@@ -26,9 +27,54 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
   const startCall = useCallStore((state) => state.startCall);
   const allowScreenShare = useSettingsStore((state) => state.screenSharing);
   const [activeTab, setActiveTab] = useState<'files' | 'plan'>('plan');
+  const [chatTasks, setChatTasks] = useState<KanbanCard[]>([]);
 
   const currentChat = chats.find(c => c.id === chatId);
   const participants = currentChat?.participants || [];
+
+  // Team Hub Plan: real tasks linked to this chat, including changes made on
+  // the project board. RLS allows chat members to read task rows with chat_id.
+  useEffect(() => {
+    if (!chatId) {
+      setChatTasks([]);
+      return;
+    }
+    let cancelled = false;
+
+    const load = async () => {
+      const { data, error } = await supabase
+        .from('tasks')
+        .select('id, label, color, status, created_at')
+        .eq('chat_id', chatId)
+        .order('created_at', { ascending: true });
+      if (cancelled || error || !data) return;
+      setChatTasks(
+        data.map((row: any) => ({
+          id: row.id,
+          label: row.label || 'Задача',
+          color: row.color || '#22D3EE',
+          status: (row.status || 'Kanban') as KanbanCard['status'],
+        })),
+      );
+    };
+
+    void load();
+    const channel = supabase
+      .channel(`chat-tasks:${chatId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tasks', filter: `chat_id=eq.${chatId}` },
+        () => { void load(); },
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
+  }, [chatId]);
+
+  const tasksForChat = chatId ? chatTasks : workspaceTasks;
 
   const handleStartCall = async (type: 'voice' | 'video', withScreenShare = false) => {
     if (!chatId) return;
@@ -102,7 +148,7 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
               </View>
               <View style={styles.kanbanBoard}>
                 {kanbanColumns.map((col) => {
-                  const colTasks = workspaceTasks.filter((task) => {
+                  const colTasks = tasksForChat.filter((task) => {
                     const normalizedStatus = task.status === 'Kanban'
                       ? 'todo'
                       : task.status === 'Review'
@@ -129,7 +175,7 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
                   );
                 })}
               </View>
-              {workspaceTasks.length === 0 && (
+              {tasksForChat.length === 0 && (
                 <View style={[styles.emptyPlan, { backgroundColor: colors.surfaceSecondary }]}>
                   <Text style={[styles.emptyText, { color: colors.textSecondary }]}>Задачи для этого чата не привязаны к проекту.</Text>
                   <Pressable onPress={() => router.push('/projects')}>

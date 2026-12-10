@@ -2,6 +2,11 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — Team Hub Plan widget
+
+- Tasks now carry `chat_id`; the Team Hub “План” widget loads the chat’s real tasks from Supabase and refreshes on realtime changes.
+- Task creation from a message links the task to both the project board and the chat.
+
 ## 2026-12-10 — report a message
 
 - Added a message-level report flow: reason picker, optional comment, and insertion into `user_reports` with `message_id`, `chat_id`, and reported sender.

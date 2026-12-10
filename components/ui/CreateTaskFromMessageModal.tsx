@@ -142,6 +142,7 @@ export function CreateTaskFromMessageModal({ visible, chatId, message, onClose }
         .from('tasks')
         .insert({
           project_id: selectedProject.id,
+          chat_id: chatId,
           label: trimmed.slice(0, 200),
           color: COLORS[Math.floor(Math.random() * COLORS.length)],
           status: column,
