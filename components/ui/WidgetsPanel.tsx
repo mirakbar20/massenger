@@ -18,6 +18,8 @@ import { formatFileSize } from '@/utils';
 import { useGitHubAPI } from '@/hooks/useGitHubAPI';
 import { useIntegrationStore } from '@/store/useIntegrationStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useOrgStore } from '@/store/useOrgStore';
+import { useBillingStore } from '@/store/useBillingStore';
 
 const EMPTY_TASKS: KanbanCard[] = [];
 
@@ -46,6 +48,9 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
   const [activeTab, setActiveTab] = useState<'files' | 'plan' | 'feeds'>('plan');
   const [chatTasks, setChatTasks] = useState<KanbanCard[]>([]);
   const user = useAuthStore((state) => state.user);
+  const activeWorkspaceId = useOrgStore((state) => state.activeWorkspaceId);
+  const billing = useBillingStore((state) => state.billing);
+  const fetchBilling = useBillingStore((state) => state.fetchBilling);
   const [hiddenWidgets, setHiddenWidgets] = useState<HiddenWidgets>({});
   const [showWidgetSettings, setShowWidgetSettings] = useState(false);
   const [chatFiles, setChatFiles] = useState<ChatMediaItem[]>([]);
@@ -193,7 +198,22 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
     };
   }, [user?.id]);
 
+  const widgetLimit = billing?.limits?.widgets ?? 0;
+  const visibleWidgetCount = WIDGET_TOGGLES.filter((widget) => !hiddenWidgets[widget.key]).length;
+  const atWidgetLimit = widgetLimit > 0 && visibleWidgetCount >= widgetLimit;
+
+  useEffect(() => {
+    if (activeWorkspaceId) void fetchBilling(activeWorkspaceId);
+  }, [activeWorkspaceId, fetchBilling]);
+
   const toggleWidget = (key: string) => {
+    if (!hiddenWidgets[key] && atWidgetLimit) {
+      platformAlert(
+        'Лимит тарифа',
+        `План ${billing?.planName || 'Free'} допускает ${widgetLimit} виджетов. Скрыйте один или обновите тариф.`,
+      );
+      return;
+    }
     setHiddenWidgets((previous) => {
       const next = { ...previous, [key]: !previous[key] };
       if (user) {
@@ -594,6 +614,9 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
             </View>
             <Text style={[styles.settingsHint, { color: colors.textSecondary }]}>
               Настройте, какие блоки видеть в командном центре.
+              {widgetLimit > 0
+                ? ` Видно ${visibleWidgetCount} из ${WIDGET_TOGGLES.length} · план ${billing?.planName || 'Free'} (лимит ${widgetLimit}).`
+                : ''}
             </Text>
             {WIDGET_TOGGLES.map((widget) => {
               const isHidden = Boolean(hiddenWidgets[widget.key]);

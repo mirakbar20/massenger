@@ -2,6 +2,10 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — widget plan limit
+
+- Team Hub reads the workspace plan and blocks enabling more widgets than the plan allows; the settings sheet shows visible/limit and the current plan.
+
 ## 2026-12-10 — integration plan limit
 
 - Integrations screen reads workspace billing and blocks new connections above the plan’s integration limit; the counter shows “connected / plan limit”.
