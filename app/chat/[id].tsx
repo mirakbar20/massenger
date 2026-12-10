@@ -29,6 +29,7 @@ import { Layout } from '@/constants/Layout';
 import { Avatar, MessageBubble, ChatInput, SmartReplies, WidgetsPanel, ChatListColumn, GlobalSidebar, StickerMakerModal, GifPickerModal, ReactionPicker, GroupSettingsSheet, GlassSurface, VideoNoteRecorder, ScreenTransition } from '@/components/ui';
 import { ChronoMessageBubble } from '@/components/ui/ChronoMessageBubble';
 import { CreateTaskFromMessageModal } from '@/components/ui/CreateTaskFromMessageModal';
+import { ReportMessageModal } from '@/components/ui/ReportMessageModal';
 import type { Message } from '@/types';
 import { BottomSheetModal, BottomSheetView, BottomSheetBackdrop } from '@gorhom/bottom-sheet';
 import { useChatStore } from '@/store/useChatStore';
@@ -215,6 +216,7 @@ export default function ChatRoomScreen() {
   const [replyingToMessage, setReplyingToMessage] = useState<Message | null>(null);
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
   const [taskSourceMessage, setTaskSourceMessage] = useState<Message | null>(null);
+  const [reportSourceMessage, setReportSourceMessage] = useState<Message | null>(null);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
@@ -1406,6 +1408,17 @@ export default function ChatRoomScreen() {
               <Ionicons name="checkbox-outline" size={22} color={colors.primary} />
               <Text style={[styles.aiActionText, { color: colors.primary }]}>Создать задачу</Text>
             </Pressable>
+            {selectedMessage?.senderId !== user?.id && (
+              <Pressable style={[styles.aiActionButton, { backgroundColor: 'rgba(239,68,68,0.1)' }]} onPress={() => {
+                if (selectedMessage) {
+                  setReportSourceMessage(selectedMessage);
+                }
+                contextMenuModalRef.current?.dismiss();
+              }}>
+                <Ionicons name="flag-outline" size={22} color="#EF4444" />
+                <Text style={[styles.aiActionText, { color: '#EF4444' }]}>Пожаловаться</Text>
+              </Pressable>
+            )}
             {/* Pin */}
             <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
               if (selectedMessage) {
@@ -1555,6 +1568,13 @@ export default function ChatRoomScreen() {
         chatId={id as string}
         message={taskSourceMessage}
         onClose={() => setTaskSourceMessage(null)}
+      />
+
+      <ReportMessageModal
+        visible={Boolean(reportSourceMessage)}
+        chatId={id as string}
+        message={reportSourceMessage}
+        onClose={() => setReportSourceMessage(null)}
       />
 
       </SafeAreaView>

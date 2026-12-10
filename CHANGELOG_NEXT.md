@@ -2,6 +2,11 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — report a message
+
+- Added a message-level report flow: reason picker, optional comment, and insertion into `user_reports` with `message_id`, `chat_id`, and reported sender.
+- Available from the message action menu for messages from other users; respects the existing report rate limit.
+
 ## 2026-12-10 — task from message
 
 - Added “Создать задачу” to the message action menu: choose a project and column, edit the title, and insert a row into `tasks`.

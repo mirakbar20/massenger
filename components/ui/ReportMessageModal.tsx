@@ -1,0 +1,205 @@
+import React, { useState } from 'react';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useAppTheme } from '@/hooks/useAppTheme';
+import { Layout } from '@/constants/Layout';
+import { supabase } from '@/lib/supabase';
+import { useAuthStore } from '@/store/useAuthStore';
+import { platformAlert } from '@/lib/platformAlert';
+import type { Message } from '@/types';
+
+interface Props {
+  visible: boolean;
+  message: Message | null;
+  chatId: string;
+  onClose: () => void;
+}
+
+const REASONS = [
+  { key: 'spam', label: 'Спам или реклама', icon: 'mail-unread-outline' as const },
+  { key: 'harassment', label: 'Травля или угрозы', icon: 'hand-left-outline' as const },
+  { key: 'illegal', label: 'Незаконный контент', icon: 'warning-outline' as const },
+  { key: 'other', label: 'Другое', icon: 'ellipsis-horizontal' as const },
+];
+
+export function ReportMessageModal({ visible, message, chatId, onClose }: Props) {
+  const { colors } = useAppTheme();
+  const user = useAuthStore((state) => state.user);
+  const [reason, setReason] = useState<string | null>(null);
+  const [details, setDetails] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const submit = async () => {
+    if (!user || !message || !reason || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const { error } = await supabase.from('user_reports').insert({
+        reporter_id: user.id,
+        reported_user_id: message.senderId,
+        chat_id: chatId,
+        message_id: message.id,
+        reason,
+        details: details.trim() || null,
+        status: 'open',
+      });
+      if (error) throw error;
+      platformAlert('Жалоба отправлена', 'Мы проверим сообщение и примем меры, если нарушение подтвердится.');
+      setReason(null);
+      setDetails('');
+      onClose();
+    } catch (error: any) {
+      const text = String(error?.message || '');
+      platformAlert(
+        'Не удалось отправить жалобу',
+        /rate limit/i.test(text)
+          ? 'Слишком много жалоб за сутки. Попробуйте позже.'
+          : text || 'Попробуйте позже.',
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={styles.overlay} onPress={onClose}>
+        <Pressable
+          style={[styles.sheet, { backgroundColor: colors.surface }]}
+          onPress={(event) => event.stopPropagation()}
+        >
+          <View style={styles.header}>
+            <Text style={[styles.title, { color: colors.text }]}>Пожаловаться на сообщение</Text>
+            <Pressable onPress={onClose} hitSlop={10}>
+              <Ionicons name="close" size={22} color={colors.textSecondary} />
+            </Pressable>
+          </View>
+
+          {REASONS.map((item) => {
+            const active = reason === item.key;
+            return (
+              <Pressable
+                key={item.key}
+                style={[
+                  styles.reasonRow,
+                  {
+                    borderColor: active ? colors.primary : colors.border,
+                    backgroundColor: active ? colors.primary + '14' : 'transparent',
+                  },
+                ]}
+                onPress={() => setReason(item.key)}
+              >
+                <Ionicons name={item.icon} size={19} color={active ? colors.primary : colors.textSecondary} />
+                <Text style={[styles.reasonText, { color: active ? colors.primary : colors.text }]}>
+                  {item.label}
+                </Text>
+                {active && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+              </Pressable>
+            );
+          })}
+
+          <TextInput
+            value={details}
+            onChangeText={setDetails}
+            placeholder="Комментарий (необязательно)"
+            placeholderTextColor={colors.textTertiary}
+            multiline
+            maxLength={500}
+            style={[
+              styles.input,
+              { color: colors.text, borderColor: colors.border, backgroundColor: colors.surfaceSecondary },
+            ]}
+          />
+
+          <View style={styles.footer}>
+            <Pressable style={[styles.cancelButton, { borderColor: colors.border }]} onPress={onClose}>
+              <Text style={[styles.cancelText, { color: colors.textSecondary }]}>Отмена</Text>
+            </Pressable>
+            <Pressable
+              style={[
+                styles.submitButton,
+                { backgroundColor: '#EF4444', opacity: !reason || isSubmitting ? 0.5 : 1 },
+              ]}
+              onPress={submit}
+              disabled={!reason || isSubmitting}
+            >
+              {isSubmitting ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.submitText}>Отправить жалобу</Text>
+              )}
+            </Pressable>
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'center',
+    padding: Layout.spacing.lg,
+  },
+  sheet: {
+    width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
+    borderRadius: Layout.radius.xl,
+    padding: Layout.spacing.lg,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Layout.spacing.md,
+  },
+  title: { fontSize: 16, fontWeight: Layout.fontWeight.bold, flex: 1, marginRight: 12 },
+  reasonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: Layout.radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    marginBottom: 8,
+  },
+  reasonText: { flex: 1, fontSize: 14, fontWeight: Layout.fontWeight.medium },
+  input: {
+    borderWidth: 1,
+    borderRadius: Layout.radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 70,
+    fontSize: 14,
+    textAlignVertical: 'top',
+    marginTop: Layout.spacing.xs,
+  },
+  footer: { flexDirection: 'row', gap: 10, marginTop: Layout.spacing.lg },
+  cancelButton: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: Layout.radius.md,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  cancelText: { fontSize: 14, fontWeight: Layout.fontWeight.semibold },
+  submitButton: {
+    flex: 1.4,
+    borderRadius: Layout.radius.md,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  submitText: { color: '#fff', fontSize: 14, fontWeight: Layout.fontWeight.bold },
+});
