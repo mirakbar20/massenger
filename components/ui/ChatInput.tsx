@@ -54,6 +54,8 @@ interface ChatInputProps {
   onCancelEdit?: () => void;
   onEditConfirm?: (messageId: string, newText: string) => void;
   onSendAudio?: (uri: string, duration: number) => void;
+  /** Called while the user types so the other side can show «печатает…». */
+  onTyping?: () => void;
 }
 
 const LIVE_BAR_COUNT = 16;
@@ -63,7 +65,7 @@ function formatRecordingTime(durationMillis: number) {
   return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
 }
 
-export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPressSend, onOpenStickerMaker, onOpenGifPicker, onOpenVideoNote, replyingToMessage, onCancelReply, editingMessage, onCancelEdit, onEditConfirm, onSendAudio }: ChatInputProps) {
+export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPressSend, onOpenStickerMaker, onOpenGifPicker, onOpenVideoNote, replyingToMessage, onCancelReply, editingMessage, onCancelEdit, onEditConfirm, onSendAudio, onTyping }: ChatInputProps) {
   const { colors } = useAppTheme();
   // На 320px пять кнопок по flex:1 сжимаются до ~59px — подписи «Голосовое»/
   // «Кружок» не помещаются. Узкие экраны: сетка 3+2 с иконкой над подписью.
@@ -103,6 +105,7 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
   // Каждое изменение текста дублируем в черновик чата: закрытие экрана
   // или сворачивание приложения больше не теряет набранное.
   const updateText = (value: string) => {
+    if (value.trim() && value !== text) onTyping?.();
     setText(value);
     if (chatId) useChatStore.getState().setDraft(chatId, value);
   };

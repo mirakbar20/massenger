@@ -2,6 +2,11 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — typing indicators and read receipts
+
+- Wired `useChatRealtime` into the chat screen: per-chat presence, throttled “печатает…” broadcasts, and read-receipt cursor application (`markOwnMessagesRead`).
+- Chat header shows “печатает…” in real time; the composer reports typing on text changes.
+
 ## 2026-12-10 — private chat media
 
 - Made the `chat-media` bucket private and added `chat_media_access` mappings scoped to chat membership; objects are readable only by members of a chat that references them.

@@ -31,6 +31,7 @@ import { ChronoMessageBubble } from '@/components/ui/ChronoMessageBubble';
 import type { Message } from '@/types';
 import { BottomSheetModal, BottomSheetView, BottomSheetBackdrop } from '@gorhom/bottom-sheet';
 import { useChatStore } from '@/store/useChatStore';
+import { useChatRealtime } from '@/hooks/useChatRealtime';
 import { useStickerStore } from '@/store/useStickerStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useCallStore } from '@/store/useCallStore';
@@ -154,6 +155,7 @@ export default function ChatRoomScreen() {
   const avatar = chat?.isGroup ? chat.groupAvatar : otherUser?.avatar;
   const isOnline = chat?.isGroup ? false : otherUser?.isOnline;
   const canSeePresence = chat?.isGroup ? false : otherUser?.presenceVisible === true;
+  const { othersTyping, notifyTyping } = useChatRealtime(typeof id === 'string' ? id : undefined);
   // Закреп хранится на сервере (chats.pinned_message_id).
   const pinnedMessageId = chat?.pinnedMessageId ?? null;
 
@@ -951,18 +953,20 @@ export default function ChatRoomScreen() {
                 {!chat.isGroup && !chat.isEncrypted && !isSavedChat && (
                   <View style={[styles.onlineDot, { backgroundColor: isOnline ? colors.success : colors.textTertiary }]} />
                 )}
-                <Text style={[styles.headerStatus, { color: isOnline ? colors.primary : colors.textSecondary }]} numberOfLines={1}>
-                  {isSavedChat
-                    ? 'Личные заметки'
-                    : chat.isEncrypted
-                      ? '🔒 E2E Зашифровано'
-                      : chat.isGroup
-                        ? `${chat.participants.length} участников`
-                        : !canSeePresence
-                          ? 'активность скрыта'
-                          : isOnline
-                            ? 'В сети'
-                            : 'Был(а) недавно'}
+                <Text style={[styles.headerStatus, { color: othersTyping || isOnline ? colors.primary : colors.textSecondary }]} numberOfLines={1}>
+                  {othersTyping
+                    ? 'печатает…'
+                    : isSavedChat
+                      ? 'Личные заметки'
+                      : chat.isEncrypted
+                        ? '🔒 E2E Зашифровано'
+                        : chat.isGroup
+                          ? `${chat.participants.length} участников`
+                          : !canSeePresence
+                            ? 'активность скрыта'
+                            : isOnline
+                              ? 'В сети'
+                              : 'Был(а) недавно'}
                 </Text>
               </View>
             </View>
@@ -1221,6 +1225,7 @@ export default function ChatRoomScreen() {
         )}
           <ChatInput
             chatId={id as string}
+            onTyping={notifyTyping}
             replyingToMessage={replyingToMessage}
             onCancelReply={() => setReplyingToMessage(null)}
             editingMessage={editingMessage}
