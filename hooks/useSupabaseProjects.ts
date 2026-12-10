@@ -7,6 +7,7 @@ import { useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
+import { useOrgStore } from '@/store/useOrgStore';
 import type { FeedItem, FileItem } from '@/store/useWorkspaceStore';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 
@@ -54,10 +55,15 @@ export function useSupabaseProjects() {
         }
       }
 
+      const activeWorkspaceId = useOrgStore.getState().activeWorkspaceId;
+      const scopedProjects = activeWorkspaceId
+        ? allProjects.filter((project) => !project.workspace_id || project.workspace_id === activeWorkspaceId)
+        : allProjects;
+
       // Replace the cache with the authoritative account-scoped result.
       // Keeping old rows here could leak stale projects across sign-ins.
       useWorkspaceStore.setState({
-        rooms: allProjects.map((project) => ({
+        rooms: scopedProjects.map((project) => ({
           id: project.id,
           title: project.title,
           subtitle: project.subtitle || '',
@@ -65,12 +71,12 @@ export function useSupabaseProjects() {
           accent: project.accent || '#22D3EE',
           members: [user.id],
         })),
-        activeRoomId: allProjects[0]?.id || null,
+        activeRoomId: scopedProjects[0]?.id || null,
       });
 
       // Load tasks for all projects
-      if (allProjects.length > 0) {
-        const projectIds = allProjects.map((p) => p.id);
+      if (scopedProjects.length > 0) {
+        const projectIds = scopedProjects.map((p) => p.id);
 
         const { data: preferences, error: preferencesError } = await supabase
           .from('project_preferences')
@@ -232,6 +238,18 @@ export function useSupabaseProjects() {
         });
 
         if (error) throw error;
+
+        const activeWorkspaceId = useOrgStore.getState().activeWorkspaceId;
+        if (activeWorkspaceId && projectId) {
+          const { error: linkError } = await supabase
+            .from('projects')
+            .update({ workspace_id: activeWorkspaceId })
+            .eq('id', projectId)
+            .eq('owner_id', user.id);
+          if (linkError && __DEV__) {
+            console.warn('[Supabase] Failed to link project to workspace:', linkError.message);
+          }
+        }
 
         const { data, error: projectError } = await supabase
           .from('projects')

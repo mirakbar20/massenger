@@ -2,6 +2,13 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — workspaces, roles and invites
+
+- Added `workspaces`, `workspace_members` (owner/admin/member/guest), `workspace_invites`, and `projects.workspace_id` with RLS.
+- Added `create_workspace`, `create_workspace_invite`, and `join_workspace_by_invite` RPCs; projects/tasks are visible to workspace members.
+- Projects screen now has a workspace switcher/creator, scopes projects to the active workspace, and copies a real invite link.
+- Added `/workspace/join/[token]` screen to accept invites while signed in.
+
 ## 2026-12-10 — Team Hub widget settings
 
 - Added per-user Team Hub widget visibility (Plan, Calendar, Members, Connect, AI Toolkit) with an options sheet, server persistence in `team_hub_preferences`, and an offline AsyncStorage cache.

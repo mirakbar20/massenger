@@ -23,13 +23,17 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { useWorkspaceStore, Room, FeedItem, KanbanCard, FileItem } from '@/store/useWorkspaceStore';
 import { useIntegrationStore } from '@/store/useIntegrationStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useOrgStore } from '@/store/useOrgStore';
 import { useSupabaseProjects } from '@/hooks/useSupabaseProjects';
 import { useGoogleDriveAPI } from '@/hooks/useGoogleDriveAPI';
 import BottomSheet from '@gorhom/bottom-sheet';
 import { IntegrationsModal } from '@/components/ui';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
+import * as Clipboard from 'expo-clipboard';
 import { platformAlert } from '@/lib/platformAlert';
+import { supabase } from '@/lib/supabase';
+import * as ExpoLinking from 'expo-linking';
 
 type IoniconName = keyof typeof Ionicons.glyphMap;
 
@@ -44,7 +48,8 @@ const ALL_WIDGET_TYPES = [
 
 export default function ProjectsScreen() {
   const { colors, isDark } = useAppTheme();
-  const { profile } = useAuthStore();
+  const { profile, user } = useAuthStore();
+  const { workspaces, activeWorkspaceId, fetchWorkspaces, createWorkspace, setActiveWorkspace } = useOrgStore();
   const { width } = useWindowDimensions();
 
   // Responsive breakpoints
@@ -81,11 +86,16 @@ export default function ProjectsScreen() {
     removeFeedItem,
     uploadProjectFile,
     getProjectFileUrl,
+    loadProjects,
   } = useSupabaseProjects();
   const { files: driveFiles, loading: driveLoading, error: driveError, fetchFiles } = useGoogleDriveAPI();
 
   // Navigation states
   const [mobileView, setMobileView] = useState<'rooms' | 'workspace'>('rooms');
+  const [showWorkspaceModal, setShowWorkspaceModal] = useState(false);
+  const [newWorkspaceName, setNewWorkspaceName] = useState('');
+  const [isCreatingWorkspace, setIsCreatingWorkspace] = useState(false);
+  const activeWorkspace = workspaces.find((workspace) => workspace.id === activeWorkspaceId);
   const [activeTab, setActiveTab] = useState<'chat' | 'widgets'>('chat'); // For Mobile and Tablet views
 
   // Modals & form states
@@ -146,6 +156,51 @@ export default function ProjectsScreen() {
       fetchFiles();
     }
   }, [enabledWidgets, currentRoomId, fetchFiles]);
+
+  React.useEffect(() => {
+    if (user?.id) {
+      void fetchWorkspaces();
+    }
+  }, [user?.id]);
+
+  React.useEffect(() => {
+    if (activeWorkspaceId) {
+      void loadProjects();
+    }
+  }, [activeWorkspaceId, loadProjects]);
+
+  const handleCopyWorkspaceInvite = async () => {
+    if (!activeWorkspaceId) return;
+    const { data, error } = await supabase.rpc('create_workspace_invite', {
+      p_workspace_id: activeWorkspaceId,
+      p_role: 'member',
+    });
+    if (error || !data) {
+      platformAlert('Ошибка', error?.message || 'Не удалось создать приглашение.');
+      return;
+    }
+    const link = ExpoLinking.createURL(`/workspace/join/${data}`);
+    await Clipboard.setStringAsync(link);
+    platformAlert('Приглашение скопировано', link);
+  };
+
+  const handleCreateWorkspace = async () => {
+    const name = newWorkspaceName.trim();
+    if (!name || isCreatingWorkspace) return;
+    setIsCreatingWorkspace(true);
+    try {
+      const workspace = await createWorkspace(name);
+      if (!workspace) {
+        platformAlert('Ошибка', 'Не удалось создать рабочее пространство.');
+        return;
+      }
+      setNewWorkspaceName('');
+      setShowWorkspaceModal(false);
+      await loadProjects();
+    } finally {
+      setIsCreatingWorkspace(false);
+    }
+  };
 
   const panelBg = isDark ? '#10141B' : '#FFFFFF';
   const raisedSurface = isDark ? '#171C24' : '#F7FAFC';
@@ -563,10 +618,20 @@ export default function ProjectsScreen() {
   const renderRoomsListPanel = () => (
     <View style={[styles.roomsPanel, { backgroundColor: panelBg, borderColor }]}>
       <View style={styles.panelHeader}>
-        <View>
-          <Text style={[styles.panelEyebrow, { color: mutedText }]}>Projects</Text>
-          <Text style={[styles.panelTitle, { color: colors.text }]}>Workspace</Text>
-        </View>
+        <Pressable
+          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}
+          onPress={() => setShowWorkspaceModal(true)}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.panelEyebrow, { color: mutedText }]}>Workspace</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Text style={[styles.panelTitle, { color: colors.text }]} numberOfLines={1}>
+                {activeWorkspace?.name || 'Рабочее пространство'}
+              </Text>
+              <Ionicons name="chevron-down" size={15} color={mutedText} />
+            </View>
+          </View>
+        </Pressable>
         <Pressable style={[styles.iconButton, { backgroundColor: raisedSurface }]} onPress={() => setShowCreateModal(true)}>
           <Ionicons name="add" size={20} color={colors.text} />
         </Pressable>
@@ -750,7 +815,86 @@ export default function ProjectsScreen() {
           </Pressable>
         </View>
         {showCreateModal && renderCreateRoomModal()}
-      </SafeAreaView>
+      {/* Workspace switcher / creator */}
+      <Modal visible={showWorkspaceModal} transparent animationType="fade" onRequestClose={() => setShowWorkspaceModal(false)}>
+        <Pressable style={styles.overlay} onPress={() => setShowWorkspaceModal(false)}>
+          <Pressable
+            style={[styles.createModal, { backgroundColor: panelBg, borderColor }]}
+            onPress={(event) => event.stopPropagation()}
+          >
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Рабочие пространства</Text>
+
+            <ScrollView style={{ maxHeight: 240 }} showsVerticalScrollIndicator={false}>
+              {workspaces.map((workspace) => {
+                const active = workspace.id === activeWorkspaceId;
+                return (
+                  <Pressable
+                    key={workspace.id}
+                    style={[
+                      styles.workspaceRow,
+                      {
+                        borderColor: active ? colors.primary : borderColor,
+                        backgroundColor: active ? colors.primary + '14' : 'transparent',
+                      },
+                    ]}
+                    onPress={() => {
+                      setActiveWorkspace(workspace.id);
+                      setShowWorkspaceModal(false);
+                    }}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[styles.workspaceName, { color: colors.text }]} numberOfLines={1}>
+                        {workspace.name}
+                      </Text>
+                      <Text style={{ color: mutedText, fontSize: 11 }}>{workspace.role}</Text>
+                    </View>
+                    {active && <Ionicons name="checkmark-circle" size={18} color={colors.primary} />}
+                  </Pressable>
+                );
+              })}
+              {workspaces.length === 0 && (
+                <Text style={{ color: mutedText, fontSize: 12, paddingVertical: 8 }}>
+                  Пока нет рабочих пространств — создайте первое.
+                </Text>
+              )}
+            </ScrollView>
+
+            {activeWorkspace && (
+              <Pressable
+                style={[styles.inviteButton, { borderColor }]}
+                onPress={handleCopyWorkspaceInvite}
+              >
+                <Ionicons name="link-outline" size={17} color={colors.primary} />
+                <Text style={[styles.inviteText, { color: colors.primary }]}>Скопировать приглашение</Text>
+              </Pressable>
+            )}
+
+            <TextInput
+              style={[styles.modalInput, { color: colors.text, borderColor }]}
+              value={newWorkspaceName}
+              onChangeText={setNewWorkspaceName}
+              placeholder="Название нового workspace"
+              placeholderTextColor={mutedText}
+            />
+            <View style={styles.modalBtns}>
+              <Pressable style={[styles.cancelBtn, { borderColor }]} onPress={() => setShowWorkspaceModal(false)}>
+                <Text style={{ color: colors.text }}>Закрыть</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.submitButton, { backgroundColor: colors.primary, opacity: isCreatingWorkspace ? 0.6 : 1 }]}
+                onPress={handleCreateWorkspace}
+                disabled={isCreatingWorkspace}
+              >
+                <Text style={styles.submitButtonText}>
+                  {isCreatingWorkspace ? 'Создаём…' : 'Создать'}
+                </Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+    </SafeAreaView>
     );
   }
 
@@ -1162,6 +1306,34 @@ const styles = StyleSheet.create({
   },
   colorSelect: { width: 24, height: 24, borderRadius: 12 },
   modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 8 },
+  workspaceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 8,
+  },
+  workspaceName: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  inviteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    paddingVertical: 9,
+    marginBottom: 10,
+  },
+  inviteText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
   cancelBtn: {
     height: 36,
     borderWidth: StyleSheet.hairlineWidth,

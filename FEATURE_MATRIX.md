@@ -81,7 +81,7 @@
 
 | Feature | Status | Gap |
 |---|---|---|
-| Workspace + роли | 🔴 | нет отдельной модели workspace/RBAC |
+| Workspace + роли | 🟡 | workspaces/members/invites + switcher; member-management UI позже |
 | Биллинг/подписки/entitlements | 🔴 | нет |
 | Админ-панель/аудит | 🟡 | audit-триггеры есть, UI нет |
 | Каналы/сообщества | 🔴 | нет |
