@@ -20,6 +20,7 @@ import { Layout } from '@/constants/Layout';
 import { useIntegrationStore, Integration } from '@/store/useIntegrationStore';
 import { router } from 'expo-router';
 import { platformAlert } from '@/lib/platformAlert';
+import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 
 type IoniconName = keyof typeof Ionicons.glyphMap;
 
@@ -75,6 +76,7 @@ export default function IntegrationsScreen() {
     disconnectIntegration,
     updateConfig,
     addToRoadmap,
+    setHealth,
   } = useIntegrationStore();
 
   // Local state
@@ -82,6 +84,7 @@ export default function IntegrationsScreen() {
   const [selectedIntegration, setSelectedIntegration] = useState<Integration | null>(null);
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [tempConfig, setTempConfig] = useState<Record<string, string>>({});
+  const [checkingId, setCheckingId] = useState<string | null>(null);
 
   const filteredIntegrations = useMemo(() => {
     return integrations.filter((item) =>
@@ -117,6 +120,58 @@ export default function IntegrationsScreen() {
     setSelectedIntegration(item);
     setTempConfig(item.config || {});
     setShowConfigModal(true);
+  };
+
+  const checkIntegration = async (item: Integration) => {
+    if (checkingId) return;
+    setCheckingId(item.id);
+    const cfg = item.config || {};
+    try {
+      let response: Response | null = null;
+
+      if (item.id === 'github') {
+        if (!cfg.token || !cfg.repo) throw new Error('Нужны токен и репозиторий');
+        response = await fetchWithTimeout(`https://api.github.com/repos/${cfg.repo}`, {
+          headers: { Authorization: `Bearer ${cfg.token}` },
+        });
+      } else if (item.id === 'jira') {
+        if (!cfg.domain || !cfg.email || !cfg.token) throw new Error('Нужны domain, email и token');
+        const domain = cfg.domain.replace(/^https?:\/\//, '').replace(/\/$/, '');
+        response = await fetchWithTimeout(`https://${domain}/rest/api/3/myself`, {
+          headers: { Authorization: `Basic ${btoa(`${cfg.email}:${cfg.token}`)}` },
+        });
+      } else if (item.id === 'linear') {
+        if (!cfg.token) throw new Error('Нужен API token');
+        response = await fetchWithTimeout('https://api.linear.app/graphql', {
+          method: 'POST',
+          headers: { Authorization: cfg.token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: '{ viewer { id } }' }),
+        });
+      } else if (item.id === 'google-drive') {
+        if (!cfg.token) throw new Error('Нужен OAuth token');
+        response = await fetchWithTimeout('https://www.googleapis.com/drive/v3/about?fields=user', {
+          headers: { Authorization: `Bearer ${cfg.token}` },
+        });
+      } else if (item.id === 'figma') {
+        if (!cfg.token) throw new Error('Нужен Figma token');
+        response = await fetchWithTimeout('https://api.figma.com/v1/me', {
+          headers: { 'X-Figma-Token': cfg.token },
+        });
+      } else if (item.id === 'webhooks') {
+        if (!cfg.url || !/^https:\/\//i.test(cfg.url)) throw new Error('Нужен HTTPS webhook URL');
+        setHealth(item.id, 'healthy');
+        return;
+      } else {
+        throw new Error('Для этой интеграции нужна серверная проверка');
+      }
+
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      setHealth(item.id, 'healthy');
+    } catch (error: any) {
+      setHealth(item.id, 'error', error?.message || 'Проверка не удалась');
+    } finally {
+      setCheckingId(null);
+    }
   };
 
   const handleSaveConfig = () => {
@@ -219,6 +274,7 @@ export default function IntegrationsScreen() {
         <View style={[styles.integrationsGrid, isDesktop && styles.integrationsGridWeb]}>
           {filteredIntegrations.map((item) => {
             const isConnected = item.status === 'Connected';
+            const hasHealthError = item.health === 'error';
             const iconName = item.icon as IoniconName;
             return (
               <View key={item.id} style={[styles.intCard, { backgroundColor: cardBackground, borderColor }]}>
@@ -231,14 +287,19 @@ export default function IntegrationsScreen() {
                       <Text style={[styles.intTitle, { color: colors.text }]}>{item.name}</Text>
                       <View style={[
                         styles.statusPill,
-                        { backgroundColor: isConnected ? 'rgba(16, 185, 129, 0.15)' : 'rgba(150,150,150,0.15)' }
+                        { backgroundColor: hasHealthError ? 'rgba(239,68,68,0.15)' : isConnected ? 'rgba(16, 185, 129, 0.15)' : 'rgba(150,150,150,0.15)' }
                       ]}>
-                        <Text style={[styles.statusText, { color: isConnected ? '#10B981' : subtitleColor }]}>
-                          {isConnected ? 'Активно' : 'Доступно'}
+                        <Text style={[styles.statusText, { color: hasHealthError ? '#EF4444' : isConnected ? '#10B981' : subtitleColor }]}>
+                          {hasHealthError ? 'Ошибка' : isConnected ? 'Активно' : 'Доступно'}
                         </Text>
                       </View>
                     </View>
                     <Text style={{ color: subtitleColor, fontSize: 12, marginTop: 4, lineHeight: 16 }}>{item.description}</Text>
+                    {hasHealthError && (
+                      <Text style={{ color: '#EF4444', fontSize: 11, marginTop: 4 }} numberOfLines={2}>
+                        {item.healthError}
+                      </Text>
+                    )}
                   </View>
                 </View>
 
@@ -260,6 +321,18 @@ export default function IntegrationsScreen() {
                     >
                       <Ionicons name="settings-outline" size={14} color={colors.text} />
                       <Text style={{ color: colors.text, fontSize: 13, marginLeft: 6, fontWeight: '600' }}>Настроить</Text>
+                    </Pressable>
+                  )}
+                  {isConnected && (
+                    <Pressable
+                      style={[styles.actionBtn, { borderColor, borderWidth: StyleSheet.hairlineWidth, opacity: checkingId === item.id ? 0.5 : 1 }]}
+                      onPress={() => checkIntegration(item)}
+                      disabled={Boolean(checkingId)}
+                    >
+                      <Ionicons name="pulse-outline" size={14} color={colors.primary} />
+                      <Text style={{ color: colors.primary, fontSize: 13, marginLeft: 6, fontWeight: '600' }}>
+                        {checkingId === item.id ? 'Проверяем…' : 'Проверить'}
+                      </Text>
                     </Pressable>
                   )}
                   <Pressable

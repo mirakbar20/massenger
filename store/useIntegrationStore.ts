@@ -10,6 +10,9 @@ export interface Integration {
   status: 'Not connected' | 'Connected' | 'Needs attention';
   capabilities: string[];
   config: Record<string, string>;
+  health?: 'unknown' | 'healthy' | 'error';
+  healthError?: string;
+  lastChecked?: string;
 }
 
 interface IntegrationState {
@@ -19,6 +22,7 @@ interface IntegrationState {
   disconnectIntegration: (id: string) => void;
   updateConfig: (id: string, config: Record<string, string>) => void;
   addToRoadmap: (featureName: string) => void;
+  setHealth: (id: string, health: 'unknown' | 'healthy' | 'error', error?: string) => void;
 }
 
 const INITIAL_INTEGRATIONS: Integration[] = [
@@ -190,7 +194,17 @@ export const useIntegrationStore = create<IntegrationState>()(
       addToRoadmap: (featureName) => set((state) => {
         if (state.roadmapItems.includes(featureName)) return {};
         return { roadmapItems: [...state.roadmapItems, featureName] };
-      })
+      }),
+      setHealth: (id, health, error) => set((state) => ({
+        integrations: state.integrations.map((item) => item.id === id
+          ? {
+              ...item,
+              health,
+              healthError: health === 'error' ? (error || 'Проверка не удалась') : undefined,
+              lastChecked: new Date().toISOString(),
+            }
+          : item),
+      })),
     }),
     {
       name: 'integration-storage',
