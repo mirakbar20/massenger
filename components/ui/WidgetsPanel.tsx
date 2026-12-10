@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
@@ -11,6 +11,9 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 import { platformAlert } from '@/lib/platformAlert';
 import { router } from 'expo-router';
 import { supabase } from '@/lib/supabase';
+import { fetchChatMediaPage, type ChatMediaItem } from '@/lib/chatMediaGallery';
+import { openExternal } from '@/lib/openExternal';
+import { formatFileSize } from '@/utils';
 
 const EMPTY_TASKS: KanbanCard[] = [];
 
@@ -28,6 +31,8 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
   const allowScreenShare = useSettingsStore((state) => state.screenSharing);
   const [activeTab, setActiveTab] = useState<'files' | 'plan'>('plan');
   const [chatTasks, setChatTasks] = useState<KanbanCard[]>([]);
+  const [chatFiles, setChatFiles] = useState<ChatMediaItem[]>([]);
+  const [isLoadingFiles, setIsLoadingFiles] = useState(false);
 
   const currentChat = chats.find(c => c.id === chatId);
   const participants = currentChat?.participants || [];
@@ -75,6 +80,28 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
   }, [chatId]);
 
   const tasksForChat = chatId ? chatTasks : workspaceTasks;
+
+  // Team Hub Files: real documents shared in this chat, signed URLs included
+  // by the gallery helper. Refreshes when the tab is opened.
+  useEffect(() => {
+    if (!chatId || activeTab !== 'files') return;
+    let cancelled = false;
+    setIsLoadingFiles(true);
+    fetchChatMediaPage(chatId, 'file', { limit: 30 })
+      .then((page) => {
+        if (!cancelled) setChatFiles(page.items);
+      })
+      .catch((error) => {
+        if (__DEV__) console.warn('[TeamHub] Failed to load files:', error);
+        if (!cancelled) setChatFiles([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingFiles(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [chatId, activeTab]);
 
   const handleStartCall = async (type: 'voice' | 'video', withScreenShare = false) => {
     if (!chatId) return;
@@ -266,11 +293,48 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
               <Text style={[styles.sectionTitle, { color: colors.text }]}>Файлы</Text>
+              <Text style={[styles.fileCount, { color: colors.textSecondary }]}>
+                {isLoadingFiles ? '…' : chatFiles.length}
+              </Text>
             </View>
-            <View style={[styles.emptyState, { backgroundColor: colors.surfaceSecondary }]}>
-              <Ionicons name="document-text-outline" size={48} color={colors.textTertiary} />
-              <Text style={[styles.emptyText, { color: colors.textSecondary }]}>Файлы пока не загружены</Text>
-            </View>
+            {isLoadingFiles ? (
+              <View style={styles.emptyState}>
+                <ActivityIndicator color={colors.primary} />
+              </View>
+            ) : chatFiles.length === 0 ? (
+              <View style={[styles.emptyState, { backgroundColor: colors.surfaceSecondary }]}>
+                <Ionicons name="document-text-outline" size={48} color={colors.textTertiary} />
+                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>Файлы пока не загружены</Text>
+              </View>
+            ) : (
+              <View style={{ gap: 8 }}>
+                {chatFiles.map((file) => (
+                  <Pressable
+                    key={file.id}
+                    style={({ pressed }) => [
+                      styles.fileRow,
+                      { backgroundColor: colors.surfaceSecondary, opacity: pressed ? 0.75 : 1 },
+                    ]}
+                    onPress={() => void openExternal(file.url)}
+                  >
+                    <View style={[styles.fileIconBox, { backgroundColor: colors.surface }]}>
+                      <Ionicons name="document-text-outline" size={19} color={colors.primary} />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[styles.fileName, { color: colors.text }]} numberOfLines={1}>
+                        {file.name || 'Файл'}
+                      </Text>
+                      <Text style={[styles.fileMeta, { color: colors.textSecondary }]} numberOfLines={1}>
+                        {[file.size ? formatFileSize(file.size) : null, new Date(file.createdAt).toLocaleDateString('ru-RU')]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Text>
+                    </View>
+                    <Ionicons name="download-outline" size={18} color={colors.icon} />
+                  </Pressable>
+                ))}
+              </View>
+            )}
           </View>
         )}
       </ScrollView>
@@ -435,5 +499,31 @@ const styles = StyleSheet.create({
   emptyLink: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  fileCount: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  fileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: 10,
+  },
+  fileIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fileName: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  fileMeta: {
+    fontSize: 11,
+    marginTop: 2,
   },
 });

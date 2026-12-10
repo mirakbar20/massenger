@@ -2,6 +2,10 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — Team Hub Files
+
+- The Files tab now lists real documents shared in the chat (name, size, date) with signed URLs and tap-to-open/download; loading and true empty states replace the static placeholder.
+
 ## 2026-12-10 — Team Hub Plan widget
 
 - Tasks now carry `chat_id`; the Team Hub “План” widget loads the chat’s real tasks from Supabase and refreshes on realtime changes.
