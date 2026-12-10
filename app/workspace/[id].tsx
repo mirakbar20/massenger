@@ -1,0 +1,363 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { router, useLocalSearchParams } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
+import * as ExpoLinking from 'expo-linking';
+import { useAppTheme } from '@/hooks/useAppTheme';
+import { Layout } from '@/constants/Layout';
+import { Avatar } from '@/components/ui';
+import { supabase } from '@/lib/supabase';
+import { platformAlert } from '@/lib/platformAlert';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useOrgStore } from '@/store/useOrgStore';
+
+interface MemberRow {
+  user_id: string;
+  role: 'owner' | 'admin' | 'member' | 'guest';
+  username?: string;
+  name?: string;
+  avatar?: string;
+}
+
+const ROLE_LABELS: Record<string, string> = {
+  owner: 'Владелец',
+  admin: 'Админ',
+  member: 'Участник',
+  guest: 'Гость',
+};
+
+export default function WorkspaceSettingsScreen() {
+  const { colors } = useAppTheme();
+  const params = useLocalSearchParams<{ id?: string }>();
+  const workspaceId = typeof params.id === 'string' ? params.id : '';
+  const user = useAuthStore((state) => state.user);
+  const { workspaces, fetchWorkspaces, setActiveWorkspace } = useOrgStore();
+  const workspace = workspaces.find((item) => item.id === workspaceId);
+
+  const [name, setName] = useState(workspace?.name || '');
+  const [members, setMembers] = useState<MemberRow[]>([]);
+  const [invites, setInvites] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const myRole = members.find((member) => member.user_id === user?.id)?.role || workspace?.role || 'member';
+  const isAdmin = myRole === 'owner' || myRole === 'admin';
+  const isOwner = myRole === 'owner';
+
+  const load = useCallback(async () => {
+    if (!workspaceId) return;
+    setIsLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('workspace_members')
+        .select('user_id, role, profiles(id, username, full_name, avatar_url)')
+        .eq('workspace_id', workspaceId);
+      if (error) throw error;
+      setMembers(
+        (data || []).map((row: any) => ({
+          user_id: row.user_id,
+          role: row.role,
+          username: row.profiles?.username,
+          name: row.profiles?.full_name || row.profiles?.username,
+          avatar: row.profiles?.avatar_url,
+        })),
+      );
+
+      if (isAdmin) {
+        const { data: inviteRows } = await supabase
+          .from('workspace_invites')
+          .select('id, token, role, uses, max_uses, expires_at, revoked')
+          .eq('workspace_id', workspaceId)
+          .eq('revoked', false)
+          .order('created_at', { ascending: false });
+        setInvites(inviteRows || []);
+      }
+    } catch (error) {
+      if (__DEV__) console.warn('[Workspace] Failed to load:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [workspaceId, isAdmin]);
+
+  useEffect(() => {
+    setName(workspace?.name || '');
+  }, [workspace?.name]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const saveName = async () => {
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === workspace?.name) return;
+    setIsSaving(true);
+    try {
+      const { error } = await supabase
+        .from('workspaces')
+        .update({ name: trimmed, updated_at: new Date().toISOString() })
+        .eq('id', workspaceId);
+      if (error) throw error;
+      await fetchWorkspaces();
+      platformAlert('Сохранено', 'Название рабочего пространства обновлено.');
+    } catch (error: any) {
+      platformAlert('Ошибка', error?.message || 'Не удалось сохранить название.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const createInvite = async () => {
+    const { data, error } = await supabase.rpc('create_workspace_invite', {
+      p_workspace_id: workspaceId,
+      p_role: 'member',
+    });
+    if (error || !data) {
+      platformAlert('Ошибка', error?.message || 'Не удалось создать приглашение.');
+      return;
+    }
+    const link = ExpoLinking.createURL(`/workspace/join/${data}`);
+    await Clipboard.setStringAsync(link);
+    platformAlert('Приглашение скопировано', link);
+    void load();
+  };
+
+  const changeRole = async (member: MemberRow, role: 'admin' | 'member') => {
+    if (member.role === 'owner') return;
+    const { error } = await supabase
+      .from('workspace_members')
+      .update({ role })
+      .eq('workspace_id', workspaceId)
+      .eq('user_id', member.user_id);
+    if (error) {
+      platformAlert('Ошибка', error.message);
+      return;
+    }
+    void load();
+  };
+
+  const removeMember = async (member: MemberRow) => {
+    if (member.role === 'owner') return;
+    platformAlert('Удалить участника', `${member.name || 'Участник'} потеряет доступ к workspace.`, [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Удалить',
+        style: 'destructive',
+        onPress: async () => {
+          const { error } = await supabase
+            .from('workspace_members')
+            .delete()
+            .eq('workspace_id', workspaceId)
+            .eq('user_id', member.user_id);
+          if (error) platformAlert('Ошибка', error.message);
+          else void load();
+        },
+      },
+    ]);
+  };
+
+  const leaveWorkspace = async () => {
+    if (!user || isOwner) return;
+    const { error } = await supabase
+      .from('workspace_members')
+      .delete()
+      .eq('workspace_id', workspaceId)
+      .eq('user_id', user.id);
+    if (error) {
+      platformAlert('Ошибка', error.message);
+      return;
+    }
+    await fetchWorkspaces();
+    setActiveWorkspace(useOrgStore.getState().workspaces[0]?.id || '');
+    router.replace('/projects' as any);
+  };
+
+  const deleteWorkspace = async () => {
+    if (!isOwner) return;
+    platformAlert('Удалить workspace', 'Проекты и задачи потеряют привязку к workspace. Это действие необратимо.', [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Удалить',
+        style: 'destructive',
+        onPress: async () => {
+          const { error } = await supabase.from('workspaces').delete().eq('id', workspaceId);
+          if (error) {
+            platformAlert('Ошибка', error.message);
+            return;
+          }
+          await fetchWorkspaces();
+          router.replace('/projects' as any);
+        },
+      },
+    ]);
+  };
+
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+        <Pressable onPress={() => router.back()} hitSlop={12} style={styles.back}>
+          <Ionicons name="chevron-back" size={26} color={colors.primary} />
+        </Pressable>
+        <Text style={[styles.headerTitle, { color: colors.text }]}>Рабочее пространство</Text>
+        <View style={styles.back} />
+      </View>
+
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={[styles.label, { color: colors.textSecondary }]}>Название</Text>
+        <View style={styles.nameRow}>
+          <TextInput
+            value={name}
+            onChangeText={setName}
+            editable={isAdmin}
+            style={[styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surface }]}
+          />
+          {isAdmin && (
+            <Pressable
+              onPress={saveName}
+              disabled={isSaving}
+              style={[styles.saveBtn, { backgroundColor: colors.primary, opacity: isSaving ? 0.6 : 1 }]}
+            >
+              <Ionicons name="checkmark" size={20} color="#fff" />
+            </Pressable>
+          )}
+        </View>
+        <Text style={[styles.roleHint, { color: colors.textTertiary }]}>
+          Ваша роль: {ROLE_LABELS[myRole] || myRole}
+        </Text>
+
+        {isAdmin && (
+          <View style={styles.inviteBox}>
+            <Pressable style={[styles.inviteBtn, { borderColor: colors.border }]} onPress={createInvite}>
+              <Ionicons name="link-outline" size={18} color={colors.primary} />
+              <Text style={[styles.inviteBtnText, { color: colors.primary }]}>Создать и скопировать приглашение</Text>
+            </Pressable>
+            {invites.length > 0 && (
+              <Text style={[styles.inviteMeta, { color: colors.textSecondary }]}>
+                Активных приглашений: {invites.length} · последнее до{' '}
+                {new Date(invites[0].expires_at).toLocaleDateString('ru-RU')}
+              </Text>
+            )}
+          </View>
+        )}
+
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>Участники</Text>
+          <Text style={[styles.sectionCount, { color: colors.textSecondary }]}>{members.length}</Text>
+        </View>
+
+        {isLoading ? (
+          <ActivityIndicator color={colors.primary} style={{ marginTop: 16 }} />
+        ) : (
+          members.map((member) => (
+            <View key={member.user_id} style={[styles.memberRow, { borderColor: colors.border }]}>
+              <Avatar uri={member.avatar} name={member.name || member.username || '?'} size="sm" />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.memberName, { color: colors.text }]} numberOfLines={1}>
+                  {member.name || member.username || 'Пользователь'}
+                  {member.user_id === user?.id ? ' (вы)' : ''}
+                </Text>
+                <Text style={[styles.memberRole, { color: colors.textSecondary }]}>
+                  {ROLE_LABELS[member.role] || member.role}
+                </Text>
+              </View>
+              {isAdmin && member.role !== 'owner' && member.user_id !== user?.id && (
+                <View style={styles.memberActions}>
+                  <Pressable
+                    hitSlop={6}
+                    onPress={() => changeRole(member, member.role === 'admin' ? 'member' : 'admin')}
+                  >
+                    <Ionicons
+                      name={member.role === 'admin' ? 'shield-outline' : 'shield-checkmark-outline'}
+                      size={19}
+                      color={colors.primary}
+                    />
+                  </Pressable>
+                  <Pressable hitSlop={6} onPress={() => removeMember(member)}>
+                    <Ionicons name="person-remove-outline" size={19} color="#EF4444" />
+                  </Pressable>
+                </View>
+              )}
+            </View>
+          ))
+        )}
+
+        <View style={[styles.dangerZone, { borderColor: colors.border }]}>
+          {!isOwner && user && (
+            <Pressable style={styles.dangerBtn} onPress={leaveWorkspace}>
+              <Ionicons name="exit-outline" size={18} color="#F59E0B" />
+              <Text style={[styles.dangerText, { color: '#F59E0B' }]}>Покинуть workspace</Text>
+            </Pressable>
+          )}
+          {isOwner && (
+            <Pressable style={styles.dangerBtn} onPress={deleteWorkspace}>
+              <Ionicons name="trash-outline" size={18} color="#EF4444" />
+              <Text style={[styles.dangerText, { color: '#EF4444' }]}>Удалить workspace</Text>
+            </Pressable>
+          )}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: Layout.spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  headerTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: Layout.fontWeight.semibold },
+  content: { padding: Layout.spacing.lg, paddingBottom: Layout.spacing.xl * 2 },
+  label: { fontSize: 12, marginBottom: 6, fontWeight: Layout.fontWeight.semibold },
+  nameRow: { flexDirection: 'row', gap: 8 },
+  input: { flex: 1, borderWidth: 1, borderRadius: Layout.radius.md, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14 },
+  saveBtn: { width: 42, borderRadius: Layout.radius.md, alignItems: 'center', justifyContent: 'center' },
+  roleHint: { fontSize: 12, marginTop: 6 },
+  inviteBox: { marginTop: Layout.spacing.lg, gap: 6 },
+  inviteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: Layout.radius.md,
+    paddingVertical: 10,
+  },
+  inviteBtnText: { fontSize: 13, fontWeight: Layout.fontWeight.semibold },
+  inviteMeta: { fontSize: 11, textAlign: 'center' },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: Layout.spacing.xl,
+    marginBottom: Layout.spacing.sm,
+  },
+  sectionTitle: { fontSize: 15, fontWeight: Layout.fontWeight.bold },
+  sectionCount: { fontSize: 12 },
+  memberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 10,
+  },
+  memberName: { fontSize: 14, fontWeight: Layout.fontWeight.semibold },
+  memberRole: { fontSize: 11, marginTop: 2 },
+  memberActions: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  dangerZone: { marginTop: Layout.spacing.xl, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Layout.spacing.md },
+  dangerBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10 },
+  dangerText: { fontSize: 14, fontWeight: Layout.fontWeight.semibold },
+});

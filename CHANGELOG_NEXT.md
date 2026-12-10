@@ -2,6 +2,11 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — workspace settings
+
+- Added a workspace settings screen: rename, member list with roles, promote/demote, remove member, create/copy invite, leave workspace, delete workspace (owner).
+- Added an owner guard trigger so ownership cannot be silently changed or removed; workspace cascade deletion still works.
+
 ## 2026-12-10 — workspaces, roles and invites
 
 - Added `workspaces`, `workspace_members` (owner/admin/member/guest), `workspace_invites`, and `projects.workspace_id` with RLS.

@@ -869,6 +869,19 @@ export default function ProjectsScreen() {
               </Pressable>
             )}
 
+            {activeWorkspace && (
+              <Pressable
+                style={[styles.inviteButton, { borderColor }]}
+                onPress={() => {
+                  setShowWorkspaceModal(false);
+                  router.push(`/workspace/${activeWorkspace.id}` as any);
+                }}
+              >
+                <Ionicons name="settings-outline" size={17} color={colors.text} />
+                <Text style={[styles.inviteText, { color: colors.text }]}>Участники и настройки</Text>
+              </Pressable>
+            )}
+
             <TextInput
               style={[styles.modalInput, { color: colors.text, borderColor }]}
               value={newWorkspaceName}

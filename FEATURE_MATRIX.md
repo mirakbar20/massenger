@@ -81,7 +81,7 @@
 
 | Feature | Status | Gap |
 |---|---|---|
-| Workspace + роли | 🟡 | workspaces/members/invites + switcher; member-management UI позже |
+| Workspace + роли | 🟡 | workspaces/members/invites + switcher + settings screen; SSO/SCIM позже |
 | Биллинг/подписки/entitlements | 🔴 | нет |
 | Админ-панель/аудит | 🟡 | audit-триггеры есть, UI нет |
 | Каналы/сообщества | 🔴 | нет |
