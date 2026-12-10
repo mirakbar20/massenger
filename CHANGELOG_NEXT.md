@@ -2,6 +2,12 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — plan enforcement
+
+- AI requests now consume `usage_counters.ai_actions` through `consume_usage()`; the edge function rejects requests over the workspace limit and verifies membership.
+- Workspace invites now enforce the plan member limit in `create_workspace_invite` and `join_workspace_by_invite`.
+- Client sends the active workspace id with AI calls and initializes the workspace on login.
+
 ## 2026-12-10 — secure integration credentials
 
 - Integration tokens/secrets now live in SecureStore, not AsyncStorage; only non-sensitive config is persisted, and credentials are hydrated on app start.

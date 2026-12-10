@@ -34,6 +34,7 @@ import type { Message } from '@/types';
 import { BottomSheetModal, BottomSheetView, BottomSheetBackdrop } from '@gorhom/bottom-sheet';
 import { useChatStore } from '@/store/useChatStore';
 import { useChatRealtime } from '@/hooks/useChatRealtime';
+import { useOrgStore } from '@/store/useOrgStore';
 import { useStickerStore } from '@/store/useStickerStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useCallStore } from '@/store/useCallStore';
@@ -443,7 +444,7 @@ export default function ChatRoomScreen() {
 
   const callChatAssistant = async (prompt: string) => {
     const { data, error } = await supabase.functions.invoke('ai-chat', {
-      body: { prompt },
+      body: { prompt, workspaceId: useOrgStore.getState().activeWorkspaceId },
     });
     if (error) throw error;
     return data?.text || null;

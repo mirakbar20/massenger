@@ -51,6 +51,46 @@ serve(async (req) => {
       });
     }
 
+    // Enforce the workspace plan limit before spending provider tokens.
+    let workspaceId = typeof body?.workspaceId === 'string' ? body.workspaceId : null;
+    if (!workspaceId) {
+      const { data: membership } = await userClient
+        .from('workspace_members')
+        .select('workspace_id')
+        .eq('user_id', user.id)
+        .limit(1)
+        .maybeSingle();
+      workspaceId = membership?.workspace_id || null;
+    }
+    if (!workspaceId) {
+      return new Response(JSON.stringify({ error: 'Создайте рабочее пространство, чтобы использовать AI.' }), {
+        status: 402,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const { data: usage, error: usageError } = await userClient.rpc('consume_usage', {
+      p_workspace_id: workspaceId,
+      p_metric: 'ai_actions',
+      p_amount: 1,
+    });
+    if (usageError) {
+      console.error('[ai-chat] usage check failed:', usageError.message);
+      return new Response(JSON.stringify({ error: 'Unable to verify AI quota' }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const usageRow = Array.isArray(usage) ? usage[0] : usage;
+    if (usageRow && usageRow.allowed === false) {
+      return new Response(JSON.stringify({
+        error: `Лимит AI-действий исчерпан (${usageRow.used}/${usageRow.limit_value}). Обновите тариф.`,
+      }), {
+        status: 402,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30000);
     let providerResponse: Response;

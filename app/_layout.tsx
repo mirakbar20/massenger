@@ -27,6 +27,7 @@ import { router, useSegments } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useIntegrationStore } from '@/store/useIntegrationStore';
+import { useOrgStore } from '@/store/useOrgStore';
 import { useCallStore } from '@/store/useCallStore';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -161,6 +162,7 @@ export default function RootLayout() {
   // or call subscriptions. Navigation gating alone would still mount the data
   // layer in the background.
   const hydrateIntegrationSecrets = useIntegrationStore((state) => state.hydrateSecrets);
+  const fetchWorkspaces = useOrgStore((state) => state.fetchWorkspaces);
 
   useEffect(() => {
     void hydrateIntegrationSecrets();
@@ -169,6 +171,12 @@ export default function RootLayout() {
   const mfaAccessGranted = !session?.user?.id
     ? true
     : mfaGate.checked && !mfaGate.required;
+
+  useEffect(() => {
+    if (session?.user?.id && mfaAccessGranted) {
+      void fetchWorkspaces();
+    }
+  }, [session?.user?.id, mfaAccessGranted, fetchWorkspaces]);
 
   // Sync online status + process pending queue when connectivity returns
   useEffect(() => {
