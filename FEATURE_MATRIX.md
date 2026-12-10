@@ -82,7 +82,7 @@
 | Feature | Status | Gap |
 |---|---|---|
 | Workspace + роли | 🟡 | workspaces/members/invites + switcher + settings screen; SSO/SCIM позже |
-| Биллинг/подписки/entitlements | 🔴 | нет |
+| Биллинг/подписки/entitlements | 🟡 | plans/subscriptions/usage + billing screen; оплата провайдером позже |
 | Админ-панель/аудит | 🟡 | audit-триггеры есть, UI нет |
 | Каналы/сообщества | 🔴 | нет |
 | Маркетплейс/боты | 🔴 | нет |

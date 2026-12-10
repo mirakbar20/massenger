@@ -234,6 +234,14 @@ export default function WorkspaceSettingsScreen() {
           Ваша роль: {ROLE_LABELS[myRole] || myRole}
         </Text>
 
+        <Pressable
+          style={[styles.inviteBtn, { borderColor: colors.border, marginTop: Layout.spacing.md }]}
+          onPress={() => router.push(`/workspace/billing?id=${workspaceId}` as any)}
+        >
+          <Ionicons name="card-outline" size={18} color={colors.primary} />
+          <Text style={[styles.inviteBtnText, { color: colors.primary }]}>Тариф и лимиты</Text>
+        </Pressable>
+
         {isAdmin && (
           <View style={styles.inviteBox}>
             <Pressable style={[styles.inviteBtn, { borderColor: colors.border }]} onPress={createInvite}>

@@ -2,6 +2,12 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — billing foundation
+
+- Added `plans`, `workspace_subscriptions`, `usage_counters`, a default Free subscription trigger, and `get_workspace_billing()`.
+- Added a workspace “Тариф и лимиты” screen with current plan, AI usage meter, plan comparison and an honest “payments pending provider” state.
+- Seeded Free/Pro/Business limits (integrations, widgets, AI actions, storage, members); no fake checkout.
+
 ## 2026-12-10 — workspace settings
 
 - Added a workspace settings screen: rename, member list with roles, promote/demote, remove member, create/copy invite, leave workspace, delete workspace (owner).
