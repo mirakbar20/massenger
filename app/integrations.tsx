@@ -21,6 +21,8 @@ import { useIntegrationStore, Integration } from '@/store/useIntegrationStore';
 import { router } from 'expo-router';
 import { platformAlert } from '@/lib/platformAlert';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { useOrgStore } from '@/store/useOrgStore';
+import { useBillingStore } from '@/store/useBillingStore';
 
 type IoniconName = keyof typeof Ionicons.glyphMap;
 
@@ -85,6 +87,9 @@ export default function IntegrationsScreen() {
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [tempConfig, setTempConfig] = useState<Record<string, string>>({});
   const [checkingId, setCheckingId] = useState<string | null>(null);
+  const activeWorkspaceId = useOrgStore((state) => state.activeWorkspaceId);
+  const billing = useBillingStore((state) => state.billing);
+  const fetchBilling = useBillingStore((state) => state.fetchBilling);
 
   const filteredIntegrations = useMemo(() => {
     return integrations.filter((item) =>
@@ -97,7 +102,21 @@ export default function IntegrationsScreen() {
     return integrations.filter((item) => item.status === 'Connected').length;
   }, [integrations]);
 
+  React.useEffect(() => {
+    if (activeWorkspaceId) void fetchBilling(activeWorkspaceId);
+  }, [activeWorkspaceId, fetchBilling]);
+
+  const integrationLimit = billing?.limits?.integrations ?? 0;
+  const atIntegrationLimit = integrationLimit > 0 && connectedCount >= integrationLimit;
+
   const handleConnectClick = (item: Integration) => {
+    if (atIntegrationLimit) {
+      platformAlert(
+        'Лимит тарифа',
+        `План ${billing?.planName || 'Free'} допускает ${integrationLimit} интеграций. Отключите лишнюю или обновите тариф.`,
+      );
+      return;
+    }
     if (item.id === 'github') {
       router.push('/github');
       return;
@@ -222,7 +241,7 @@ export default function IntegrationsScreen() {
           <View style={[styles.statsBadge, { backgroundColor: isDark ? '#1C2128' : '#F1F8FF', borderColor: colors.primary }]}>
             <Ionicons name="apps-outline" size={15} color={colors.primary} />
             <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 12 }}>
-              {connectedCount} / {integrations.length} Подключено
+              {connectedCount} / {integrationLimit > 0 ? integrationLimit : integrations.length} по тарифу
             </Text>
           </View>
         </View>

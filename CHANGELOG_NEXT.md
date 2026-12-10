@@ -2,6 +2,10 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — integration plan limit
+
+- Integrations screen reads workspace billing and blocks new connections above the plan’s integration limit; the counter shows “connected / plan limit”.
+
 ## 2026-12-10 — plan enforcement
 
 - AI requests now consume `usage_counters.ai_actions` through `consume_usage()`; the edge function rejects requests over the workspace limit and verifies membership.
