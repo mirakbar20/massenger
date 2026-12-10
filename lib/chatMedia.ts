@@ -73,6 +73,9 @@ export async function uploadChatMedia(
     }
 
     const { data: publicData } = supabase.storage.from(BUCKET).getPublicUrl(data.path);
+    // The bucket is private: keep the canonical object URL in the message and
+    // render through signed URLs. Returning the object URL here keeps existing
+    // send/forward paths unchanged.
     if (publicData.publicUrl) {
       return { success: true, url: publicData.publicUrl };
     }

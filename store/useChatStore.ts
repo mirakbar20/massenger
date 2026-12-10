@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { encryptMessage, decryptMessage, encryptWithKey, decryptWithKey, type EncryptedData } from '@/lib/crypto';
 import { getPrivateKey, getPublicKeyFromServer, getSessionKey } from '@/lib/keyStorage';
 import { uploadChatMedia } from '@/lib/chatMedia';
+import { isChatMediaUrl, registerChatMedia } from '@/lib/chatMediaUrl';
 import {
   compareMessages,
   describeSupabaseError,
@@ -1457,6 +1458,15 @@ export const useChatStore = create<ChatState>()(
             throw new Error(upload.error || 'Не удалось загрузить вложение.');
           }
 
+          // The bucket is private: grant chat members access to this object
+          // before the message becomes visible to them.
+          if (!isRemoteMedia && isChatMediaUrl(upload.url)) {
+            const registered = await registerChatMedia(upload.url, input.chatId);
+            if (!registered) {
+              throw new Error('Не удалось открыть вложение участникам чата. Повторите отправку.');
+            }
+          }
+
           const insertBody: Record<string, unknown> = {
             chat_id: input.chatId,
             sender_id: senderId,
@@ -1625,6 +1635,18 @@ export const useChatStore = create<ChatState>()(
             status: 'failed',
             error: 'Можно пересылать только вложения этого мессенджера.',
           };
+        }
+
+        // Forwarding keeps the object by reference; the target chat also needs
+        // an access mapping for the private bucket.
+        if (!isReferenceOnly && isChatMediaUrl(source.text)) {
+          const registered = await registerChatMedia(source.text, targetChatId);
+          if (!registered) {
+            return {
+              status: 'failed',
+              error: 'Не удалось открыть вложение в целевом чате.',
+            };
+          }
         }
 
         const rawName = source.metadata?.fileName || source.metadata?.name;

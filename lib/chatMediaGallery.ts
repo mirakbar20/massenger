@@ -22,6 +22,7 @@
 
 import { supabase } from '@/lib/supabase';
 import { isSafeHttpUrl } from '@/lib/openExternal';
+import { resolveChatMediaUrlsBatch } from '@/lib/chatMediaUrl';
 
 export type ChatMediaKind = 'photo' | 'video' | 'file' | 'voice' | 'link';
 
@@ -277,10 +278,23 @@ export async function fetchChatMediaPage(
   if (error) throw error;
 
   const rows = data || [];
+  const items = rows
+    .map((row: any) => mapRow(row, kind))
+    .filter((item): item is ChatMediaItem => item !== null);
+
+  // The chat-media bucket is private: sign every page item (and thumbnail) in
+  // one batch before returning it to the grid.
+  const urls = items.flatMap((item) => [item.url, item.thumbnail].filter(Boolean) as string[]);
+  const signed = await resolveChatMediaUrlsBatch(urls);
+  const signedByUrl = new Map(urls.map((url, index) => [url, signed[index]]));
+  const signedItems = items.map((item) => ({
+    ...item,
+    url: signedByUrl.get(item.url) || item.url,
+    thumbnail: item.thumbnail ? signedByUrl.get(item.thumbnail) || item.thumbnail : item.thumbnail,
+  }));
+
   return {
-    items: rows
-      .map((row: any) => mapRow(row, kind))
-      .filter((item): item is ChatMediaItem => item !== null),
+    items: signedItems,
     hasMore: rows.length === limit,
     nextOffset: offset + rows.length,
   };

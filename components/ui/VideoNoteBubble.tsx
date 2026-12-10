@@ -12,6 +12,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import Svg, { Circle } from 'react-native-svg';
 import { Layout } from '@/constants/Layout';
 import type { Message } from '@/types';
+import { useSignedMediaUrl } from '@/hooks/useSignedMediaUrl';
 import { formatAudioTime } from './VoiceMessageBubble';
 
 const SIZE = 214;
@@ -26,7 +27,8 @@ interface VideoNoteBubbleProps {
 }
 
 export function VideoNoteBubble({ message, isOwn, colors }: VideoNoteBubbleProps) {
-  const player = useVideoPlayer(message.text || null, (videoPlayer) => {
+  const { uri: videoUri } = useSignedMediaUrl(message.text);
+  const player = useVideoPlayer(videoUri || null, (videoPlayer) => {
     videoPlayer.loop = false;
     videoPlayer.timeUpdateEventInterval = 0.1;
   });

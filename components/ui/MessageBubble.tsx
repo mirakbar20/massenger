@@ -19,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Avatar } from './Avatar';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useChatStore } from '@/store/useChatStore';
+import { useSignedMediaUrl } from '@/hooks/useSignedMediaUrl';
 import { translateText } from '@/utils/translation';
 import { ActivityIndicator } from 'react-native';
 import { NetworkStateType, useNetworkState } from 'expo-network';
@@ -51,6 +52,7 @@ function senderColorFor(name?: string, isDark = true) {
 }
 
 function FileMessage({ message, isOwn, colors }: { message: Message; isOwn: boolean; colors: any }) {
+  const { uri: fileUri } = useSignedMediaUrl(message.text);
   const fileName = message.metadata?.name || 'Файл';
   // Единый файловый форматтер (дубликат в MessageBubble и галерее расходился).
   const readableSize = formatFileSize(Number(message.metadata?.size || 0));
@@ -58,7 +60,7 @@ function FileMessage({ message, isOwn, colors }: { message: Message; isOwn: bool
   return (
     <Pressable
       style={styles.fileContainer}
-      onPress={() => message.text && void openExternal(message.text, { silent: true })}
+      onPress={() => fileUri && void openExternal(fileUri, { silent: true })}
     >
       <View style={[styles.fileIcon, { backgroundColor: isOwn ? 'rgba(255,255,255,0.18)' : colors.primary + '22' }]}>
         <Ionicons name="document-text" size={25} color={isOwn ? '#FFFFFF' : colors.primary} />
@@ -87,6 +89,8 @@ export const MessageBubble = React.memo(function MessageBubble({
 }: MessageBubbleProps) {
   const { colors, isDark } = useAppTheme();
   const { width: screenWidth } = useWindowDimensions();
+  // Signed URL for chat-media attachments (private bucket); external URLs pass through.
+  const { uri: signedMediaUri } = useSignedMediaUrl(message.text);
   const animationsDisabled = useAnimationsDisabled();
   // На широком экране не растягиваем пузырь на пол-монитора: Telegram
   // держит комфортную ширину чтения, а не 78% от 4K.
@@ -328,7 +332,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                   </Pressable>
                 ) : (
                   <AnimatedImage
-                    source={{ uri: message.text }}
+                    source={{ uri: signedMediaUri || message.text }}
                     style={[styles.stickerImage, isMasked && !isRevealed && { opacity: 0.1 }]}
                     contentFit="contain"
                     cachePolicy="memory-disk"
@@ -379,7 +383,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                   </Pressable>
                 ) : (
                   <AnimatedImage
-                    source={{ uri: message.text }}
+                    source={{ uri: signedMediaUri || message.text }}
                     style={[styles.messageImage, isMasked && !isRevealed && { opacity: 0.1 }]}
                     contentFit="cover"
                     cachePolicy="memory-disk"

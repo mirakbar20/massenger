@@ -2,6 +2,14 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — private chat media
+
+- Made the `chat-media` bucket private and added `chat_media_access` mappings scoped to chat membership; objects are readable only by members of a chat that references them.
+- Added `register_chat_media()` and `can_read_chat_media()` RPCs with backfill for existing attachments.
+- Added a signed-URL resolver with per-path caching, batch signing for galleries/profile grids, and wired it into images, stickers, video notes, voice messages, files, shared-media gallery and profile media.
+- Uploads and forwards now register access for the target chat before the message is inserted.
+- Verified: public object URL returns HTTP 400; typecheck, 13 tests and web export pass.
+
 ## 2026-12-09 — compliance and safety baseline
 
 - Added Terms/Privacy screens, a consent checkbox with age confirmation, and a

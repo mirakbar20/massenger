@@ -10,6 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Layout } from '@/constants/Layout';
 import type { Message } from '@/types';
+import { useSignedMediaUrl } from '@/hooks/useSignedMediaUrl';
 
 const RATES = [1, 1.5, 2] as const;
 type PlaybackRate = (typeof RATES)[number];
@@ -48,7 +49,8 @@ interface VoiceMessageBubbleProps {
 }
 
 export function VoiceMessageBubble({ message, isOwn, colors }: VoiceMessageBubbleProps) {
-  const player = useAudioPlayer(message.text || undefined, { updateInterval: 200 });
+  const { uri: audioUri } = useSignedMediaUrl(message.text);
+  const player = useAudioPlayer(audioUri || undefined, { updateInterval: 200 });
   const status = useAudioPlayerStatus(player);
   const [rate, setRate] = useState<PlaybackRate>(preferredVoiceRate);
   const waveformWidthRef = useRef(0);
@@ -67,7 +69,7 @@ export function VoiceMessageBubble({ message, isOwn, colors }: VoiceMessageBubbl
   }, [player, rate]);
 
   const togglePlayback = async () => {
-    if (!message.text || !status.isLoaded) return;
+    if (!audioUri || !status.isLoaded) return;
     try {
       await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
       if (status.playing) {

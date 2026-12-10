@@ -38,6 +38,7 @@ import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { supabase } from '@/lib/supabase';
 import { platformAlert } from '@/lib/platformAlert';
+import { resolveChatMediaUrlsBatch } from '@/lib/chatMediaUrl';
 
 const HEADER_HEIGHT = 280;
 
@@ -130,7 +131,7 @@ export default function ProfileScreen() {
         if (error) throw error;
         if (cancelled) return;
 
-        const items: ProfileMediaItem[] = (data || [])
+        const mapped: ProfileMediaItem[] = (data || [])
           .filter((row) => typeof row.content === 'string' && row.content.length > 0)
           .map((row) => ({
             id: row.id,
@@ -142,6 +143,9 @@ export default function ProfileScreen() {
                 ? row.metadata.name
                 : undefined,
           }));
+        // chat-media is private: resolve signed URLs before rendering the grid.
+        const signedUrls = await resolveChatMediaUrlsBatch(mapped.map((item) => item.url));
+        const items = mapped.map((item, index) => ({ ...item, url: signedUrls[index] || item.url }));
         setProfileMedia(items);
       } catch (error) {
         if (__DEV__) console.warn('[Profile] Failed to load media:', error);

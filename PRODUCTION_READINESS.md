@@ -144,8 +144,8 @@ composite-key tables). `profiles` columns exist but direct SELECT is denied to
 - Photo editor / multi-photo albums and video thumbnails.
 
 ### Phase 2 — hardening and scale
-- Decide `chat-media` privacy: currently a public bucket; signed URLs require a
-  render-path change.
+- `chat-media` privacy: resolved 2026-12-10 (private bucket, membership-scoped
+  access, signed URLs in all render paths).
 - Remove `phone` from ordinary profile SELECT (currently visible to every
   authenticated user) and expose it through an owner-only RPC.
 - Per-user/IP rate limits for `ai-chat`, `send-notification`, `livekit-token`;
@@ -198,8 +198,8 @@ supabase functions deploy livekit-token
   directly. Add AAL checks to sensitive RPC/edge-function paths (and consider
   restrictive RLS for accounts with verified factors) before treating 2FA as a
   server-side security boundary.
-- `chat-media` is public by an earlier owner decision; attachments are reachable
-  by URL without authentication.
+- Media access mappings exist for attachments; run the media audit when adding
+  new upload paths so every object is registered to a chat.
 - Push delivery and bidirectional audio/video require physical devices and
   FCM/APNs credentials.
 - `npm audit --omit=dev` reports 27 advisories (11 moderate, 14 high,

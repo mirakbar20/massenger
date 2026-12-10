@@ -36,9 +36,9 @@
    publish a working privacy contact.
 4. **Processor agreements.** Sign the Supabase DPA (and LiveKit/push provider
    DPAs), list subprocessors, and document international transfers.
-5. **Media privacy.** `chat-media` is still a public bucket. Before launch it
-   should be private with signed/authenticated access; otherwise anyone with a
-   URL can download attachments. This is a security and GDPR exposure.
+5. **Media privacy.** Resolved 2026-12-10: the bucket is private and object reads
+   are scoped to chat members. Keep every new upload path registered through
+   `register_chat_media`.
 6. **Moderation and CSAM/illegal-content process.** `user_reports` exists, but
    there is no staffing, SLA, appeals, evidence retention, law-enforcement
    request path, or CSAM escalation. App stores and the EU DSA expect a working
