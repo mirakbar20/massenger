@@ -14,6 +14,8 @@ import { supabase } from '@/lib/supabase';
 import { fetchChatMediaPage, type ChatMediaItem } from '@/lib/chatMediaGallery';
 import { openExternal } from '@/lib/openExternal';
 import { formatFileSize } from '@/utils';
+import { useGitHubAPI } from '@/hooks/useGitHubAPI';
+import { useIntegrationStore } from '@/store/useIntegrationStore';
 
 const EMPTY_TASKS: KanbanCard[] = [];
 
@@ -29,10 +31,13 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
   const workspaceTasks = selectedTasks ?? EMPTY_TASKS;
   const startCall = useCallStore((state) => state.startCall);
   const allowScreenShare = useSettingsStore((state) => state.screenSharing);
-  const [activeTab, setActiveTab] = useState<'files' | 'plan'>('plan');
+  const [activeTab, setActiveTab] = useState<'files' | 'plan' | 'feeds'>('plan');
   const [chatTasks, setChatTasks] = useState<KanbanCard[]>([]);
   const [chatFiles, setChatFiles] = useState<ChatMediaItem[]>([]);
   const [isLoadingFiles, setIsLoadingFiles] = useState(false);
+  const github = useGitHubAPI();
+  const githubIntegration = useIntegrationStore((state) => state.integrations.find((item) => item.id === 'github'));
+  const githubReady = Boolean(githubIntegration?.config?.token && githubIntegration?.config?.repo);
 
   const currentChat = chats.find(c => c.id === chatId);
   const participants = currentChat?.participants || [];
@@ -107,6 +112,38 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
     };
   }, [chatId, activeTab]);
 
+  // Feeds tab: pull GitHub PRs/issues only when the tab is opened and the
+  // integration has a token + repo.
+  useEffect(() => {
+    if (activeTab !== 'feeds' || !githubReady) return;
+    void github.fetchPRs();
+    void github.fetchIssues();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, githubReady]);
+
+  const githubRows = [
+    ...github.prs.map((pr) => ({
+      id: `pr-${pr.id}`,
+      kind: 'PR' as const,
+      title: `#${pr.number} ${pr.title}`,
+      state: pr.state,
+      author: pr.user?.login || '',
+      createdAt: pr.created_at,
+      url: pr.html_url,
+    })),
+    ...github.issues.map((issue) => ({
+      id: `issue-${issue.id}`,
+      kind: 'Issue' as const,
+      title: `#${issue.number} ${issue.title}`,
+      state: issue.state,
+      author: issue.user?.login || '',
+      createdAt: issue.created_at,
+      url: issue.html_url,
+    })),
+  ]
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    .slice(0, 10);
+
   const handleStartCall = async (type: 'voice' | 'video', withScreenShare = false) => {
     if (!chatId) return;
     try {
@@ -165,6 +202,13 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
         >
           <Ionicons name="calendar-outline" size={16} color={activeTab === 'plan' ? colors.primary : colors.icon} />
           <Text style={[styles.tabText, { color: colors.textSecondary }, activeTab === 'plan' && { color: colors.text }]}>План</Text>
+        </Pressable>
+        <Pressable
+          style={[styles.tab, activeTab === 'feeds' && [styles.activeTab, { borderBottomColor: colors.primary }]]}
+          onPress={() => setActiveTab('feeds')}
+        >
+          <Ionicons name="logo-github" size={16} color={activeTab === 'feeds' ? colors.primary : colors.icon} />
+          <Text style={[styles.tabText, { color: colors.textSecondary }, activeTab === 'feeds' && { color: colors.text }]}>Фиды</Text>
         </Pressable>
       </View>
 
@@ -324,7 +368,7 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
               </View>
             </View>
           </>
-        ) : (
+        ) : activeTab === 'files' ? (
           /* Files Tab */
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
@@ -367,6 +411,79 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
                       </Text>
                     </View>
                     <Ionicons name="download-outline" size={18} color={colors.icon} />
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </View>
+        ) : (
+          /* Feeds Tab */
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>Фиды</Text>
+              <Pressable
+                onPress={() => {
+                  if (!githubReady) return;
+                  void github.fetchPRs();
+                  void github.fetchIssues();
+                }}
+                hitSlop={8}
+              >
+                <Ionicons name="refresh-outline" size={17} color={colors.primary} />
+              </Pressable>
+            </View>
+
+            {!githubReady ? (
+              <View style={[styles.emptyState, { backgroundColor: colors.surfaceSecondary }]}>
+                <Ionicons name="logo-github" size={42} color={colors.textTertiary} />
+                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+                  Подключите GitHub, чтобы видеть PR и issues прямо в Team Hub.
+                </Text>
+                <Pressable
+                  style={[styles.feedConnectButton, { backgroundColor: colors.primary }]}
+                  onPress={() => router.push('/github' as any)}
+                >
+                  <Text style={styles.feedConnectText}>Подключить GitHub</Text>
+                </Pressable>
+              </View>
+            ) : github.loading ? (
+              <View style={styles.emptyState}>
+                <ActivityIndicator color={colors.primary} />
+              </View>
+            ) : githubRows.length === 0 ? (
+              <View style={[styles.emptyState, { backgroundColor: colors.surfaceSecondary }]}>
+                <Ionicons name="git-branch-outline" size={42} color={colors.textTertiary} />
+                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+                  {github.error || 'Нет свежих PR или issues.'}
+                </Text>
+              </View>
+            ) : (
+              <View style={{ gap: 7 }}>
+                {githubRows.map((row) => (
+                  <Pressable
+                    key={row.id}
+                    style={({ pressed }) => [
+                      styles.feedRow,
+                      { backgroundColor: colors.surfaceSecondary, opacity: pressed ? 0.75 : 1 },
+                    ]}
+                    onPress={() => void openExternal(row.url)}
+                  >
+                    <View style={[styles.feedIconBox, { backgroundColor: colors.surface }]}>
+                      <Ionicons
+                        name={row.kind === 'PR' ? 'git-pull-request-outline' : 'bug-outline'}
+                        size={17}
+                        color={row.state === 'open' ? '#22C55E' : colors.textTertiary}
+                      />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[styles.feedTitle, { color: colors.text }]} numberOfLines={2}>
+                        {row.title}
+                      </Text>
+                      <Text style={[styles.feedMeta, { color: colors.textSecondary }]} numberOfLines={1}>
+                        {row.kind} · {row.author}
+                        {row.createdAt ? ` · ${new Date(row.createdAt).toLocaleDateString('ru-RU')}` : ''}
+                      </Text>
+                    </View>
                   </Pressable>
                 ))}
               </View>
@@ -586,5 +703,39 @@ const styles = StyleSheet.create({
   calendarDate: {
     fontSize: 10,
     marginTop: 1,
+  },
+  feedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: 10,
+  },
+  feedIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  feedTitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 16,
+  },
+  feedMeta: {
+    fontSize: 10,
+    marginTop: 2,
+  },
+  feedConnectButton: {
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    marginTop: 10,
+  },
+  feedConnectText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

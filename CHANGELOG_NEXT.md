@@ -2,6 +2,10 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-10 — Team Hub GitHub feeds
+
+- Added a Feeds tab to Team Hub: connects to the existing GitHub integration and shows recent PRs/issues with state, author, date and open-in-GitHub, plus refresh and connect states.
+
 ## 2026-12-10 — Team Hub calendar
 
 - Tasks gained an optional due date (quick options: today/tomorrow/7 days/none); the Team Hub “Календарь” section lists upcoming chat tasks sorted by date.
