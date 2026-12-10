@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS public.plans (
 );
 
 INSERT INTO public.plans (id, name, price_monthly, limits, features, sort_order) VALUES
-  ('free', 'Free', 0, '{"integrations":3,"widgets":4,"ai_actions":100,"storage_gb":2,"members":10}'::jsonb,
+  ('free', 'Free', 0, '{"integrations":3,"widgets":5,"ai_actions":100,"storage_gb":2,"members":10}'::jsonb,
    '["3 интеграции","100 AI-действий/мес","2 ГБ медиа","до 10 участников"]'::jsonb, 0),
   ('pro', 'Pro', 6, '{"integrations":10,"widgets":20,"ai_actions":1000,"storage_gb":50,"members":50}'::jsonb,
    '["10 интеграций","1 000 AI-действий/мес","50 ГБ медиа","до 50 участников"]'::jsonb, 1),
