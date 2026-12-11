@@ -195,11 +195,13 @@ export default function NotificationsScreen() {
   // snapshot belongs to. Otherwise a switch could briefly show another
   // workspace's usage as this one's warning.
   const syncBilling = useCallback(async () => {
+    const requestId = ++billingRequestRef.current;
     if (!activeWorkspaceId) {
       setBillingWorkspaceId(null);
       return;
     }
     const result = await fetchBilling(activeWorkspaceId);
+    if (requestId !== billingRequestRef.current) return;
     setBillingWorkspaceId(result ? activeWorkspaceId : null);
   }, [activeWorkspaceId, fetchBilling]);
 
@@ -317,7 +319,7 @@ export default function NotificationsScreen() {
                   pressed && styles.rowPressed,
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={`Открыть чат ${name}, ${chat.unreadCount} непрочитанных`}
+                accessibilityLabel={`Открыть чат ${name}, непрочитанных: ${chat.unreadCount}`}
               >
                 <Avatar name={name} uri={chatAvatar(chat)} size="md" />
                 <View style={styles.rowBody}>
