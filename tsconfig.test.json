@@ -15,6 +15,7 @@
   "include": [
     "lib/messageUtils.ts",
     "lib/secureStoreChunks.ts",
+    "lib/safetyNumber.ts",
     "types/index.ts"
   ]
 }

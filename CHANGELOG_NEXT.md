@@ -2,6 +2,12 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-11 — encryption key verification
+
+- Added a per-chat/group safety number (SHA-256 of sorted participant keys, 30 digits) with a local verified/unverified/changed state.
+- Encrypted chats show a shield action; the modal explains comparison, detects key changes, and lets the user mark the code verified.
+- Added unit tests for deterministic formatting and key-change detection.
+
 ## 2026-12-11 — secret group creation
 
 - Create Group now has a “Секретная группа (E2EE)” toggle; the creator becomes admin and the chat is marked encrypted before opening.

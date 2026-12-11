@@ -30,6 +30,7 @@ import { Avatar, MessageBubble, ChatInput, SmartReplies, WidgetsPanel, ChatListC
 import { ChronoMessageBubble } from '@/components/ui/ChronoMessageBubble';
 import { CreateTaskFromMessageModal } from '@/components/ui/CreateTaskFromMessageModal';
 import { ReportMessageModal } from '@/components/ui/ReportMessageModal';
+import { EncryptionInfoModal } from '@/components/ui/EncryptionInfoModal';
 import type { Message } from '@/types';
 import { BottomSheetModal, BottomSheetView, BottomSheetBackdrop } from '@gorhom/bottom-sheet';
 import { useChatStore } from '@/store/useChatStore';
@@ -219,6 +220,7 @@ export default function ChatRoomScreen() {
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
   const [taskSourceMessage, setTaskSourceMessage] = useState<Message | null>(null);
   const [reportSourceMessage, setReportSourceMessage] = useState<Message | null>(null);
+  const [showEncryptionInfo, setShowEncryptionInfo] = useState(false);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
@@ -980,6 +982,15 @@ export default function ChatRoomScreen() {
           </Pressable>
           
           <View style={[styles.headerActions, isCompactHeader && styles.headerActionsCompact]}>
+            {chat.isEncrypted && (
+              <Pressable
+                style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]}
+                hitSlop={6}
+                onPress={() => setShowEncryptionInfo(true)}
+              >
+                <Ionicons name="shield-checkmark-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
+              </Pressable>
+            )}
             <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => setIsSearchOpen(!isSearchOpen)}>
               <Ionicons name="search-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
             </Pressable>
@@ -1565,6 +1576,17 @@ export default function ChatRoomScreen() {
           chatId={id as string}
         />
       )}
+
+      <EncryptionInfoModal
+        visible={showEncryptionInfo}
+        chatId={id as string}
+        isGroup={chat.isGroup}
+        participantIds={Array.from(new Set([
+          ...(user?.id ? [user.id] : []),
+          ...chat.participants.map((participant) => participant.id),
+        ]))}
+        onClose={() => setShowEncryptionInfo(false)}
+      />
 
       <CreateTaskFromMessageModal
         visible={Boolean(taskSourceMessage)}
