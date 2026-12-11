@@ -51,9 +51,19 @@ import { WallpaperPicker } from '@/components/ui/WallpaperPicker';
 import { UserProfileSheet } from '@/components/ui/UserProfileSheet';
 import { useResponsive } from '@/hooks/useResponsive';
 
+type ForwardMessageOutcome = 'sent' | 'queued';
+
 // ------------------------------------------------------------
 // Day separators — Telegram-like day headers in the chat flow
 // ------------------------------------------------------------
+
+function pluralizeChats(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return 'чат';
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'чата';
+  return 'чатов';
+}
 
 function isSameDay(a: string, b: string): boolean {
   const da = new Date(a);
@@ -229,6 +239,10 @@ export default function ChatRoomScreen() {
   const [searchText, setSearchText] = useState('');
   const [forwardModalVisible, setForwardModalVisible] = useState(false);
   const [messagesToForward, setMessagesToForward] = useState<Message[]>([]);
+  const [forwardSelectedChatIds, setForwardSelectedChatIds] = useState<Set<string>>(new Set());
+  const [isForwarding, setIsForwarding] = useState(false);
+  const [forwardProgress, setForwardProgress] = useState<{ done: number; total: number } | null>(null);
+  const forwardInFlightRef = useRef(false);
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(new Set());
   const [reactionPickerFor, setReactionPickerFor] = useState<Message | null>(null);
@@ -462,10 +476,36 @@ export default function ChatRoomScreen() {
     });
   };
 
+  const openForwardModal = (messagesToSend: Message[]) => {
+    if (messagesToSend.length === 0) return;
+    setMessagesToForward(messagesToSend);
+    setForwardSelectedChatIds(new Set());
+    setIsForwarding(false);
+    setForwardProgress(null);
+    setForwardModalVisible(true);
+  };
+
+  const closeForwardModal = () => {
+    setForwardModalVisible(false);
+    setMessagesToForward([]);
+    setForwardSelectedChatIds(new Set());
+    setIsForwarding(false);
+    setForwardProgress(null);
+  };
+
+  const toggleForwardChat = (targetChatId: string) => {
+    if (forwardInFlightRef.current) return;
+    setForwardSelectedChatIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(targetChatId)) next.delete(targetChatId);
+      else next.add(targetChatId);
+      return next;
+    });
+  };
+
   const handleForwardSelected = () => {
     if (selectedMessages.length === 0) return;
-    setMessagesToForward(selectedMessages);
-    setForwardModalVisible(true);
+    openForwardModal(selectedMessages);
   };
 
   const handleDeleteSelected = () => {
@@ -755,16 +795,92 @@ export default function ChatRoomScreen() {
     }
   };
 
-  const forwardMessageToChat = async (targetChatId: string, source: Message) => {
+  const forwardMessageToChat = async (
+    targetChatId: string,
+    source: Message,
+    options?: { silentQueue?: boolean },
+  ): Promise<ForwardMessageOutcome> => {
     const result = await forwardMessage(targetChatId, source);
     if (result.status === 'failed') {
       throw new Error(result.error || 'Не удалось переслать сообщение.');
     }
     if (result.status === 'queued') {
-      platformAlert(
-        'Ожидает сети',
-        'Сообщение добавлено в очередь и будет переслано после восстановления соединения.',
-      );
+      if (!options?.silentQueue) {
+        platformAlert(
+          'Ожидает сети',
+          'Сообщение добавлено в очередь и будет переслано после восстановления соединения.',
+        );
+      }
+      return 'queued';
+    }
+    return 'sent';
+  };
+
+  const handleForwardToSelectedChats = async () => {
+    if (forwardInFlightRef.current) return;
+    const targetChats = chats.filter(
+      (candidate) => candidate.id !== id && forwardSelectedChatIds.has(candidate.id),
+    );
+    if (targetChats.length === 0 || messagesToForward.length === 0) return;
+
+    forwardInFlightRef.current = true;
+    setIsForwarding(true);
+    setForwardProgress({ done: 0, total: targetChats.length });
+
+    const total = targetChats.length * messagesToForward.length;
+    let failed = 0;
+    let queued = 0;
+    let completedTargets = 0;
+    const failuresByTarget = new Map<string, { name: string; errors: Set<string> }>();
+
+    try {
+      for (const target of targetChats) {
+        const otherParticipant = target.participants.find((participant) => participant.id !== user?.id);
+        const targetName = (target.isGroup ? target.groupName : otherParticipant?.name)
+          || target.displayName
+          || 'Чат';
+
+        for (const message of messagesToForward) {
+          try {
+            const outcome = await forwardMessageToChat(target.id, message);
+            if (outcome.status === 'failed') {
+              failed += 1;
+              const entry = failuresByTarget.get(target.id) ?? { name: targetName, errors: new Set<string>() };
+              entry.errors.add(outcome.error);
+              failuresByTarget.set(target.id, entry);
+            } else if (outcome.status === 'queued') {
+              queued += 1;
+            }
+          } catch (error: any) {
+            failed += 1;
+            const entry = failuresByTarget.get(target.id) ?? { name: targetName, errors: new Set<string>() };
+            entry.errors.add(error?.message || 'Не удалось переслать сообщение.');
+            failuresByTarget.set(target.id, entry);
+          }
+        }
+
+        completedTargets += 1;
+        setForwardProgress({ done: completedTargets, total: targetChats.length });
+      }
+    } finally {
+      forwardInFlightRef.current = false;
+      closeForwardModal();
+
+      const sent = total - failed - queued;
+      const summary: string[] = [`Отправлено: ${sent} из ${total}.`];
+      if (queued > 0) summary.push(`В очереди из-за отсутствия сети: ${queued}.`);
+      if (failed > 0) {
+        summary.push(`Не удалось переслать: ${failed}.`);
+        const lines = Array.from(failuresByTarget.values()).slice(0, 4).map(({ name, errors }) => {
+          const details = Array.from(errors).slice(0, 2).join('; ');
+          return `• ${name}: ${details}`;
+        });
+        if (failuresByTarget.size > 4) lines.push(`• …и ещё ${failuresByTarget.size - 4}`);
+        summary.push(...lines);
+        platformAlert('Пересылка завершена с ошибками', summary.join('\n'));
+      } else if (queued > 0) {
+        platformAlert('Ожидает сети', summary.join('\n'));
+      }
     }
   };
 
@@ -1541,8 +1657,7 @@ export default function ChatRoomScreen() {
             </Pressable>
             {/* Forward */}
             <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
-              setMessagesToForward(selectedMessage ? [selectedMessage] : []);
-              setForwardModalVisible(true);
+              if (selectedMessage) openForwardModal([selectedMessage]);
               contextMenuModalRef.current?.dismiss();
             }}>
               <Ionicons name="arrow-redo-outline" size={22} color={colors.primary} />
@@ -1622,38 +1737,93 @@ export default function ChatRoomScreen() {
       )}
 
       {/* Forward Modal */}
-      <Modal visible={forwardModalVisible} transparent animationType="slide">
+      <Modal
+        visible={forwardModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          if (!isForwarding) closeForwardModal();
+        }}
+      >
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' }}>
           <View style={[styles.forwardModal, { backgroundColor: colors.surface }]}>
-            <Text style={{ color: colors.text, fontSize: 18, fontWeight: Layout.fontWeight.bold, marginBottom: Layout.spacing.md }}>Переслать в...</Text>
-            <ScrollView style={{ flexGrow: 0 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Layout.spacing.md }}>
+              <Text style={{ color: colors.text, fontSize: 18, fontWeight: Layout.fontWeight.bold }}>Переслать в...</Text>
+              <Text style={{ color: forwardSelectedChatIds.size > 0 ? colors.primary : colors.textSecondary, fontSize: 13, fontWeight: Layout.fontWeight.semibold }}>
+                {forwardSelectedChatIds.size > 0 ? `Выбрано: ${forwardSelectedChatIds.size}` : 'Выберите чаты'}
+              </Text>
+            </View>
+            <ScrollView style={{ flexGrow: 0, flexShrink: 1 }}>
               {chats.filter(c => c.id !== id).map((c) => {
                 const otherP = c.participants.find(p => p.id !== user?.id);
                 const chatName = c.isGroup ? c.groupName : otherP?.name;
                 const chatAvatar = c.isGroup ? c.groupAvatar : otherP?.avatar;
+                const isTargetSelected = forwardSelectedChatIds.has(c.id);
                 return (
                   <Pressable
                     key={c.id}
-                    style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: Layout.spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}
-                    onPress={async () => {
-                      try {
-                        for (const message of messagesToForward) {
-                          await forwardMessageToChat(c.id, message);
-                        }
-                        setForwardModalVisible(false);
-                        setMessagesToForward([]);
-                      } catch (error: any) {
-                        platformAlert('Ошибка', error?.message || 'Не удалось переслать сообщение.');
-                      }
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: isTargetSelected, disabled: isForwarding }}
+                    disabled={isForwarding}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: Layout.spacing.md,
+                      paddingHorizontal: Layout.spacing.sm,
+                      marginHorizontal: -Layout.spacing.sm,
+                      borderRadius: 10,
+                      backgroundColor: isTargetSelected ? colors.surfaceSecondary : 'transparent',
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: colors.border,
+                      opacity: isForwarding ? 0.6 : 1,
                     }}
+                    onPress={() => toggleForwardChat(c.id)}
                   >
                     <Avatar uri={chatAvatar} name={chatName || ''} size="sm" />
-                    <Text style={{ color: colors.text, marginLeft: Layout.spacing.md, fontSize: 15, fontWeight: Layout.fontWeight.semibold }}>{chatName}</Text>
+                    <Text
+                      style={{ color: colors.text, marginLeft: Layout.spacing.md, flex: 1, fontSize: 15, fontWeight: Layout.fontWeight.semibold }}
+                      numberOfLines={1}
+                    >
+                      {chatName}
+                    </Text>
+                    <Ionicons
+                      name={isTargetSelected ? 'checkbox' : 'square-outline'}
+                      size={22}
+                      color={isTargetSelected ? colors.primary : colors.textTertiary}
+                    />
                   </Pressable>
                 );
               })}
             </ScrollView>
-            <Pressable style={{ marginTop: Layout.spacing.md, alignItems: 'center' }} onPress={() => { setForwardModalVisible(false); setMessagesToForward([]); }}>
+            {isForwarding && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Layout.spacing.sm, marginTop: Layout.spacing.md }}>
+                <ActivityIndicator size="small" color={colors.primary} />
+                <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
+                  {forwardProgress ? `Пересылаем… ${forwardProgress.done} из ${forwardProgress.total}` : 'Пересылаем…'}
+                </Text>
+              </View>
+            )}
+            <Pressable
+              style={[
+                styles.forwardPrimaryButton,
+                { backgroundColor: colors.primary },
+                (forwardSelectedChatIds.size === 0 || isForwarding) && { opacity: 0.5 },
+              ]}
+              onPress={handleForwardToSelectedChats}
+              disabled={forwardSelectedChatIds.size === 0 || isForwarding}
+            >
+              {isForwarding && <ActivityIndicator size="small" color={colors.onPrimary} />}
+              <Text style={[styles.forwardPrimaryText, { color: colors.onPrimary }]}>
+                {isForwarding
+                  ? 'Пересылаем…'
+                  : `Переслать в ${forwardSelectedChatIds.size} ${pluralizeChats(forwardSelectedChatIds.size)}`}
+              </Text>
+            </Pressable>
+            <Pressable
+              style={{ marginTop: Layout.spacing.md, alignItems: 'center', opacity: isForwarding ? 0.5 : 1 }}
+              onPress={closeForwardModal}
+              disabled={isForwarding}
+            >
               <Text style={{ color: colors.primary, fontWeight: Layout.fontWeight.bold }}>Отмена</Text>
             </Pressable>
           </View>
@@ -1996,6 +2166,19 @@ const styles = StyleSheet.create({
     borderRadius: Layout.radius.modal,
     padding: Layout.spacing.lg,
     ...Layout.shadow[4],
+  },
+  forwardPrimaryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Layout.spacing.sm,
+    marginTop: Layout.spacing.md,
+    paddingVertical: 12,
+    borderRadius: Layout.radius.button,
+  },
+  forwardPrimaryText: {
+    fontSize: 15,
+    fontWeight: Layout.fontWeight.bold,
   },
   channelComposerLock: {
     flexDirection: 'row',

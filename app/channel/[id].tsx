@@ -58,6 +58,12 @@ interface Subscriber {
   role: string;
 }
 
+interface ChannelAnalytics {
+  totalPosts: number;
+  postsLast7Days: number;
+  lastPostAt: string | null;
+}
+
 function describeError(error: unknown, fallback: string): string {
   const message =
     error instanceof Error
@@ -103,6 +109,13 @@ function isAdminRole(role: string | undefined): boolean {
   return role === 'admin' || role === 'owner';
 }
 
+function formatAnalyticsDate(value: string | null | undefined): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
 export default function ChannelSettingsScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const chatId = id;
@@ -120,11 +133,64 @@ export default function ChannelSettingsScreen() {
   const [actionKey, setActionKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [analytics, setAnalytics] = useState<ChannelAnalytics | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null);
 
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [description, setDescription] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
+
+  const loadAnalytics = useCallback(async () => {
+    if (!chatId) return;
+
+    setAnalyticsLoading(true);
+    setAnalyticsError(null);
+
+    try {
+      const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+
+      const [totalResult, recentResult, lastResult] = await Promise.all([
+        supabase
+          .from('messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('chat_id', chatId)
+          .is('deleted_at', null),
+        supabase
+          .from('messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('chat_id', chatId)
+          .is('deleted_at', null)
+          .gte('created_at', sevenDaysAgo),
+        supabase
+          .from('messages')
+          .select('created_at')
+          .eq('chat_id', chatId)
+          .is('deleted_at', null)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+
+      if (totalResult.error) throw totalResult.error;
+      if (recentResult.error) throw recentResult.error;
+      if (lastResult.error) throw lastResult.error;
+
+      setAnalytics({
+        totalPosts: totalResult.count ?? 0,
+        postsLast7Days: recentResult.count ?? 0,
+        lastPostAt: lastResult.data?.created_at ?? null,
+      });
+    } catch (analyticsLoadError) {
+      setAnalytics(null);
+      setAnalyticsError(
+        describeError(analyticsLoadError, 'Не удалось загрузить аналитику канала.'),
+      );
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, [chatId]);
 
   const loadChannel = useCallback(
     async (mode: 'initial' | 'refresh' = 'initial') => {
@@ -171,26 +237,39 @@ export default function ChannelSettingsScreen() {
         }
 
         const record = channelResult.data as ChannelRecord;
+        const normalizedSubscribers = rows
+          .map(normalizeSubscriber)
+          .filter((item) => Boolean(item.id));
+        const viewer = normalizedSubscribers.find((item) => item.id === user?.id);
 
         setChannel(record);
-        setSubscribers(rows.map(normalizeSubscriber).filter((item) => Boolean(item.id)));
+        setSubscribers(normalizedSubscribers);
         setName(record.name || '');
         setUsername(record.username || '');
         setDescription(record.description || '');
         setAvatarUrl(record.avatar_url || '');
         setFormError(null);
+
+        if (isAdminRole(viewer?.role)) {
+          void loadAnalytics();
+        } else {
+          setAnalytics(null);
+          setAnalyticsError(null);
+        }
       } catch (loadError) {
         setError(describeError(loadError, 'Не удалось загрузить канал.'));
         if (mode === 'initial') {
           setChannel(null);
           setSubscribers([]);
+          setAnalytics(null);
+          setAnalyticsError(null);
         }
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [chatId],
+    [chatId, loadAnalytics, user?.id],
   );
 
   useFocusEffect(
@@ -610,6 +689,108 @@ export default function ChannelSettingsScreen() {
         )}
       </View>
 
+      {isAdmin ? (
+        <View
+          style={[
+            styles.analyticsCard,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.analyticsHeader}>
+            <Ionicons name="stats-chart" size={16} color={colors.primary} />
+            <Text style={[styles.analyticsTitle, { color: colors.text }]}>Аналитика</Text>
+          </View>
+
+          {analyticsLoading && !analytics ? (
+            <View style={styles.analyticsState}>
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Text style={[styles.analyticsStateText, { color: colors.textSecondary }]}>
+                Считаем статистику…
+              </Text>
+            </View>
+          ) : analyticsError ? (
+            <View style={styles.analyticsState}>
+              <Ionicons name="alert-circle-outline" size={16} color={colors.error} />
+              <Text style={[styles.analyticsStateText, { color: colors.error }]}>
+                {analyticsError}
+              </Text>
+              <Pressable
+                onPress={() => void loadAnalytics()}
+                disabled={analyticsLoading}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Повторить загрузку аналитики"
+                style={({ pressed }) => [
+                  styles.analyticsRetry,
+                  {
+                    borderColor: colors.primary,
+                    opacity: pressed || analyticsLoading ? 0.6 : 1,
+                  },
+                ]}
+              >
+                {analyticsLoading ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : (
+                  <Text style={[styles.analyticsRetryText, { color: colors.primary }]}>
+                    Повторить
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          ) : !analytics ? (
+            <View style={styles.analyticsState}>
+              <Ionicons name="bar-chart-outline" size={16} color={colors.textSecondary} />
+              <Text style={[styles.analyticsStateText, { color: colors.textSecondary }]}>
+                Данных пока нет.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.analyticsGrid}>
+              <View style={[styles.analyticsCell, { backgroundColor: colors.surfaceSecondary }]}>
+                <Text style={[styles.analyticsValue, { color: colors.text }]}>
+                  {subscribers.length}
+                </Text>
+                <Text style={[styles.analyticsLabel, { color: colors.textSecondary }]}>
+                  Подписчики
+                </Text>
+              </View>
+              <View style={[styles.analyticsCell, { backgroundColor: colors.surfaceSecondary }]}>
+                <Text style={[styles.analyticsValue, { color: colors.text }]}>
+                  {analytics.totalPosts}
+                </Text>
+                <Text style={[styles.analyticsLabel, { color: colors.textSecondary }]}>
+                  Всего постов
+                </Text>
+              </View>
+              <View style={[styles.analyticsCell, { backgroundColor: colors.surfaceSecondary }]}>
+                <Text style={[styles.analyticsValue, { color: colors.text }]}>
+                  {analytics.postsLast7Days}
+                </Text>
+                <Text style={[styles.analyticsLabel, { color: colors.textSecondary }]}>
+                  За 7 дней
+                </Text>
+              </View>
+              <View style={[styles.analyticsCell, { backgroundColor: colors.surfaceSecondary }]}>
+                <Text style={[styles.analyticsValue, { color: colors.text }]} numberOfLines={1}>
+                  {formatAnalyticsDate(analytics.lastPostAt)}
+                </Text>
+                <Text style={[styles.analyticsLabel, { color: colors.textSecondary }]}>
+                  Последний пост
+                </Text>
+              </View>
+              <View style={[styles.analyticsCell, { backgroundColor: colors.surfaceSecondary }]}>
+                <Text style={[styles.analyticsValue, { color: colors.text }]} numberOfLines={1}>
+                  {formatAnalyticsDate(channel.created_at)}
+                </Text>
+                <Text style={[styles.analyticsLabel, { color: colors.textSecondary }]}>
+                  Создан
+                </Text>
+              </View>
+            </View>
+          )}
+        </View>
+      ) : null}
+
       <View style={styles.sectionHeader}>
         <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
           ПОДПИСЧИКИ ({subscribers.length})
@@ -942,6 +1123,63 @@ const styles = StyleSheet.create({
   saveButtonText: {
     fontSize: 15,
     fontWeight: Layout.fontWeight.semibold,
+  },
+  analyticsCard: {
+    borderRadius: Layout.radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: Layout.spacing.lg,
+    marginBottom: Layout.spacing.lg,
+  },
+  analyticsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: Layout.spacing.md,
+  },
+  analyticsTitle: {
+    fontSize: 15,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  analyticsState: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: Layout.spacing.sm,
+  },
+  analyticsStateText: {
+    flexShrink: 1,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  analyticsRetry: {
+    paddingHorizontal: Layout.spacing.sm,
+    paddingVertical: 2,
+    borderRadius: Layout.radius.chip,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  analyticsRetryText: {
+    fontSize: 12,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  analyticsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Layout.spacing.sm,
+  },
+  analyticsCell: {
+    flexGrow: 1,
+    flexBasis: '30%',
+    borderRadius: Layout.radius.md,
+    paddingVertical: Layout.spacing.sm,
+    paddingHorizontal: Layout.spacing.sm,
+  },
+  analyticsValue: {
+    fontSize: 16,
+    fontWeight: Layout.fontWeight.bold,
+  },
+  analyticsLabel: {
+    fontSize: 11,
+    marginTop: 2,
   },
   sectionHeader: {
     flexDirection: 'row',
