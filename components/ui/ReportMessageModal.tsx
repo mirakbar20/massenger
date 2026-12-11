@@ -13,6 +13,7 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useOrgStore } from '@/store/useOrgStore';
 import { platformAlert } from '@/lib/platformAlert';
 import type { Message } from '@/types';
 
@@ -46,6 +47,7 @@ export function ReportMessageModal({ visible, message, chatId, onClose }: Props)
         reported_user_id: message.senderId,
         chat_id: chatId,
         message_id: message.id,
+        workspace_id: useOrgStore.getState().activeWorkspaceId,
         reason,
         details: details.trim() || null,
         status: 'open',

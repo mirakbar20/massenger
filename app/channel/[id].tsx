@@ -1,0 +1,1081 @@
+import React, { useCallback, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { useAppTheme } from '@/hooks/useAppTheme';
+import { useResponsive } from '@/hooks/useResponsive';
+import { Layout } from '@/constants/Layout';
+import { Avatar, GlobalSidebar } from '@/components/ui';
+import { supabase } from '@/lib/supabase';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useChatStore } from '@/store/useChatStore';
+import { platformAlert } from '@/lib/platformAlert';
+
+const USERNAME_PATTERN = /^[a-z0-9_]{3,32}$/;
+const SUBSCRIBER_PAGE_SIZE = 500;
+const SUBSCRIBER_SAFETY_LIMIT = 5000;
+
+interface ChannelRecord {
+  id: string;
+  type: string;
+  name: string | null;
+  username: string | null;
+  description: string | null;
+  avatar_url: string | null;
+  created_at: string;
+}
+
+interface SubscriberProfile {
+  id: string;
+  username: string | null;
+  full_name: string | null;
+  avatar_url: string | null;
+}
+
+interface SubscriberRow {
+  user_id: string;
+  role: string | null;
+  joined_at: string | null;
+  profile: SubscriberProfile | SubscriberProfile[] | null;
+}
+
+interface Subscriber {
+  id: string;
+  name: string;
+  username: string;
+  avatar?: string;
+  role: string;
+}
+
+function describeError(error: unknown, fallback: string): string {
+  const message =
+    error instanceof Error
+      ? error.message
+      : error && typeof error === 'object' && 'message' in error
+        ? String((error as { message?: unknown }).message || '')
+        : '';
+
+  if (/duplicate key|unique/i.test(message)) return 'Этот @username уже занят.';
+  if (/not authenticated|jwt/i.test(message)) return 'Нужно войти в аккаунт.';
+  if (/admins cannot leave/i.test(message)) {
+    return 'Администратор не может покинуть канал. Удалите канал или передайте права другому участнику.';
+  }
+  if (/admins cannot be removed/i.test(message)) return 'Администратора нельзя удалить из канала.';
+  if (/only channel admins|permission denied|42501/i.test(message)) {
+    return 'Недостаточно прав для этого действия.';
+  }
+  if (/not found|not a subscriber/i.test(message)) return 'Канал или подписчик не найден.';
+  return message || fallback;
+}
+
+function membersLabel(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${count} подписчик`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return `${count} подписчика`;
+  return `${count} подписчиков`;
+}
+
+function normalizeSubscriber(row: SubscriberRow): Subscriber {
+  const profile = Array.isArray(row.profile) ? row.profile[0] : row.profile;
+  const username = profile?.username || '';
+  return {
+    id: row.user_id,
+    name: profile?.full_name || username || 'Подписчик',
+    username,
+    avatar: profile?.avatar_url || undefined,
+    role: (row.role || 'member').toLowerCase(),
+  };
+}
+
+function isAdminRole(role: string | undefined): boolean {
+  return role === 'admin' || role === 'owner';
+}
+
+export default function ChannelSettingsScreen() {
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const chatId = id;
+  const { colors } = useAppTheme();
+  const { showGlobalSidebar, contentMaxWidth } = useResponsive();
+  const insets = useSafeAreaInsets();
+  const user = useAuthStore((state) => state.user);
+  const fetchChats = useChatStore((state) => state.fetchChats);
+
+  const [channel, setChannel] = useState<ChannelRecord | null>(null);
+  const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [actionKey, setActionKey] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
+  const [description, setDescription] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
+
+  const loadChannel = useCallback(
+    async (mode: 'initial' | 'refresh' = 'initial') => {
+      if (!chatId) {
+        setLoading(false);
+        setError('Канал не найден.');
+        return;
+      }
+
+      if (mode === 'initial') setLoading(true);
+      else setRefreshing(true);
+      setError(null);
+
+      try {
+        const channelResult = await supabase
+          .from('chats')
+          .select('id, type, name, username, description, avatar_url, created_at')
+          .eq('id', chatId)
+          .eq('type', 'channel')
+          .maybeSingle();
+
+        if (channelResult.error) throw channelResult.error;
+        if (!channelResult.data) throw new Error('Канал не найден или недоступен.');
+
+        const rows: SubscriberRow[] = [];
+        for (
+          let from = 0;
+          from < SUBSCRIBER_SAFETY_LIMIT;
+          from += SUBSCRIBER_PAGE_SIZE
+        ) {
+          const { data, error: subscribersError } = await supabase
+            .from('chat_participants')
+            .select('user_id, role, joined_at, profile:profiles(id, username, full_name, avatar_url)')
+            .eq('chat_id', chatId)
+            .order('joined_at', { ascending: true })
+            .order('user_id', { ascending: true })
+            .range(from, from + SUBSCRIBER_PAGE_SIZE - 1);
+
+          if (subscribersError) throw subscribersError;
+
+          const page = (data || []) as unknown as SubscriberRow[];
+          rows.push(...page);
+          if (page.length < SUBSCRIBER_PAGE_SIZE) break;
+        }
+
+        const record = channelResult.data as ChannelRecord;
+
+        setChannel(record);
+        setSubscribers(rows.map(normalizeSubscriber).filter((item) => Boolean(item.id)));
+        setName(record.name || '');
+        setUsername(record.username || '');
+        setDescription(record.description || '');
+        setAvatarUrl(record.avatar_url || '');
+        setFormError(null);
+      } catch (loadError) {
+        setError(describeError(loadError, 'Не удалось загрузить канал.'));
+        if (mode === 'initial') {
+          setChannel(null);
+          setSubscribers([]);
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [chatId],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadChannel('initial');
+    }, [loadChannel]),
+  );
+
+  const currentSubscriber = subscribers.find((item) => item.id === user?.id);
+  const isMember = Boolean(currentSubscriber);
+  const isAdmin = isAdminRole(currentSubscriber?.role);
+  const channelTitle = channel?.name || (channel?.username ? `@${channel.username}` : 'Канал');
+
+  const handleUsernameChange = (value: string) => {
+    const clean = value
+      .replace(/^@+/, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '')
+      .slice(0, 32);
+    setUsername(clean);
+    setFormError(null);
+  };
+
+  const handleSave = async () => {
+    if (!chatId || !isAdmin || saving) return;
+
+    const trimmedName = name.trim();
+    const cleanUsername = username.trim().toLowerCase();
+    const trimmedDescription = description.trim();
+    const trimmedAvatar = avatarUrl.trim();
+
+    if (!trimmedName) {
+      setFormError('Введите название канала.');
+      return;
+    }
+    if (trimmedName.length > 80) {
+      setFormError('Название должно быть не длиннее 80 символов.');
+      return;
+    }
+    if (cleanUsername && !USERNAME_PATTERN.test(cleanUsername)) {
+      setFormError('Username: 3–32 символа, только a-z, 0-9 и _.');
+      return;
+    }
+    if (trimmedDescription.length > 500) {
+      setFormError('Описание должно быть не длиннее 500 символов.');
+      return;
+    }
+    if (trimmedAvatar && !/^https?:\/\//i.test(trimmedAvatar)) {
+      setFormError('Ссылка на аватар должна начинаться с http:// или https://');
+      return;
+    }
+
+    setSaving(true);
+    setFormError(null);
+    try {
+      const { error: updateError } = await supabase.rpc('update_channel', {
+        p_chat_id: chatId,
+        p_name: trimmedName,
+        p_username: cleanUsername || null,
+        p_description: trimmedDescription || null,
+        p_avatar_url: trimmedAvatar || null,
+      });
+      if (updateError) throw updateError;
+
+      setChannel((previous) =>
+        previous
+          ? {
+              ...previous,
+              name: trimmedName,
+              username: cleanUsername || null,
+              description: trimmedDescription || null,
+              avatar_url: trimmedAvatar || null,
+            }
+          : previous,
+      );
+      setUsername(cleanUsername);
+      setDescription(trimmedDescription);
+      setAvatarUrl(trimmedAvatar);
+      await fetchChats();
+      platformAlert('Сохранено', 'Информация о канале обновлена.');
+    } catch (saveError) {
+      setFormError(describeError(saveError, 'Не удалось сохранить изменения.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeSubscriber = async (subscriber: Subscriber) => {
+    if (!chatId) return;
+    setActionKey(`remove:${subscriber.id}`);
+    try {
+      const { error: removeError } = await supabase.rpc('remove_channel_member', {
+        p_chat_id: chatId,
+        p_user_id: subscriber.id,
+      });
+      if (removeError) throw removeError;
+
+      setSubscribers((previous) => previous.filter((item) => item.id !== subscriber.id));
+      await fetchChats();
+    } catch (removeError) {
+      platformAlert(
+        'Не удалось удалить подписчика',
+        describeError(removeError, 'Повторите попытку позже.'),
+      );
+    } finally {
+      setActionKey(null);
+    }
+  };
+
+  const handleRemoveSubscriber = (subscriber: Subscriber) => {
+    if (actionKey) return;
+    platformAlert(
+      'Удалить подписчика',
+      `Удалить ${subscriber.name} из канала?`,
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Удалить',
+          style: 'destructive',
+          onPress: () => {
+            void removeSubscriber(subscriber);
+          },
+        },
+      ],
+    );
+  };
+
+  const leaveChannel = async () => {
+    if (!chatId) return;
+    setActionKey('leave');
+    try {
+      const { error: leaveError } = await supabase.rpc('leave_channel', {
+        p_chat_id: chatId,
+      });
+      if (leaveError) throw leaveError;
+
+      await fetchChats();
+      router.replace('/(tabs)/chats');
+    } catch (leaveError) {
+      platformAlert(
+        'Не удалось покинуть канал',
+        describeError(leaveError, 'Повторите попытку позже.'),
+      );
+    } finally {
+      setActionKey(null);
+    }
+  };
+
+  const handleLeaveChannel = () => {
+    if (actionKey) return;
+    platformAlert(
+      'Покинуть канал',
+      'Вы уверены, что хотите покинуть канал? Сообщения канала больше не будут доступны.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Покинуть',
+          style: 'destructive',
+          onPress: () => {
+            void leaveChannel();
+          },
+        },
+      ],
+    );
+  };
+
+  const deleteChannel = async () => {
+    if (!chatId) return;
+    setActionKey('delete');
+    try {
+      const { error: deleteError } = await supabase.rpc('delete_channel', {
+        p_chat_id: chatId,
+      });
+      if (deleteError) throw deleteError;
+
+      await fetchChats();
+      router.replace('/(tabs)/chats');
+    } catch (deleteError) {
+      platformAlert(
+        'Не удалось удалить канал',
+        describeError(deleteError, 'Повторите попытку позже.'),
+      );
+    } finally {
+      setActionKey(null);
+    }
+  };
+
+  const handleDeleteChannel = () => {
+    if (actionKey) return;
+    platformAlert(
+      'Удалить канал',
+      'Канал будет удалён вместе со всеми сообщениями и подписчиками. Это действие необратимо.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Удалить',
+          style: 'destructive',
+          onPress: () => {
+            void deleteChannel();
+          },
+        },
+      ],
+    );
+  };
+
+  const renderSubscriber = ({ item }: { item: Subscriber }) => {
+    const isRowAdmin = isAdminRole(item.role);
+    const isCurrentUser = item.id === user?.id;
+    const removing = actionKey === `remove:${item.id}`;
+
+    return (
+      <View style={[styles.subscriberRow, { borderBottomColor: colors.border }]}>
+        <Avatar uri={item.avatar} name={item.name} size="md" />
+        <View style={styles.subscriberInfo}>
+          <Text style={[styles.subscriberName, { color: colors.text }]} numberOfLines={1}>
+            {item.name}
+            {isCurrentUser ? ' (Вы)' : ''}
+          </Text>
+          {item.username ? (
+            <Text style={[styles.subscriberUsername, { color: colors.textSecondary }]} numberOfLines={1}>
+              @{item.username}
+            </Text>
+          ) : null}
+          {isRowAdmin ? (
+            <View style={[styles.roleBadge, { backgroundColor: colors.primary + '18' }]}>
+              <Ionicons name="shield-checkmark" size={11} color={colors.primary} />
+              <Text style={[styles.roleBadgeText, { color: colors.primary }]}>Админ</Text>
+            </View>
+          ) : null}
+        </View>
+
+        {isAdmin && !isCurrentUser && !isRowAdmin ? (
+          <Pressable
+            onPress={() => handleRemoveSubscriber(item)}
+            disabled={Boolean(actionKey)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`Удалить подписчика ${item.name}`}
+            style={({ pressed }) => [styles.removeButton, { opacity: pressed || removing ? 0.55 : 1 }]}
+          >
+            {removing ? (
+              <ActivityIndicator size="small" color={colors.error} />
+            ) : (
+              <Ionicons name="person-remove-outline" size={20} color={colors.error} />
+            )}
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  };
+
+  const listHeader = channel ? (
+    <View>
+      {error ? (
+        <View
+          style={[
+            styles.errorBanner,
+            { backgroundColor: colors.error + '18', borderColor: colors.error + '55' },
+          ]}
+        >
+          <Text style={{ color: colors.error, flex: 1, fontSize: 13 }}>{error}</Text>
+        </View>
+      ) : null}
+
+      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <View style={styles.channelTop}>
+          <Avatar uri={channel.avatar_url || undefined} name={channelTitle} size="xl" />
+          <View style={styles.channelTopInfo}>
+            <View style={styles.channelNameRow}>
+              <Ionicons name="megaphone" size={15} color={colors.primary} />
+              <Text style={[styles.channelName, { color: colors.text }]} numberOfLines={2}>
+                {channelTitle}
+              </Text>
+            </View>
+            {channel.username ? (
+              <Text style={[styles.channelUsername, { color: colors.primary }]} numberOfLines={1}>
+                @{channel.username}
+              </Text>
+            ) : null}
+            <Text style={[styles.channelMeta, { color: colors.textSecondary }]}>
+              {isMember
+                ? membersLabel(subscribers.length)
+                : channel.username
+                  ? 'Публичный канал'
+                  : 'Приватный канал'}
+            </Text>
+          </View>
+        </View>
+
+        {!isMember ? (
+          <View
+            style={[
+              styles.infoBanner,
+              { backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
+            ]}
+          >
+            <Ionicons name="information-circle-outline" size={18} color={colors.textSecondary} />
+            <Text style={[styles.infoBannerText, { color: colors.textSecondary }]}>
+              Вы не подписаны на этот канал. Управление и список подписчиков доступны участникам.
+            </Text>
+          </View>
+        ) : null}
+
+        {isAdmin ? (
+          <View style={styles.form}>
+            <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Название</Text>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.inputBackground, color: colors.text }]}
+              placeholder="Название канала"
+              placeholderTextColor={colors.textTertiary}
+              value={name}
+              onChangeText={(value) => {
+                setName(value);
+                setFormError(null);
+              }}
+              maxLength={80}
+              editable={!saving}
+            />
+
+            <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Username</Text>
+            <View style={[styles.usernameInputWrap, { backgroundColor: colors.inputBackground }]}>
+              <Text style={[styles.usernamePrefix, { color: colors.textTertiary }]}>@</Text>
+              <TextInput
+                style={[styles.usernameInput, { color: colors.text }]}
+                placeholder="channel_username"
+                placeholderTextColor={colors.textTertiary}
+                value={username}
+                onChangeText={handleUsernameChange}
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={32}
+                editable={!saving}
+              />
+            </View>
+            <Text style={[styles.fieldHint, { color: colors.textTertiary }]}>
+              3–32 символа: a-z, 0-9 и _. Оставьте пустым, чтобы скрыть канал из поиска.
+            </Text>
+
+            <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Описание</Text>
+            <TextInput
+              style={[
+                styles.input,
+                styles.descriptionInput,
+                { backgroundColor: colors.inputBackground, color: colors.text },
+              ]}
+              placeholder="О чём этот канал (необязательно)"
+              placeholderTextColor={colors.textTertiary}
+              value={description}
+              onChangeText={(value) => {
+                setDescription(value);
+                setFormError(null);
+              }}
+              multiline
+              maxLength={500}
+              editable={!saving}
+            />
+            <Text style={[styles.fieldHint, { color: colors.textTertiary }]}>
+              {description.length}/500
+            </Text>
+
+            <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>
+              Ссылка на аватар (необязательно)
+            </Text>
+            <TextInput
+              style={[styles.input, { backgroundColor: colors.inputBackground, color: colors.text }]}
+              placeholder="https://example.com/avatar.png"
+              placeholderTextColor={colors.textTertiary}
+              value={avatarUrl}
+              onChangeText={(value) => {
+                setAvatarUrl(value);
+                setFormError(null);
+              }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              editable={!saving}
+            />
+
+            {formError ? (
+              <Text style={[styles.formError, { color: colors.error }]}>{formError}</Text>
+            ) : null}
+
+            <Pressable
+              onPress={() => void handleSave()}
+              disabled={saving || !name.trim()}
+              accessibilityRole="button"
+              accessibilityLabel="Сохранить изменения канала"
+              style={[
+                styles.saveButton,
+                {
+                  backgroundColor: colors.primary,
+                  opacity: saving || !name.trim() ? 0.55 : 1,
+                },
+              ]}
+            >
+              {saving ? (
+                <ActivityIndicator size="small" color={colors.onPrimary} />
+              ) : (
+                <Text style={[styles.saveButtonText, { color: colors.onPrimary }]}>
+                  Сохранить изменения
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.readonlyInfo}>
+            {channel.description ? (
+              <Text style={[styles.readonlyDescription, { color: colors.text }]}>
+                {channel.description}
+              </Text>
+            ) : (
+              <Text style={[styles.readonlyDescription, { color: colors.textSecondary }]}>
+                Описание не указано.
+              </Text>
+            )}
+          </View>
+        )}
+      </View>
+
+      <View style={styles.sectionHeader}>
+        <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+          ПОДПИСЧИКИ ({subscribers.length})
+        </Text>
+      </View>
+    </View>
+  ) : null;
+
+  const listFooter = channel ? (
+    <View style={[styles.footer, { paddingBottom: insets.bottom + Layout.spacing.lg }]}>
+      {isMember && !isAdmin ? (
+        <Pressable
+          onPress={handleLeaveChannel}
+          disabled={Boolean(actionKey)}
+          accessibilityRole="button"
+          accessibilityLabel="Покинуть канал"
+          style={({ pressed }) => [
+            styles.leaveButton,
+            { borderColor: colors.error, opacity: pressed || actionKey ? 0.6 : 1 },
+          ]}
+        >
+          {actionKey === 'leave' ? (
+            <ActivityIndicator size="small" color={colors.error} />
+          ) : (
+            <>
+              <Ionicons name="exit-outline" size={20} color={colors.error} />
+              <Text style={[styles.dangerButtonText, { color: colors.error }]}>Покинуть канал</Text>
+            </>
+          )}
+        </Pressable>
+      ) : null}
+
+      {isAdmin ? (
+        <View style={{ gap: Layout.spacing.md }}>
+          <View
+            style={[
+              styles.adminNote,
+              { backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
+            ]}
+          >
+            <Ionicons name="lock-closed-outline" size={16} color={colors.textSecondary} />
+            <Text style={[styles.adminNoteText, { color: colors.textSecondary }]}>
+              Администратор не может покинуть канал. Удалите канал или передайте права другому
+              участнику.
+            </Text>
+          </View>
+
+          <Pressable
+            onPress={handleDeleteChannel}
+            disabled={Boolean(actionKey)}
+            accessibilityRole="button"
+            accessibilityLabel="Удалить канал"
+            style={({ pressed }) => [
+              styles.deleteButton,
+              {
+                backgroundColor: colors.error + '18',
+                borderColor: colors.error + '55',
+                opacity: pressed || actionKey ? 0.6 : 1,
+              },
+            ]}
+          >
+            {actionKey === 'delete' ? (
+              <ActivityIndicator size="small" color={colors.error} />
+            ) : (
+              <>
+                <Ionicons name="trash-outline" size={20} color={colors.error} />
+                <Text style={[styles.dangerButtonText, { color: colors.error }]}>Удалить канал</Text>
+              </>
+            )}
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  ) : null;
+
+  const listEmpty = (
+    <View style={styles.emptyState}>
+      <Ionicons
+        name={isMember ? 'people-outline' : 'lock-closed-outline'}
+        size={38}
+        color={colors.textTertiary}
+      />
+      <Text style={[styles.emptyTitle, { color: colors.text }]}>
+        {isMember ? 'Пока нет подписчиков' : 'Список подписчиков недоступен'}
+      </Text>
+      <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+        {isMember
+          ? 'Подписчики появятся здесь, когда вступят в канал.'
+          : 'Список видят только участники канала.'}
+      </Text>
+    </View>
+  );
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <SafeAreaView style={{ flex: 1 }} edges={['top']}>
+        <View style={{ flex: 1, flexDirection: 'row' }}>
+          {showGlobalSidebar ? <GlobalSidebar /> : null}
+
+          <View style={styles.main}>
+            <View
+              style={[
+                styles.header,
+                { backgroundColor: colors.surface, borderBottomColor: colors.border },
+              ]}
+            >
+              <Pressable
+                onPress={() => router.back()}
+                style={styles.backButton}
+                hitSlop={12}
+                accessibilityRole="button"
+                accessibilityLabel="Назад"
+              >
+                <Ionicons name="chevron-back" size={26} color={colors.primary} />
+              </Pressable>
+              <Text style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>
+                Канал
+              </Text>
+              <Pressable
+                onPress={() => void loadChannel('refresh')}
+                disabled={refreshing || loading}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Обновить данные канала"
+                style={[styles.refreshButton, { opacity: refreshing || loading ? 0.5 : 1 }]}
+              >
+                {refreshing ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : (
+                  <Ionicons name="refresh" size={22} color={colors.primary} />
+                )}
+              </Pressable>
+            </View>
+
+            {loading && !channel ? (
+              <View style={styles.stateContainer}>
+                <ActivityIndicator size="large" color={colors.primary} />
+                <Text style={[styles.stateText, { color: colors.textSecondary }]}>
+                  Загружаем канал…
+                </Text>
+              </View>
+            ) : error && !channel ? (
+              <View style={styles.stateContainer}>
+                <Ionicons name="cloud-offline-outline" size={38} color={colors.error} />
+                <Text style={[styles.stateTitle, { color: colors.text }]}>
+                  Не удалось загрузить канал
+                </Text>
+                <Text style={[styles.stateText, { color: colors.textSecondary }]}>{error}</Text>
+                <Pressable
+                  onPress={() => void loadChannel('initial')}
+                  style={[styles.retryButton, { backgroundColor: colors.primary }]}
+                  accessibilityRole="button"
+                >
+                  <Text style={{ color: colors.onPrimary, fontWeight: Layout.fontWeight.semibold }}>
+                    Повторить
+                  </Text>
+                </Pressable>
+              </View>
+            ) : !channel ? (
+              <View style={styles.stateContainer}>
+                <Ionicons name="megaphone-outline" size={40} color={colors.textTertiary} />
+                <Text style={[styles.stateTitle, { color: colors.text }]}>Канал не найден</Text>
+                <Text style={[styles.stateText, { color: colors.textSecondary }]}>
+                  Возможно, канал был удалён или доступ к нему ограничен.
+                </Text>
+              </View>
+            ) : (
+              <KeyboardAvoidingView
+                style={{ flex: 1 }}
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+              >
+                <FlatList
+                  data={subscribers}
+                  keyExtractor={(item) => item.id}
+                  renderItem={renderSubscriber}
+                  ListHeaderComponent={listHeader}
+                  ListFooterComponent={listFooter}
+                  ListEmptyComponent={listEmpty}
+                  contentContainerStyle={[
+                    styles.listContent,
+                    { maxWidth: contentMaxWidth, width: '100%', alignSelf: 'center' },
+                  ]}
+                  keyboardShouldPersistTaps="handled"
+                  refreshing={refreshing}
+                  onRefresh={() => void loadChannel('refresh')}
+                  showsVerticalScrollIndicator={false}
+                />
+              </KeyboardAvoidingView>
+            )}
+          </View>
+        </View>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  main: {
+    flex: 1,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Layout.spacing.md,
+    height: Platform.OS === 'ios' ? 48 : 56,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  backButton: {
+    width: 36,
+  },
+  headerTitle: {
+    flex: 1,
+    fontSize: 18,
+    fontWeight: Layout.fontWeight.bold,
+  },
+  refreshButton: {
+    width: 36,
+    alignItems: 'flex-end',
+  },
+  listContent: {
+    paddingHorizontal: Layout.spacing.md,
+    paddingTop: Layout.spacing.md,
+  },
+  card: {
+    borderRadius: Layout.radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: Layout.spacing.lg,
+    marginBottom: Layout.spacing.lg,
+  },
+  channelTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.md,
+  },
+  channelTopInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  channelNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  channelName: {
+    flex: 1,
+    fontSize: 20,
+    fontWeight: Layout.fontWeight.bold,
+  },
+  channelUsername: {
+    fontSize: 13,
+    marginTop: 2,
+  },
+  channelMeta: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  infoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Layout.radius.md,
+    padding: Layout.spacing.md,
+    marginTop: Layout.spacing.md,
+  },
+  infoBannerText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  form: {
+    marginTop: Layout.spacing.sm,
+  },
+  readonlyInfo: {
+    marginTop: Layout.spacing.md,
+  },
+  readonlyDescription: {
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: Layout.fontWeight.semibold,
+    marginBottom: 6,
+    marginTop: Layout.spacing.sm,
+  },
+  input: {
+    borderRadius: Layout.radius.md,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: Platform.OS === 'web' ? 12 : 10,
+    fontSize: 15,
+  },
+  descriptionInput: {
+    minHeight: 88,
+    textAlignVertical: 'top',
+  },
+  usernameInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: Layout.radius.md,
+    paddingHorizontal: Layout.spacing.md,
+  },
+  usernamePrefix: {
+    fontSize: 15,
+    marginRight: 2,
+  },
+  usernameInput: {
+    flex: 1,
+    paddingVertical: Platform.OS === 'web' ? 12 : 10,
+    fontSize: 15,
+  },
+  fieldHint: {
+    fontSize: 11,
+    marginTop: 4,
+  },
+  formError: {
+    fontSize: 13,
+    marginTop: Layout.spacing.md,
+  },
+  saveButton: {
+    marginTop: Layout.spacing.lg,
+    borderRadius: Layout.radius.button,
+    paddingVertical: Layout.spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveButtonText: {
+    fontSize: 15,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Layout.spacing.sm,
+  },
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  subscriberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.md,
+    paddingVertical: Layout.spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  subscriberInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  subscriberName: {
+    fontSize: 15,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  subscriberUsername: {
+    fontSize: 12,
+    marginTop: 1,
+  },
+  roleBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: Layout.radius.chip,
+    marginTop: 4,
+  },
+  roleBadgeText: {
+    fontSize: 11,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  removeButton: {
+    padding: Layout.spacing.xs,
+  },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Layout.spacing.xl,
+    paddingHorizontal: Layout.spacing.lg,
+    gap: Layout.spacing.sm,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: Layout.fontWeight.semibold,
+    textAlign: 'center',
+  },
+  emptyText: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    maxWidth: 300,
+  },
+  footer: {
+    marginTop: Layout.spacing.lg,
+    gap: Layout.spacing.md,
+  },
+  leaveButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Layout.spacing.sm,
+    padding: Layout.spacing.md,
+    borderRadius: Layout.radius.chip,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  adminNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Layout.spacing.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Layout.radius.md,
+    padding: Layout.spacing.md,
+  },
+  adminNoteText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  deleteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Layout.spacing.sm,
+    padding: Layout.spacing.md,
+    borderRadius: Layout.radius.chip,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  dangerButtonText: {
+    fontSize: 15,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  errorBanner: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Layout.radius.md,
+    padding: Layout.spacing.md,
+    marginBottom: Layout.spacing.sm,
+  },
+  stateContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Layout.spacing.xl,
+    paddingHorizontal: Layout.spacing.lg,
+    gap: Layout.spacing.sm,
+  },
+  stateTitle: {
+    fontSize: 17,
+    fontWeight: Layout.fontWeight.semibold,
+    textAlign: 'center',
+    marginTop: Layout.spacing.xs,
+  },
+  stateText: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+    maxWidth: 320,
+  },
+  retryButton: {
+    marginTop: Layout.spacing.md,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingVertical: Layout.spacing.sm,
+    borderRadius: Layout.radius.chip,
+  },
+});

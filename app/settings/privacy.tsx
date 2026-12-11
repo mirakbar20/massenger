@@ -21,6 +21,9 @@ export default function PrivacySettingsScreen() {
   const { appLock, biometricLock, hasPinCode, setSetting } = useSettingsStore();
   
   const [lastSeen, setLastSeen] = useState<'all' | 'contacts' | 'none'>(profile?.privacySettings?.lastSeen || 'all');
+  const [whoCanMessage, setWhoCanMessage] = useState<'all' | 'contacts' | 'none'>(profile?.privacySettings?.whoCanMessage || 'all');
+  const [groupInvites, setGroupInvites] = useState<'all' | 'contacts' | 'none'>(profile?.privacySettings?.groupInvites || 'all');
+  const [whoCanCall, setWhoCanCall] = useState<'all' | 'contacts' | 'none'>(profile?.privacySettings?.whoCanCall || 'all');
   const [hasBiometric, setHasBiometric] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
@@ -130,15 +133,41 @@ export default function PrivacySettingsScreen() {
     ]);
   };
 
-  const handleSelectLastSeen = async (value: 'all' | 'contacts' | 'none') => {
-    setLastSeen(value);
+  const savePrivacy = async (patch: {
+    lastSeen?: 'all' | 'contacts' | 'none';
+    groupInvites?: 'all' | 'contacts' | 'none';
+    whoCanMessage?: 'all' | 'contacts' | 'none';
+    whoCanCall?: 'all' | 'contacts' | 'none';
+  }) => {
     await updateProfile({
       privacySettings: {
-        lastSeen: value,
-        groupInvites: profile?.privacySettings?.groupInvites || 'all',
+        lastSeen: patch.lastSeen ?? lastSeen,
+        groupInvites: patch.groupInvites ?? groupInvites,
+        whoCanMessage: patch.whoCanMessage ?? whoCanMessage,
+        whoCanCall: patch.whoCanCall ?? whoCanCall,
         readReceipts: profile?.privacySettings?.readReceipts ?? true,
       },
     });
+  };
+
+  const handleSelectLastSeen = async (value: 'all' | 'contacts' | 'none') => {
+    setLastSeen(value);
+    await savePrivacy({ lastSeen: value });
+  };
+
+  const handleSelectWhoCanMessage = async (value: 'all' | 'contacts' | 'none') => {
+    setWhoCanMessage(value);
+    await savePrivacy({ whoCanMessage: value });
+  };
+
+  const handleSelectGroupInvites = async (value: 'all' | 'contacts' | 'none') => {
+    setGroupInvites(value);
+    await savePrivacy({ groupInvites: value });
+  };
+
+  const handleSelectWhoCanCall = async (value: 'all' | 'contacts' | 'none') => {
+    setWhoCanCall(value);
+    await savePrivacy({ whoCanCall: value });
   };
 
   // Expandable option row: tap to open the list of values, tap a value to save
@@ -209,6 +238,24 @@ export default function PrivacySettingsScreen() {
             value={lastSeen}
             options={{ 'all': 'Все', 'contacts': 'Мои контакты', 'none': 'Никто' }}
             onSelect={handleSelectLastSeen}
+          />
+          <OptionRow
+            title="Кто может писать"
+            value={whoCanMessage}
+            options={{ 'all': 'Все', 'contacts': 'Мои контакты', 'none': 'Никто' }}
+            onSelect={handleSelectWhoCanMessage}
+          />
+          <OptionRow
+            title="Кто может добавлять в группы"
+            value={groupInvites}
+            options={{ 'all': 'Все', 'contacts': 'Мои контакты', 'none': 'Никто' }}
+            onSelect={handleSelectGroupInvites}
+          />
+          <OptionRow
+            title="Кто может звонить"
+            value={whoCanCall}
+            options={{ 'all': 'Все', 'contacts': 'Мои контакты', 'none': 'Никто' }}
+            onSelect={handleSelectWhoCanCall}
           />
         </View>
 

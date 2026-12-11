@@ -15,6 +15,7 @@ subscription and usage tables come from `202612090010_billing.sql`.
 
 ```bash
 supabase functions deploy billing-checkout
+supabase functions deploy billing-portal
 supabase functions deploy billing-webhook --no-verify-jwt
 ```
 
@@ -68,7 +69,7 @@ is idempotent, and upserts `workspace_subscriptions` via the service role.
 
 ## Known limitations
 
-- Downgrade to Free requires a cancellation/billing-portal flow (not built yet).
+- Downgrade to Free is done through the Stripe Billing Portal (illing-portal); plan changes land via webhooks.
 - One subscription row per workspace; concurrent subscriptions are last-event-wins.
 - `current_period_end` is set by subscription events, not checkout completion.
 - No Stripe sandbox test has been run from this workspace.

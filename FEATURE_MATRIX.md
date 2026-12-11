@@ -21,6 +21,7 @@
 | Статусы pending/sent/delivered/read | ✅ | MessageBubble + `markOwnMessagesRead` |
 | Индикатор «печатает…» | ✅ | `useChatRealtime` |
 | Присутствие/last seen | ✅ | presence heartbeat + privacy |
+| Кто может писать/звать/добавлять | ✅ | privacy settings + user_allows_privacy enforcement в DM/группах/звонках |
 | Архив/закреп/mute | ✅ | `chat_participants.is_archived/is_pinned/is_muted` |
 | Папки чатов | ✅ | `chat_folders` + settings |
 | Черновики | ✅ | `drafts` в store |
@@ -32,7 +33,7 @@
 | E2EE группы | 🟡 | создание, ключи, ротация, история, safety number, QR-сканер; доверенные устройства позже |
 | Мультиустройство/история на новом устройстве | 🔴 | нет синхронизации ключей/истории |
 | Исчезающие сообщения | 🟡 | chrono/капсулы, не полноценный TTL |
-| Каналы | 🟡 | MVP: создание, discovery, подписка, admin-only посты; комментариев нет |
+| Каналы | 🟡 | MVP: discovery, создание, подписка, admin-only посты, управление/выход/удаление; комментариев нет |
 | Боты/runtime | 🔴 | BotFather пишет команды, исполнения нет |
 
 ## Calls / voice
@@ -81,8 +82,8 @@
 
 | Feature | Status | Gap |
 |---|---|---|
-| Workspace + роли | 🟡 | workspaces/members/invites + switcher + settings screen; SSO/SCIM позже |
-| Биллинг/подписки/entitlements | 🟡 | plans/subscriptions/usage + Stripe checkout/webhook foundation; нужны ключи; storage metering позже |
+| Workspace + роли | 🟡 | workspaces/members/invites + switcher + settings + audit + moderation queue; SSO/SCIM позже |
+| Биллинг/подписки/entitlements | 🟡 | plans/subscriptions/usage + Stripe checkout/webhook/portal; нужны ключи; storage metering позже |
 | Админ-панель/аудит | 🟡 | audit-триггеры есть, UI нет |
 | Каналы/сообщества | 🔴 | нет |
 | Маркетплейс/боты | 🔴 | нет |

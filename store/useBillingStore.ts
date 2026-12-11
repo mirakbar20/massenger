@@ -18,16 +18,23 @@ export interface CheckoutResult {
   notConfigured: boolean;
 }
 
+export interface PortalResult {
+  url: string | null;
+  error: string | null;
+  notConfigured: boolean;
+}
+
 interface BillingState {
   billing: WorkspaceBilling | null;
   isLoading: boolean;
   error: string | null;
   fetchBilling: (workspaceId: string) => Promise<WorkspaceBilling | null>;
   startCheckout: (workspaceId: string, planId: string) => Promise<CheckoutResult>;
+  openBillingPortal: (workspaceId: string) => Promise<PortalResult>;
   reset: () => void;
 }
 
-const checkoutErrorMessage = async (error: any): Promise<{ status: number; message: string }> => {
+const billingErrorMessage = async (error: any, fallback: string): Promise<{ status: number; message: string }> => {
   const response = error?.context;
   if (response && typeof response.clone === 'function') {
     try {
@@ -35,7 +42,7 @@ const checkoutErrorMessage = async (error: any): Promise<{ status: number; messa
       const message = typeof payload?.error === 'string' ? payload.error.trim() : '';
       return {
         status: typeof response.status === 'number' ? response.status : 0,
-        message: message || 'Checkout is not available right now.',
+        message: message || fallback,
       };
     } catch {
       // Non-JSON responses fall back to the generic error below.
@@ -45,9 +52,7 @@ const checkoutErrorMessage = async (error: any): Promise<{ status: number; messa
   return {
     status: typeof response?.status === 'number' ? response.status : 0,
     message:
-      typeof error?.message === 'string' && error.message
-        ? error.message
-        : 'Checkout is not available right now.',
+      typeof error?.message === 'string' && error.message ? error.message : fallback,
   };
 };
 
@@ -96,7 +101,7 @@ export const useBillingStore = create<BillingState>()((set) => ({
       });
 
       if (error) {
-        const failure = await checkoutErrorMessage(error);
+        const failure = await billingErrorMessage(error, 'Checkout is not available right now.');
         return { url: null, error: failure.message, notConfigured: failure.status === 503 };
       }
 
@@ -110,6 +115,36 @@ export const useBillingStore = create<BillingState>()((set) => ({
       return {
         url: null,
         error: error?.message || 'Checkout is not available right now.',
+        notConfigured: false,
+      };
+    }
+  },
+
+  openBillingPortal: async (workspaceId) => {
+    if (!workspaceId) {
+      return { url: null, error: 'Workspace is required.', notConfigured: false };
+    }
+
+    try {
+      const { data, error } = await supabase.functions.invoke('billing-portal', {
+        body: { workspaceId },
+      });
+
+      if (error) {
+        const failure = await billingErrorMessage(error, 'Billing portal is not available right now.');
+        return { url: null, error: failure.message, notConfigured: failure.status === 503 };
+      }
+
+      const url = typeof data?.url === 'string' && data.url ? data.url : null;
+      if (!url) {
+        return { url: null, error: 'Billing portal is not available right now.', notConfigured: false };
+      }
+
+      return { url, error: null, notConfigured: false };
+    } catch (error: any) {
+      return {
+        url: null,
+        error: error?.message || 'Billing portal is not available right now.',
         notConfigured: false,
       };
     }

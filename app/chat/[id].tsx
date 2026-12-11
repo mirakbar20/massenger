@@ -1025,7 +1025,11 @@ export default function ChatRoomScreen() {
           </Pressable>
           
           <Pressable style={styles.headerInfo} onPress={() => {
-            if (isSavedChat || chat.isChannel) return;
+            if (isSavedChat) return;
+            if (chat.isChannel) {
+              router.push(`/channel/${chat.id}` as any);
+              return;
+            }
             chat.isGroup ? setIsGroupSettingsVisible(true) : setIsProfileVisible(true);
           }}>
             <Avatar uri={avatar} name={name || ''} size="sm" />

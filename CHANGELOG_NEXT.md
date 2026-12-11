@@ -1,3 +1,13 @@
+## 2026-12-11 — channel management, moderation queue, billing portal
+
+- Channels: update name/username/description/avatar, remove subscribers, leave/delete channel via RPCs; settings screen and header link.
+- Workspace moderation: reports carry workspace_id; admins get a real queue with status updates (update_report_status).
+- Billing: illing-portal deployed and “Управлять подпиской” opens Stripe Billing Portal for paid plans.
+- Privacy enforcement: who can message / add to groups / call is stored and enforced server-side for DMs, group creation and calls.
+## 2026-12-11 — privacy enforcement and billing portal
+
+- Privacy settings now include who can message, add to groups, and call; server enforcement checks contacts and blocks DM/group/call creation accordingly.
+- Added illing-portal Edge Function and “Управлять подпиской” for paid workspaces; Stripe Billing Portal handles cancellation/downgrade via existing webhooks.
 ## 2026-12-11 — channels MVP, Stripe checkout, QR scanner
 
 - Channels MVP: public discovery via list_public_channels, create channel, idempotent join, admin-only posting, channel-aware chat header/composer and sidebar entry.

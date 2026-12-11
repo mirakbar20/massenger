@@ -35,11 +35,13 @@ export default function WorkspaceBillingScreen() {
   const workspaceId = typeof params.id === 'string' ? params.id : activeWorkspaceId || '';
   const activeWorkspace = workspaces.find((workspace) => workspace.id === workspaceId);
   const canManageBilling = !activeWorkspace || activeWorkspace.role === 'owner' || activeWorkspace.role === 'admin';
-  const { billing, isLoading, error, fetchBilling, startCheckout } = useBillingStore();
+  const { billing, isLoading, error, fetchBilling, startCheckout, openBillingPortal } = useBillingStore();
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [plansLoading, setPlansLoading] = useState(true);
   const [checkoutPlanId, setCheckoutPlanId] = useState<string | null>(null);
+  const [portalLoading, setPortalLoading] = useState(false);
   const awaitingCheckoutReturn = useRef(false);
+  const awaitingPortalReturn = useRef(false);
   const checkoutNoticeShown = useRef(false);
 
   useEffect(() => {
@@ -49,9 +51,16 @@ export default function WorkspaceBillingScreen() {
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active' || !awaitingCheckoutReturn.current) return;
-      awaitingCheckoutReturn.current = false;
-      if (workspaceId) void fetchBilling(workspaceId);
+      if (state !== 'active') return;
+      if (awaitingCheckoutReturn.current) {
+        awaitingCheckoutReturn.current = false;
+        if (workspaceId) void fetchBilling(workspaceId);
+        return;
+      }
+      if (awaitingPortalReturn.current) {
+        awaitingPortalReturn.current = false;
+        if (workspaceId) void fetchBilling(workspaceId);
+      }
     });
     return () => subscription.remove();
   }, [workspaceId, fetchBilling]);
@@ -94,7 +103,7 @@ export default function WorkspaceBillingScreen() {
     if (plan.id === 'free') {
       platformAlert(
         plan.name,
-        'Переход на Free выполняется через отмену платной подписки у платёжного провайдера.',
+        'Переход на Free выполняется через отмену платной подписки в разделе «Управлять подпиской».',
       );
       return;
     }
@@ -129,8 +138,59 @@ export default function WorkspaceBillingScreen() {
     }
   };
 
+  const openPortal = async () => {
+    if (!canManageBilling) {
+      platformAlert('Недостаточно прав', 'Управлять подпиской может только владелец или админ workspace.');
+      return;
+    }
+    if (!workspaceId) {
+      platformAlert('Тариф', 'Не выбран активный workspace.');
+      return;
+    }
+    if (portalLoading) return;
+
+    setPortalLoading(true);
+    try {
+      const result = await openBillingPortal(workspaceId);
+      if (result.url) {
+        awaitingPortalReturn.current = true;
+        try {
+          await Linking.openURL(result.url);
+        } catch {
+          awaitingPortalReturn.current = false;
+          platformAlert('Подписка', 'Не удалось открыть управление подпиской.');
+        }
+        return;
+      }
+      if (result.notConfigured) {
+        platformAlert(
+          'Управление подпиской недоступно',
+          'Платёжный провайдер не настроен на сервере. Управление подпиской станет доступно после настройки Stripe.',
+        );
+        return;
+      }
+      if (result.error === 'No billing customer for this workspace') {
+        platformAlert(
+          'Управление подпиской недоступно',
+          'Для этого workspace ещё нет платёжного клиента. Сначала оформите платную подписку.',
+        );
+        return;
+      }
+      platformAlert(
+        'Управление подпиской недоступно',
+        result.error || 'Не удалось открыть управление подпиской. Попробуйте позже.',
+      );
+    } finally {
+      setPortalLoading(false);
+    }
+  };
+
   const aiUsed = billing?.usage?.ai_actions || 0;
   const aiLimit = billing?.limits?.ai_actions || 0;
+  const canOpenPortal =
+    canManageBilling &&
+    (billing?.planId || 'free') !== 'free' &&
+    ['active', 'trialing', 'past_due'].includes(billing?.status || '');
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
@@ -187,6 +247,25 @@ export default function WorkspaceBillingScreen() {
                   />
                 </View>
               </View>
+
+              {canOpenPortal && (
+                <Pressable
+                  onPress={() => {
+                    void openPortal();
+                  }}
+                  disabled={portalLoading}
+                  style={[
+                    styles.manageBtn,
+                    { borderColor: colors.primary, opacity: portalLoading ? 0.6 : 1 },
+                  ]}
+                >
+                  {portalLoading ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <Text style={[styles.manageText, { color: colors.primary }]}>Управлять подпиской</Text>
+                  )}
+                </Pressable>
+              )}
             </View>
 
             <Text style={[styles.sectionTitle, { color: colors.text }]}>Планы</Text>
@@ -293,6 +372,15 @@ const styles = StyleSheet.create({
   usageValue: { fontSize: 12 },
   progressTrack: { height: 8, borderRadius: 4, overflow: 'hidden' },
   progressFill: { height: '100%', borderRadius: 4 },
+  manageBtn: {
+    marginTop: Layout.spacing.lg,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  manageText: { fontSize: 13, fontWeight: Layout.fontWeight.semibold },
   sectionTitle: { fontSize: 16, fontWeight: Layout.fontWeight.bold, marginTop: Layout.spacing.xl, marginBottom: Layout.spacing.sm },
   planCard: { borderWidth: 1, borderRadius: Layout.radius.lg, padding: Layout.spacing.lg, marginBottom: Layout.spacing.md },
   planHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },

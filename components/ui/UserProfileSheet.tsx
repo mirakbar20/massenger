@@ -22,6 +22,7 @@ import { fetchChatMediaCounts, type ChatMediaCounts } from '@/lib/chatMediaGalle
 import { useAuthStore } from '@/store/useAuthStore';
 import { useChatStore } from '@/store/useChatStore';
 import { useCallStore } from '@/store/useCallStore';
+import { useOrgStore } from '@/store/useOrgStore';
 import { pluralRu } from '@/utils';
 import { router } from 'expo-router';
 import { platformAlert } from '@/lib/platformAlert';
@@ -285,6 +286,7 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
         reporter_id: currentUser?.id,
         reported_user_id: userId,
         chat_id: chatId || null,
+        workspace_id: useOrgStore.getState().activeWorkspaceId,
         reason,
         status: 'open',
       });

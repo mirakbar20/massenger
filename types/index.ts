@@ -33,6 +33,8 @@ export interface User {
   privacySettings?: {
     lastSeen: 'all' | 'contacts' | 'none';
     groupInvites: 'all' | 'contacts' | 'none';
+    whoCanMessage?: 'all' | 'contacts' | 'none';
+    whoCanCall?: 'all' | 'contacts' | 'none';
     readReceipts: boolean;
   };
 }
