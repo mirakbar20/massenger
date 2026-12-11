@@ -243,6 +243,7 @@ serve(async (req) => {
   try {
     switch (event.type) {
       case 'checkout.session.completed':
+      case 'checkout.session.async_payment_succeeded':
         await handleCheckoutCompleted(admin, event.data.object);
         break;
       case 'customer.subscription.created':

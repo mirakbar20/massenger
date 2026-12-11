@@ -31,7 +31,10 @@ export default function WorkspaceBillingScreen() {
   const { colors } = useAppTheme();
   const params = useLocalSearchParams<{ id?: string; checkout?: string }>();
   const activeWorkspaceId = useOrgStore((state) => state.activeWorkspaceId);
+  const workspaces = useOrgStore((state) => state.workspaces);
   const workspaceId = typeof params.id === 'string' ? params.id : activeWorkspaceId || '';
+  const activeWorkspace = workspaces.find((workspace) => workspace.id === workspaceId);
+  const canManageBilling = !activeWorkspace || activeWorkspace.role === 'owner' || activeWorkspace.role === 'admin';
   const { billing, isLoading, error, fetchBilling, startCheckout } = useBillingStore();
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [plansLoading, setPlansLoading] = useState(true);
@@ -80,6 +83,10 @@ export default function WorkspaceBillingScreen() {
   }, []);
 
   const requestPlan = async (plan: PlanRow) => {
+    if (!canManageBilling) {
+      platformAlert('Недостаточно прав', 'Менять тариф может только владелец или админ workspace.');
+      return;
+    }
     if (!workspaceId) {
       platformAlert('Тариф', 'Не выбран активный workspace.');
       return;
@@ -207,6 +214,8 @@ export default function WorkspaceBillingScreen() {
                       <View style={[styles.currentPill, { backgroundColor: colors.primary }]}>
                         <Text style={styles.currentPillText}>Текущий</Text>
                       </View>
+                    ) : !canManageBilling ? (
+                      <Text style={{ color: colors.textTertiary, fontSize: 11 }}>Только админ</Text>
                     ) : (
                       <Pressable
                         style={[

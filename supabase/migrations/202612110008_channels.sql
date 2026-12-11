@@ -63,7 +63,7 @@ BEGIN
 
     ALTER TABLE public.chats DROP CONSTRAINT IF EXISTS chats_type_check;
     ALTER TABLE public.chats ADD CONSTRAINT chats_type_check
-      CHECK (type::text IN ('dm', 'group', 'channel'));
+      CHECK (type::text IN ('dm', 'group', 'channel', 'server_channel'));
   END IF;
 END;
 $$;
