@@ -2,8 +2,8 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '@/lib/supabase';
-import { encryptMessage, decryptMessage, encryptWithKey, decryptWithKey, type EncryptedData } from '@/lib/crypto';
-import { getPrivateKey, getPublicKeyFromServer, getSessionKey } from '@/lib/keyStorage';
+import { encryptMessage, decryptMessage, encryptWithKey, decryptWithKey, generateGroupKey, encryptGroupKeyForUser, decryptGroupKeyForUser, type EncryptedData } from '@/lib/crypto';
+import { getPrivateKey, getPublicKeyFromServer, getSessionKey, saveSessionKey, saveSessionKeyToServer, getEncryptedSessionKey } from '@/lib/keyStorage';
 import { uploadChatMedia } from '@/lib/chatMedia';
 import { isChatMediaUrl, registerChatMedia } from '@/lib/chatMediaUrl';
 import {
@@ -306,6 +306,91 @@ async function createDecryptionContext(
 }
 
 /** Единый конвертер строки messages → Message (с расшифровкой, если нужно). */
+/**
+ * Ensure a symmetric group key exists and is distributed (wrapped per member)
+ * before the first encrypted group send. Returns null when a member has no
+ * public key — group E2EE then fails closed instead of storing plaintext.
+ */
+async function ensureGroupSessionKey(chat: Chat, senderId: string): Promise<string | null> {
+  const existing = await getSessionKey(chat.id, senderId);
+  if (existing) return existing;
+
+  const senderPrivateKey = await getPrivateKey(senderId);
+  if (!senderPrivateKey) return null;
+
+  const participants = chat.participants.filter((participant) => Boolean(participant.id));
+  if (participants.length === 0) return null;
+
+  const publicKeys = await Promise.all(
+    participants.map(async (participant) => ({
+      id: participant.id,
+      key: await getPublicKeyFromServer(participant.id),
+    })),
+  );
+  if (publicKeys.some((entry) => !entry.key)) return null;
+
+  const groupKey = generateGroupKey();
+  await saveSessionKey(chat.id, senderId, groupKey);
+
+  for (const entry of publicKeys) {
+    try {
+      const wrapped = await encryptGroupKeyForUser(groupKey, entry.key as string, senderPrivateKey);
+      await saveSessionKeyToServer(
+        chat.id,
+        entry.id,
+        JSON.stringify({ ...wrapped, senderId }),
+      );
+    } catch (error) {
+      if (__DEV__) console.warn('[GroupE2EE] Failed to distribute key:', entry.id, error);
+    }
+  }
+
+  return groupKey;
+}
+
+/** Unwrap a group key from the server for the current member (multi-device). */
+async function unlockGroupSessionKey(
+  chatId: string,
+  currentUserId: string,
+  privateKey: string | null,
+): Promise<string | null> {
+  if (!privateKey) return null;
+  const raw = await getEncryptedSessionKey(chatId, currentUserId);
+  if (!raw) return null;
+
+  try {
+    const wrapped = JSON.parse(raw) as EncryptedData & { senderId?: string };
+    let senderIds: string[] = wrapped.senderId ? [wrapped.senderId] : [];
+    if (!wrapped.senderId) {
+      // Legacy rows do not carry the wrapping sender; try every participant.
+      const { data } = await supabase
+        .from('chat_participants')
+        .select('user_id')
+        .eq('chat_id', chatId)
+        .neq('user_id', currentUserId);
+      senderIds = (data || []).map((row: any) => row.user_id);
+    }
+
+    for (const senderId of senderIds) {
+      if (!senderId) continue;
+      const senderPublicKey = await getPublicKeyFromServer(senderId);
+      if (!senderPublicKey) continue;
+      try {
+        const groupKey = await decryptGroupKeyForUser(wrapped, senderPublicKey, privateKey);
+        if (groupKey) {
+          await saveSessionKey(chatId, currentUserId, groupKey);
+          return groupKey;
+        }
+      } catch {
+        // Wrong wrapping sender; try the next one.
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 async function formatMessageRecord(
   record: any,
   currentUserId: string,
@@ -325,9 +410,13 @@ async function formatMessageRecord(
       if (context?.isGroup) {
         // Групповой секретный чат использует симметричный ключ, выданный
         // каждому участнику. ECDH с одним участником здесь не подходит.
-        const groupKey = context?.groupKey !== undefined
+        let groupKey = context?.groupKey !== undefined
           ? context.groupKey
           : await getSessionKey(record.chat_id, currentUserId);
+        if (!groupKey) {
+          groupKey = await unlockGroupSessionKey(record.chat_id, currentUserId, privateKey);
+        }
+        if (context) context.groupKey = groupKey;
         text = groupKey
           ? await decryptWithKey(encryptedData, groupKey)
           : '🔒 Групповой ключ недоступен на этом устройстве';
@@ -1970,9 +2059,9 @@ export const useChatStore = create<ChatState>()(
           if (chat.isGroup) {
             // Групповое шифрование — симметричный ключ чата. Шифровать только
             // на первого участника (как раньше) нельзя: остальные не прочтут.
-            const groupKey = await getSessionKey(chatId, senderId);
+            const groupKey = await ensureGroupSessionKey(chat, senderId);
             if (!groupKey) {
-              throw new Error('Для этого группового чата не настроен ключ шифрования.');
+              throw new Error('Не удалось настроить групповой ключ: у одного из участников нет публичного ключа.');
             }
             encrypted = await encryptWithKey(content, groupKey);
           } else {

@@ -2,6 +2,12 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-11 — group E2EE key distribution
+
+- Encrypted group chats now generate a symmetric key, wrap it for every participant with their public key, and store it through a membership-checked RPC.
+- Recipients unwrap the key on demand (including on a new device) and cache it locally; missing participant keys fail closed instead of storing plaintext.
+- Key rotation on membership changes is still a follow-up.
+
 ## 2026-12-10 — widget plan limit
 
 - Team Hub reads the workspace plan and blocks enabling more widgets than the plan allows; the settings sheet shows visible/limit and the current plan.

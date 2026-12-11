@@ -116,11 +116,13 @@ export async function getSessionKey(chatId: string, userId: string): Promise<str
 // Save session key to server
 export async function saveSessionKeyToServer(chatId: string, userId: string, encryptedKey: string): Promise<void> {
   try {
-    const { error } = await supabase
-      .from('chat_participants')
-      .update({ encrypted_session_key: encryptedKey })
-      .eq('chat_id', chatId)
-      .eq('user_id', userId);
+    // Wrapped group keys must be writable for other participants, which RLS
+    // forbids directly. The SECURITY DEFINER RPC verifies chat membership.
+    const { error } = await supabase.rpc('set_group_session_key', {
+      p_chat_id: chatId,
+      p_user_id: userId,
+      p_key: encryptedKey,
+    });
     if (error) throw error;
   } catch (error) {
     if (__DEV__) console.error('[KeyStorage] Failed to save session key to server:', error);
