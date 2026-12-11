@@ -15,7 +15,7 @@
 | Пересылка (одно сообщение) | ✅ | offline outbox, `forwardMessage` |
 | Пересылка нескольких сообщений | 🔴 | мультивыбора нет |
 | Фото/видео/файлы/голос/GIF/стикеры | ✅ | private `chat-media` + signed URL |
-| Альбомы и редактор фото | 🔴 | одиночный picker, без редактора |
+| Альбомы и редактор фото | 🟡 | мультивыбор до 10 фото + камера; группировки в альбом и редактора нет |
 | Видео-миниатюры | 🔴 | нет генерации poster |
 | Офлайн-очередь и retry | ✅ | `pendingMutations`, `processQueue` |
 | Статусы pending/sent/delivered/read | ✅ | MessageBubble + `markOwnMessagesRead` |

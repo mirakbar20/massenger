@@ -2,6 +2,11 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-11 — multi-image selection and camera
+
+- Photo picker now supports up to 10 images at once and sends each as an attachment.
+- Added an in-app “Камера” option with camera permission handling.
+
 ## 2026-12-11 — group E2EE key distribution
 
 - Encrypted group chats now generate a symmetric key, wrap it for every participant with their public key, and store it through a membership-checked RPC.

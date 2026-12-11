@@ -185,6 +185,24 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: false,
+      allowsMultipleSelection: true,
+      selectionLimit: 10,
+      quality: 0.9,
+    });
+    if (!res.canceled && res.assets.length > 0) {
+      res.assets.forEach((asset) => onSend(asset.uri, true, 'image'));
+      setShowAttachmentMenu(false);
+    }
+  };
+
+  const handleTakePhoto = async () => {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') {
+      platformAlert('Камера недоступна', 'Разрешите доступ к камере в настройках устройства.');
+      return;
+    }
+    const res = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
       quality: 0.9,
     });
     if (!res.canceled && res.assets[0]) {
@@ -364,6 +382,10 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
           <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={handlePickImage}>
             <Ionicons name="images-outline" size={21} color={colors.primary} />
             <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Фото</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={handleTakePhoto}>
+            <Ionicons name="camera-outline" size={21} color={colors.primary} />
+            <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Камера</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={handlePickFile}>
             <Ionicons name="document-attach-outline" size={21} color={colors.primary} />
