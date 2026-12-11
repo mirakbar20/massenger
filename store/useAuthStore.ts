@@ -45,7 +45,7 @@ interface AuthState {
   isInitialized: boolean;
   setSession: (session: Session | null) => void;
   setProfile: (profile: AppUser | null) => void;
-  updateProfile: (updates: Partial<AppUser>) => Promise<void>;
+  updateProfile: (updates: Partial<AppUser>) => Promise<boolean>;
   signOut: () => Promise<void>;
 }
 
@@ -139,7 +139,7 @@ export const useAuthStore = create<AuthState>()(
   setProfile: (profile) => set({ profile }),
   updateProfile: async (updates) => {
     const { profile, user } = get();
-    if (!user || !profile) return;
+    if (!user || !profile) return false;
 
     const dbUpdates: any = { id: user.id };
     if (updates.name !== undefined) dbUpdates.full_name = updates.name;
@@ -166,7 +166,8 @@ export const useAuthStore = create<AuthState>()(
 
       if (error) {
         if (__DEV__) console.error('[Profile] DB Error:', error.message);
-        return;
+        set({ profile });
+        return false;
       }
 
       if (__DEV__) console.log('[Profile] DB Result:', JSON.stringify(data));
@@ -191,7 +192,10 @@ export const useAuthStore = create<AuthState>()(
       });
     } catch (err) {
       if (__DEV__) console.error('[Profile] Error:', err);
+      set({ profile });
+      return false;
     }
+    return true;
   },
   signOut: async () => {
     const currentUser = get().user;

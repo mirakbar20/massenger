@@ -52,6 +52,7 @@ Events:
 
 - `checkout.session.completed`
 - `checkout.session.async_payment_succeeded`
+- `checkout.session.async_payment_failed`
 - `customer.subscription.created`
 - `customer.subscription.updated`
 - `customer.subscription.deleted`
@@ -70,7 +71,7 @@ is idempotent, and upserts `workspace_subscriptions` via the service role.
 ## Known limitations
 
 - Downgrade to Free is done through the Stripe Billing Portal (illing-portal); plan changes land via webhooks.
-- One subscription row per workspace; concurrent subscriptions are last-event-wins.
+- One subscription row per workspace; event IDs are deduped and `last_event_created` prevents stale/out-of-order events from overwriting newer state.
 - `current_period_end` is set by subscription events, not checkout completion.
 - No Stripe sandbox test has been run from this workspace.
 - The non-admin billing screen shows “Только админ”; the server also enforces

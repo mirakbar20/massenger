@@ -101,7 +101,25 @@ const findSubscriptionByProviderId = async (admin: AdminClient, providerSubscrip
   return data;
 };
 
-const handleCheckoutCompleted = async (admin: AdminClient, rawSession: unknown) => {
+const isStaleEvent = async (
+  admin: AdminClient,
+  workspaceId: string,
+  eventCreated: number,
+): Promise<boolean> => {
+  const { data, error } = await admin
+    .from('workspace_subscriptions')
+    .select('last_event_created')
+    .eq('workspace_id', workspaceId)
+    .maybeSingle();
+  if (error) throw error;
+  return Boolean(data && Number(data.last_event_created || 0) > eventCreated);
+};
+
+const handleCheckoutCompleted = async (
+  admin: AdminClient,
+  rawSession: unknown,
+  eventCreated: number,
+) => {
   const session = asObject(rawSession);
   const metadata = asObject(session.metadata);
   const workspaceId =
@@ -109,13 +127,19 @@ const handleCheckoutCompleted = async (admin: AdminClient, rawSession: unknown) 
   const planId = asPlanId(metadata.plan_id);
 
   if (!workspaceId || !planId || planId === 'free') return;
+  if (session.payment_status !== 'paid' && session.payment_status !== 'no_payment_required') {
+    // Do not grant paid limits before money is actually captured.
+    return;
+  }
   if (!(await planExists(admin, planId))) return;
+  if (await isStaleEvent(admin, workspaceId, eventCreated)) return;
 
   const row: Record<string, unknown> = {
     workspace_id: workspaceId,
     plan_id: planId,
-    status: session.payment_status === 'unpaid' ? 'past_due' : 'active',
+    status: 'active',
     provider: 'stripe',
+    last_event_created: eventCreated,
     updated_at: new Date().toISOString(),
   };
 
@@ -140,10 +164,42 @@ const handleCheckoutCompleted = async (admin: AdminClient, rawSession: unknown) 
   }
 };
 
+const handleCheckoutFailed = async (
+  admin: AdminClient,
+  rawSession: unknown,
+  eventCreated: number,
+) => {
+  const session = asObject(rawSession);
+  const metadata = asObject(session.metadata);
+  const workspaceId =
+    asUuid(session.client_reference_id) ?? asUuid(metadata.workspace_id);
+  if (!workspaceId) return;
+
+  const { data: existing, error: lookupError } = await admin
+    .from('workspace_subscriptions')
+    .select('workspace_id, last_event_created')
+    .eq('workspace_id', workspaceId)
+    .maybeSingle();
+  if (lookupError) throw lookupError;
+  if (!existing) return;
+  if (Number(existing.last_event_created || 0) > eventCreated) return;
+
+  const { error } = await admin
+    .from('workspace_subscriptions')
+    .update({
+      status: 'past_due',
+      last_event_created: eventCreated,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('workspace_id', workspaceId);
+  if (error) throw error;
+};
+
 const handleSubscriptionEvent = async (
   admin: AdminClient,
   eventType: string,
   rawSubscription: unknown,
+  eventCreated: number,
 ) => {
   const subscription = asObject(rawSubscription);
   const subscriptionId = typeof subscription.id === 'string' ? subscription.id : null;
@@ -160,6 +216,7 @@ const handleSubscriptionEvent = async (
   }
 
   if (!workspaceId) return;
+  if (await isStaleEvent(admin, workspaceId, eventCreated)) return;
 
   const status = mapSubscriptionStatus(subscription.status);
   const canceled = eventType === 'customer.subscription.deleted' || status === 'canceled';
@@ -179,6 +236,7 @@ const handleSubscriptionEvent = async (
     status,
     provider: 'stripe',
     provider_subscription_id: subscriptionId,
+    last_event_created: eventCreated,
     updated_at: new Date().toISOString(),
   };
 
@@ -240,22 +298,42 @@ serve(async (req) => {
 
   const admin = createClient(supabaseUrl, serviceRoleKey);
 
+  const eventId = typeof event.id === 'string' ? event.id : null;
+  if (!eventId) return json({ error: 'Invalid payload' }, 400);
+  const eventCreated = typeof event.created === 'number' ? event.created : 0;
+
   try {
+    const { error: eventError } = await admin.from('billing_webhook_events').insert({
+      event_id: eventId,
+      event_type: event.type,
+      event_created: eventCreated,
+    });
+    if (eventError) {
+      if ((eventError as { code?: string }).code === '23505') {
+        return json({ received: true });
+      }
+      throw eventError;
+    }
+
     switch (event.type) {
       case 'checkout.session.completed':
       case 'checkout.session.async_payment_succeeded':
-        await handleCheckoutCompleted(admin, event.data.object);
+        await handleCheckoutCompleted(admin, event.data.object, eventCreated);
+        break;
+      case 'checkout.session.async_payment_failed':
+        await handleCheckoutFailed(admin, event.data.object, eventCreated);
         break;
       case 'customer.subscription.created':
       case 'customer.subscription.updated':
       case 'customer.subscription.deleted':
-        await handleSubscriptionEvent(admin, event.type, event.data.object);
+        await handleSubscriptionEvent(admin, event.type, event.data.object, eventCreated);
         break;
       default:
         break;
     }
     return json({ received: true });
   } catch (error) {
+    await admin.from('billing_webhook_events').delete().eq('event_id', eventId);
     const code = typeof (error as { code?: unknown })?.code === 'string'
       ? (error as { code: string }).code
       : 'unknown';

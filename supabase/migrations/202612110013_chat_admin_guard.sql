@@ -4,6 +4,12 @@
 -- 2. Existing guard_chat_update no longer freezes username for
 --    channel admins, so update_channel() can actually rename it.
 -- ============================================================
+-- The live schema has these legacy channel columns; keep fresh installs in sync.
+ALTER TABLE public.chats ADD COLUMN IF NOT EXISTS auto_delete_interval INTEGER;
+ALTER TABLE public.chats ADD COLUMN IF NOT EXISTS is_channel BOOLEAN DEFAULT FALSE;
+ALTER TABLE public.chats ADD COLUMN IF NOT EXISTS channel_description TEXT;
+ALTER TABLE public.chats ADD COLUMN IF NOT EXISTS channel_subscribers_count INTEGER DEFAULT 0;
+
 CREATE OR REPLACE FUNCTION public.guard_chat_update()
 RETURNS trigger
 LANGUAGE plpgsql

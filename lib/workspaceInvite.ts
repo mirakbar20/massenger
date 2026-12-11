@@ -16,11 +16,14 @@ export async function consumePendingWorkspaceInvite(): Promise<void> {
   try {
     const token = await AsyncStorage.getItem(PENDING_INVITE_KEY);
     if (!token) return;
-    await AsyncStorage.removeItem(PENDING_INVITE_KEY);
     const { error } = await supabase.rpc('join_workspace_by_invite', { p_token: token });
-    if (error && __DEV__) {
-      console.warn('[Workspace] Pending invite could not be applied:', error.message);
+    if (error) {
+      if (__DEV__) {
+        console.warn('[Workspace] Pending invite could not be applied:', error.message);
+      }
+      return;
     }
+    await AsyncStorage.removeItem(PENDING_INVITE_KEY);
   } catch (error) {
     if (__DEV__) console.warn('[Workspace] Pending invite failed:', error);
   }

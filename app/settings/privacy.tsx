@@ -139,7 +139,7 @@ export default function PrivacySettingsScreen() {
     whoCanMessage?: 'all' | 'contacts' | 'none';
     whoCanCall?: 'all' | 'contacts' | 'none';
   }) => {
-    await updateProfile({
+    const ok = await updateProfile({
       privacySettings: {
         lastSeen: patch.lastSeen ?? lastSeen,
         groupInvites: patch.groupInvites ?? groupInvites,
@@ -148,26 +148,26 @@ export default function PrivacySettingsScreen() {
         readReceipts: profile?.privacySettings?.readReceipts ?? true,
       },
     });
+    if (!ok) {
+      platformAlert('Не удалось сохранить', 'Настройка приватности не применилась на сервере. Попробуйте ещё раз.');
+    }
+    return ok;
   };
 
   const handleSelectLastSeen = async (value: 'all' | 'contacts' | 'none') => {
-    setLastSeen(value);
-    await savePrivacy({ lastSeen: value });
+    if (await savePrivacy({ lastSeen: value })) setLastSeen(value);
   };
 
   const handleSelectWhoCanMessage = async (value: 'all' | 'contacts' | 'none') => {
-    setWhoCanMessage(value);
-    await savePrivacy({ whoCanMessage: value });
+    if (await savePrivacy({ whoCanMessage: value })) setWhoCanMessage(value);
   };
 
   const handleSelectGroupInvites = async (value: 'all' | 'contacts' | 'none') => {
-    setGroupInvites(value);
-    await savePrivacy({ groupInvites: value });
+    if (await savePrivacy({ groupInvites: value })) setGroupInvites(value);
   };
 
   const handleSelectWhoCanCall = async (value: 'all' | 'contacts' | 'none') => {
-    setWhoCanCall(value);
-    await savePrivacy({ whoCanCall: value });
+    if (await savePrivacy({ whoCanCall: value })) setWhoCanCall(value);
   };
 
   // Expandable option row: tap to open the list of values, tap a value to save
