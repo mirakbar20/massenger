@@ -11,6 +11,7 @@ import { router } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
+import { useChatStore } from '@/store/useChatStore';
 import { syncNotificationPreferences } from '@/lib/notificationPreferences';
 
 async function deactivateAllTokens(userId: string): Promise<void> {
@@ -70,26 +71,47 @@ export function usePushNotifications() {
           }
         );
 
-        responseListener.current = Notifications.addNotificationResponseReceivedListener(
-          (response) => {
-            const data = response.notification.request.content.data as Record<string, any>;
-            if (data?.type === 'call' && data?.callId) {
-              router.push({
-                pathname: '/call/incoming',
-                params: {
-                  callId: String(data.callId),
-                  callerId: data.senderId ? String(data.senderId) : '',
-                  isVideo: data.isVideo ? 'true' : 'false',
-                  roomName: data.roomName ? String(data.roomName) : '',
-                },
-              });
-              return;
-            }
-            if (data?.chatId) {
-              router.push(`/chat/${data.chatId}`);
-            }
+        const handledNotificationIds = new Set<string>();
+        const openNotification = async (response: NotificationsTypes.NotificationResponse) => {
+          const identifier = response.notification.request.identifier;
+          if (handledNotificationIds.has(identifier)) return;
+          handledNotificationIds.add(identifier);
+          const data = response.notification.request.content.data as Record<string, any>;
+          if (data?.type === 'call' && data?.callId) {
+            router.push({
+              pathname: '/call/incoming',
+              params: {
+                callId: String(data.callId),
+                callerId: data.senderId ? String(data.senderId) : '',
+                isVideo: data.isVideo ? 'true' : 'false',
+                roomName: data.roomName ? String(data.roomName) : '',
+              },
+            });
+            return;
           }
-        );
+          if (data?.chatId) {
+            const chatId = String(data.chatId);
+            try {
+              await useChatStore.getState().ensureChat(chatId);
+            } catch {
+              // The chat screen will retry; navigation should still happen.
+            }
+            const messageId = data.messageId
+              ? `?messageId=${encodeURIComponent(String(data.messageId))}`
+              : '';
+            router.push(`/chat/${chatId}${messageId}`);
+          }
+        };
+
+        responseListener.current = Notifications.addNotificationResponseReceivedListener((response) => {
+          void openNotification(response);
+        });
+
+        // Cold start from a notification.
+        if (typeof Notifications.getLastNotificationResponseAsync === 'function') {
+          const lastResponse = await Notifications.getLastNotificationResponseAsync();
+          if (lastResponse) void openNotification(lastResponse);
+        }
       } catch (listenerError) {
         if (__DEV__) console.warn('[PushNotifications] Native listeners unavailable:', listenerError);
       }

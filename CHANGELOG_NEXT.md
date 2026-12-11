@@ -1,3 +1,6 @@
+## 2026-12-11 — push deep links
+
+- Push taps now ensure the chat exists, open it with messageId, and handle cold-start notification responses; duplicate taps are ignored.
 ## 2026-12-11 — channel management, moderation queue, billing portal
 
 - Channels: update name/username/description/avatar, remove subscribers, leave/delete channel via RPCs; settings screen and header link.

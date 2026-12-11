@@ -16,6 +16,8 @@
 - Blocking plus user reports (`user_reports`, reasons: spam/harassment/illegal)
   with a manual review queue in Supabase.
 - Server-side rate limits: messages 60/minute and 1,000/day; reports 20/day.
+- Privacy enforcement: who can message, add to groups, or call is stored and checked server-side.
+- Public channels with admin-only posting and channel management (comments still absent).
 - TLS transport, Supabase RLS, MFA support, session revocation, chunked
   SecureStore session persistence, audit-relevant triggers.
 - Inactive-account deletion function (must be configured with `CRON_SECRET`).
