@@ -367,6 +367,16 @@ export default function WorkspaceSettingsScreen() {
         {isAdmin && (
           <Pressable
             style={[styles.inviteBtn, { borderColor: colors.border, marginTop: Layout.spacing.sm }]}
+            onPress={() => router.push(`/workspace/analytics?id=${workspaceId}` as any)}
+          >
+            <Ionicons name="stats-chart-outline" size={18} color={colors.primary} />
+            <Text style={[styles.inviteBtnText, { color: colors.primary }]}>Аналитика</Text>
+          </Pressable>
+        )}
+
+        {isAdmin && (
+          <Pressable
+            style={[styles.inviteBtn, { borderColor: colors.border, marginTop: Layout.spacing.sm }]}
             onPress={() => router.push(`/workspace/reports?id=${workspaceId}` as any)}
           >
             <Ionicons name="flag-outline" size={18} color={colors.primary} />

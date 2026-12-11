@@ -1,3 +1,7 @@
+## 2026-12-11 — trusted devices and workspace analytics
+
+- Encryption modal now shows the current device, a local trusted-device list, and a stronger key-change warning; QR/mark-verified updates trust.
+- Added /workspace/analytics: admin-only members/projects/tasks/open-reports/plan usage/creation date with real count queries.
 ## 2026-12-11 — multi-chat forward, inbox, channel analytics
 
 - Forward modal now supports selecting multiple target chats with progress and a combined failure/queue summary.
