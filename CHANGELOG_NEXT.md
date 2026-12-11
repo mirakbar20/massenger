@@ -2,6 +2,12 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-11 — group key rotation
+
+- Group key rotation now triggers when the participant set changes (detected by local membership metadata) and immediately after a member is kicked.
+- Local key history (up to 5 keys) keeps pre-rotation messages readable; old keys are never stored on the server.
+- New members receive the wrapped key after the next rotation/send; missing keys still fail closed.
+
 ## 2026-12-11 — multi-image selection and camera
 
 - Photo picker now supports up to 10 images at once and sends each as an attachment.

@@ -121,6 +121,7 @@ export default function ChatRoomScreen() {
   const sendMediaMessage = useChatStore((state) => state.sendMediaMessage);
   const forwardMessage = useChatStore((state) => state.forwardMessage);
   const sendChronoMessage = useChatStore((state) => state.sendChronoMessage);
+  const rotateGroupKey = useChatStore((state) => state.rotateGroupKey);
   const retryMessage = useChatStore((state) => state.retryMessage);
   const editMessage = useChatStore((state) => state.editMessage);
   const deleteMessageForEveryone = useChatStore((state) => state.deleteMessageForEveryone);
@@ -814,6 +815,7 @@ export default function ChatRoomScreen() {
       return;
     }
     await fetchChats();
+    if (chat.isEncrypted) void rotateGroupKey(chat.id);
   };
 
   const handleLeaveGroup = async () => {

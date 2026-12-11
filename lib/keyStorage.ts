@@ -113,6 +113,77 @@ export async function getSessionKey(chatId: string, userId: string): Promise<str
   }
 }
 
+// Keep a short history of group keys so messages encrypted before a rotation
+// remain readable. One key is a legacy plain string; newer values are JSON.
+export async function addSessionKey(chatId: string, userId: string, sessionKey: string): Promise<void> {
+  try {
+    const raw = await getItem(`session_key_history_${chatId}_${userId}`);
+    let keys: string[] = [];
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) keys = parsed.filter((key) => typeof key === 'string');
+      } catch {
+        keys = [raw];
+      }
+    }
+    if (keys.length === 0) {
+      const current = await getSessionKey(chatId, userId);
+      if (current) keys = [current];
+    }
+    const next = [sessionKey, ...keys.filter((key) => key !== sessionKey)].slice(0, 5);
+    await setItem(`session_key_history_${chatId}_${userId}`, JSON.stringify(next));
+    await setItem(`session_key_${chatId}_${userId}`, sessionKey);
+  } catch (error) {
+    if (__DEV__) console.error('[KeyStorage] Failed to add session key:', error);
+    throw error;
+  }
+}
+
+export async function getSessionKeyHistory(chatId: string, userId: string): Promise<string[]> {
+  try {
+    const raw = await getItem(`session_key_history_${chatId}_${userId}`);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((key) => typeof key === 'string');
+        }
+      } catch {
+        return [raw];
+      }
+    }
+    const current = await getSessionKey(chatId, userId);
+    return current ? [current] : [];
+  } catch (error) {
+    if (__DEV__) console.error('[KeyStorage] Failed to get session key history:', error);
+    return [];
+  }
+}
+
+export async function saveSessionKeyMeta(
+  chatId: string,
+  userId: string,
+  memberIds: string[],
+): Promise<void> {
+  try {
+    await setItem(`session_key_meta_${chatId}_${userId}`, JSON.stringify(memberIds.slice().sort()));
+  } catch (error) {
+    if (__DEV__) console.error('[KeyStorage] Failed to save session key meta:', error);
+  }
+}
+
+export async function getSessionKeyMeta(chatId: string, userId: string): Promise<string[] | null> {
+  try {
+    const raw = await getItem(`session_key_meta_${chatId}_${userId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : null;
+  } catch {
+    return null;
+  }
+}
+
 // Save session key to server
 export async function saveSessionKeyToServer(chatId: string, userId: string, encryptedKey: string): Promise<void> {
   try {

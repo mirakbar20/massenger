@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '@/lib/supabase';
 import { encryptMessage, decryptMessage, encryptWithKey, decryptWithKey, generateGroupKey, encryptGroupKeyForUser, decryptGroupKeyForUser, type EncryptedData } from '@/lib/crypto';
-import { getPrivateKey, getPublicKeyFromServer, getSessionKey, saveSessionKey, saveSessionKeyToServer, getEncryptedSessionKey } from '@/lib/keyStorage';
+import { getPrivateKey, getPublicKeyFromServer, getSessionKey, saveSessionKey, saveSessionKeyToServer, getEncryptedSessionKey, addSessionKey, getSessionKeyHistory, saveSessionKeyMeta, getSessionKeyMeta } from '@/lib/keyStorage';
 import { uploadChatMedia } from '@/lib/chatMedia';
 import { isChatMediaUrl, registerChatMedia } from '@/lib/chatMediaUrl';
 import {
@@ -81,6 +81,8 @@ interface ChatState {
   /** Серверный закреп сообщения в чате (chats.pinned_message_id). */
   pinMessage: (chatId: string, messageId: string | null) => Promise<{ ok: boolean; error?: string }>;
   sendEncryptedMessage: (chatId: string, content: string, replyTo?: string, tempId?: string, fromQueue?: boolean) => Promise<SendResult>;
+  /** Перевыпуск группового ключа после смены состава. */
+  rotateGroupKey: (chatId: string) => Promise<boolean>;
   subscribeToMessages: () => void;
   unsubscribeFromMessages: () => void;
   queueMutation: (mutation: Omit<PendingMutation, 'id' | 'timestamp' | 'retries'>) => void;
@@ -311,28 +313,14 @@ async function createDecryptionContext(
  * before the first encrypted group send. Returns null when a member has no
  * public key — group E2EE then fails closed instead of storing plaintext.
  */
-async function ensureGroupSessionKey(chat: Chat, senderId: string): Promise<string | null> {
-  const existing = await getSessionKey(chat.id, senderId);
-  if (existing) return existing;
-
-  const senderPrivateKey = await getPrivateKey(senderId);
-  if (!senderPrivateKey) return null;
-
-  const participants = chat.participants.filter((participant) => Boolean(participant.id));
-  if (participants.length === 0) return null;
-
-  const publicKeys = await Promise.all(
-    participants.map(async (participant) => ({
-      id: participant.id,
-      key: await getPublicKeyFromServer(participant.id),
-    })),
-  );
-  if (publicKeys.some((entry) => !entry.key)) return null;
-
-  const groupKey = generateGroupKey();
-  await saveSessionKey(chat.id, senderId, groupKey);
-
-  for (const entry of publicKeys) {
+async function distributeGroupKey(
+  chat: Chat,
+  senderId: string,
+  groupKey: string,
+  participants: { id: string; key: string | null }[],
+  senderPrivateKey: string,
+): Promise<void> {
+  for (const entry of participants) {
     try {
       const wrapped = await encryptGroupKeyForUser(groupKey, entry.key as string, senderPrivateKey);
       await saveSessionKeyToServer(
@@ -344,10 +332,43 @@ async function ensureGroupSessionKey(chat: Chat, senderId: string): Promise<stri
       if (__DEV__) console.warn('[GroupE2EE] Failed to distribute key:', entry.id, error);
     }
   }
-
-  return groupKey;
 }
 
+async function ensureGroupSessionKey(chat: Chat, senderId: string, forceRotation = false): Promise<string | null> {
+  const participants = chat.participants.filter((participant) => Boolean(participant.id));
+  if (participants.length === 0) return null;
+  const memberIds = participants.map((participant) => participant.id).sort();
+
+  const existing = await getSessionKey(chat.id, senderId);
+  const meta = await getSessionKeyMeta(chat.id, senderId);
+  const membershipUnchanged = Boolean(meta) && meta!.join('|') === memberIds.join('|');
+
+  // Legacy keys predate membership metadata: keep them, only record the set.
+  if (existing && !meta) {
+    await saveSessionKeyMeta(chat.id, senderId, memberIds);
+    return existing;
+  }
+  if (existing && membershipUnchanged && !forceRotation) {
+    return existing;
+  }
+
+  const senderPrivateKey = await getPrivateKey(senderId);
+  if (!senderPrivateKey) return null;
+
+  const publicKeys = await Promise.all(
+    participants.map(async (participant) => ({
+      id: participant.id,
+      key: await getPublicKeyFromServer(participant.id),
+    })),
+  );
+  if (publicKeys.some((entry) => !entry.key)) return null;
+
+  const groupKey = generateGroupKey();
+  await addSessionKey(chat.id, senderId, groupKey);
+  await distributeGroupKey(chat, senderId, groupKey, publicKeys, senderPrivateKey);
+  await saveSessionKeyMeta(chat.id, senderId, memberIds);
+  return groupKey;
+}
 /** Unwrap a group key from the server for the current member (multi-device). */
 async function unlockGroupSessionKey(
   chatId: string,
@@ -378,7 +399,7 @@ async function unlockGroupSessionKey(
       try {
         const groupKey = await decryptGroupKeyForUser(wrapped, senderPublicKey, privateKey);
         if (groupKey) {
-          await saveSessionKey(chatId, currentUserId, groupKey);
+          await addSessionKey(chatId, currentUserId, groupKey);
           return groupKey;
         }
       } catch {
@@ -410,16 +431,27 @@ async function formatMessageRecord(
       if (context?.isGroup) {
         // Групповой секретный чат использует симметричный ключ, выданный
         // каждому участнику. ECDH с одним участником здесь не подходит.
-        let groupKey = context?.groupKey !== undefined
-          ? context.groupKey
-          : await getSessionKey(record.chat_id, currentUserId);
-        if (!groupKey) {
-          groupKey = await unlockGroupSessionKey(record.chat_id, currentUserId, privateKey);
+        let keys: string[] = [];
+        if (context?.groupKey) keys = [context.groupKey];
+        if (keys.length === 0) {
+          keys = await getSessionKeyHistory(record.chat_id, currentUserId);
         }
-        if (context) context.groupKey = groupKey;
-        text = groupKey
-          ? await decryptWithKey(encryptedData, groupKey)
-          : '🔒 Групповой ключ недоступен на этом устройстве';
+        if (keys.length === 0) {
+          const unlocked = await unlockGroupSessionKey(record.chat_id, currentUserId, privateKey);
+          if (unlocked) keys = [unlocked];
+        }
+
+        let decrypted: string | null = null;
+        for (const groupKey of keys) {
+          try {
+            decrypted = await decryptWithKey(encryptedData, groupKey);
+            break;
+          } catch {
+            // Key rotated; try the previous one.
+          }
+        }
+        if (context && !context.groupKey && keys[0]) context.groupKey = keys[0];
+        text = decrypted || '🔒 Групповой ключ недоступен на этом устройстве';
       } else if (privateKey) {
         // Для собственного сообщения собеседник — получатель: именно его
         // публичный ключ участвовал в ECDH при отправке.
@@ -1998,6 +2030,14 @@ export const useChatStore = create<ChatState>()(
             ? { messagesByChat: { ...state.messagesByChat, [chatId]: updated } }
             : state;
         });
+      },
+      rotateGroupKey: async (chatId) => {
+        const chat = get().chats.find((item) => item.id === chatId);
+        if (!chat?.isGroup) return false;
+        const senderId = await getChatUserId();
+        if (!senderId) return false;
+        const key = await ensureGroupSessionKey(chat, senderId, true);
+        return Boolean(key);
       },
       sendEncryptedMessage: async (chatId, content, replyTo, existingTempId, fromQueue = false): Promise<SendResult> => {
         const senderId = await getChatUserId();
