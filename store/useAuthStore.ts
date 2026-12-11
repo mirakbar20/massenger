@@ -9,6 +9,7 @@ import { deletePrivateKey } from '@/lib/keyStorage';
 import { revokeCurrentSession } from '@/lib/sessionRegistry';
 import { markPresenceOffline } from '@/lib/presenceHeartbeat';
 import { flushPendingLegalConsent } from '@/lib/legalConsent';
+import { consumePendingWorkspaceInvite } from '@/lib/workspaceInvite';
 
 import { User as AppUser } from '@/types';
 
@@ -66,6 +67,7 @@ export const useAuthStore = create<AuthState>()(
       // OAuth sign-up stores consent locally before leaving the app; attach it
       // to user metadata once the session exists.
       void flushPendingLegalConsent();
+      void consumePendingWorkspaceInvite();
       // Update last_seen timestamp
       try {
         await supabase.rpc('touch_last_seen');

@@ -183,6 +183,15 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, on
             <Text style={[styles.nameText, { color: colors.text }]} numberOfLines={1}>
               {name}
             </Text>
+            {chat.isChannel && lastMessage && (
+              <Ionicons
+                name="megaphone"
+                size={13}
+                color={colors.primary}
+                style={styles.channelBadge}
+                accessibilityLabel="Канал"
+              />
+            )}
             {chat.isMuted && (
               <Ionicons
                 name="notifications-off-outline"
@@ -356,6 +365,9 @@ const styles = StyleSheet.create({
   },
   secretIcon: {
     marginRight: 2,
+  },
+  channelBadge: {
+    marginRight: 4,
   },
   pinIcon: {
     transform: [{ rotate: '45deg' }],

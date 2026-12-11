@@ -1,3 +1,15 @@
+## 2026-12-11 — channels MVP, Stripe checkout, QR scanner
+
+- Channels MVP: public discovery via list_public_channels, create channel, idempotent join, admin-only posting, channel-aware chat header/composer and sidebar entry.
+- Billing: illing-checkout + illing-webhook Edge Functions with Stripe Checkout/hmac verification and illing_checkout_sessions; client opens checkout or reports provider-not-configured honestly.
+- QR scanner: camera scanner compares the safety number and marks the chat verified on match; unsupported web/permission states handled.
+- Workspace invites opened while signed out are stored and applied after login; Settings → Privacy → “Мои жалобы” shows report statuses.
+## 2026-12-11 — my reports screen
+
+- Added Settings → Privacy → “Мои жалобы”: the user's reports with reason, status, comment, date and target type.
+## 2026-12-11 — workspace invites before login
+
+- Opening a workspace invite while signed out now stores the token, sends the user to login, and applies the invite automatically after the session starts.
 ## 2026-12-11 — QR for safety number
 
 - Encryption verification modal can render the safety number as a QR code for in-person comparison (scanner UI still pending).

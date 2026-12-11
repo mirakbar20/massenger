@@ -1000,17 +1000,21 @@ export const useChatStore = create<ChatState>()(
             });
 
             const previousChats = new Map(get().chats.map(existingChat => [existingChat.id, existingChat]));
+            // Channels can have many subscribers; their member list is not
+            // shown with presence, so skip the extra presence RPC entirely.
             const presenceIds = data.flatMap((chat: any) =>
-              (chat.participants || [])
-                .filter((p: any) => p.profile?.id && p.profile.id !== user.id)
-                .map((p: any) => p.profile.id)
+              chat.type === 'channel'
+                ? []
+                : (chat.participants || [])
+                  .filter((p: any) => p.profile?.id && p.profile.id !== user.id)
+                  .map((p: any) => p.profile.id)
             );
             const presence = await fetchPresence(presenceIds);
 
             const formattedChats: Chat[] = data.map((chat: any) => {
               const myParticipant = (chat.participants || []).find((p: any) => p.profile?.id === user.id);
               const participants = (chat.participants || [])
-                .filter((p: any) => chat.type === 'group' || p.profile?.id !== user.id)
+                .filter((p: any) => chat.type !== 'dm' || p.profile?.id !== user.id)
                 .map((p: any) => {
                   const presenceEntry = getPresenceEntry(p.profile, presence);
                   return {
@@ -1029,7 +1033,7 @@ export const useChatStore = create<ChatState>()(
               // For DM chats, show only the other person. A DM with no other
               // participant is the per-user Saved Messages chat.
               const isSaved = chat.type === 'dm' && participants.length === 0;
-              const displayName = chat.type === 'group'
+              const displayName = chat.type !== 'dm'
                 ? chat.name
                 : isSaved
                   ? 'Избранное'
@@ -1045,12 +1049,13 @@ export const useChatStore = create<ChatState>()(
               return {
                 id: chat.id,
                 participants,
-                isGroup: chat.type === 'group',
+                isGroup: chat.type !== 'dm',
+                isChannel: chat.type === 'channel',
                 groupName: chat.name,
                 groupAvatar: chat.avatar_url,
                 groupDescription: chat.description || undefined,
                 onlyAdminsCanSend: chat.settings?.onlyAdminsCanSend === true,
-                username: chat.type === 'group' ? chat.username : participants[0]?.username,
+                username: chat.type === 'dm' ? participants[0]?.username : chat.username,
                 displayName,
                 isSaved,
                 lastMessage: latestByChat.get(chat.id) || null,
@@ -1178,13 +1183,15 @@ export const useChatStore = create<ChatState>()(
           const myParticipant = (data.participants || []).find((p: any) => p.profile?.id === user.id);
           if (!myParticipant) return false;
 
-          const presenceIds = (data.participants || [])
-            .filter((p: any) => p.profile?.id && p.profile.id !== user.id)
-            .map((p: any) => p.profile.id);
+          const presenceIds = data.type === 'channel'
+            ? []
+            : (data.participants || [])
+              .filter((p: any) => p.profile?.id && p.profile.id !== user.id)
+              .map((p: any) => p.profile.id);
           const presence = await fetchPresence(presenceIds);
 
           const participants = (data.participants || [])
-            .filter((p: any) => data.type === 'group' || p.profile?.id !== user.id)
+            .filter((p: any) => data.type !== 'dm' || p.profile?.id !== user.id)
             .map((p: any) => {
               const presenceEntry = getPresenceEntry(p.profile, presence);
               return {
@@ -1201,7 +1208,7 @@ export const useChatStore = create<ChatState>()(
             });
 
           const isSaved = data.type === 'dm' && participants.length === 0;
-          const displayName = data.type === 'group'
+          const displayName = data.type !== 'dm'
             ? data.name
             : isSaved
               ? 'Избранное'
@@ -1212,12 +1219,13 @@ export const useChatStore = create<ChatState>()(
           const chat: Chat = {
             id: data.id,
             participants,
-            isGroup: data.type === 'group',
+            isGroup: data.type !== 'dm',
+            isChannel: data.type === 'channel',
             groupName: data.name,
             groupAvatar: data.avatar_url,
             groupDescription: data.description || undefined,
             onlyAdminsCanSend: data.settings?.onlyAdminsCanSend === true,
-            username: data.type === 'group' ? data.username : participants[0]?.username,
+            username: data.type === 'dm' ? participants[0]?.username : data.username,
             displayName,
             isSaved,
             lastMessage: null,
@@ -1247,9 +1255,11 @@ export const useChatStore = create<ChatState>()(
         const ids = Array.from(
           new Set(
             currentChats.flatMap((chat) =>
-              (chat.participants || [])
-                .map((participant) => participant.id)
-                .filter(Boolean)
+              chat.isChannel
+                ? []
+                : (chat.participants || [])
+                  .map((participant) => participant.id)
+                  .filter(Boolean)
             )
           )
         );

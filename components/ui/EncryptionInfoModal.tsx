@@ -7,6 +7,7 @@ import { getPublicKeyFromServer } from '@/lib/keyStorage';
 import { computeSafetyNumber } from '@/lib/safetyNumber';
 import { getStoredSafetyNumber, storeSafetyNumber } from '@/lib/keyVerification';
 import { platformAlert } from '@/lib/platformAlert';
+import { SafetyNumberScannerModal } from '@/components/ui/SafetyNumberScannerModal';
 import QRCode from 'react-native-qrcode-svg';
 
 interface Props {
@@ -26,6 +27,7 @@ export function EncryptionInfoModal({ visible, chatId, participantIds, isGroup, 
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');
   const [showQr, setShowQr] = useState(false);
+  const [scannerVisible, setScannerVisible] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -72,6 +74,18 @@ export function EncryptionInfoModal({ visible, chatId, participantIds, isGroup, 
     platformAlert('Ключ отмечен', 'Сравните код с собеседником по другому каналу связи.');
   };
 
+  const handleClose = () => {
+    setScannerVisible(false);
+    onClose();
+  };
+
+  const handleScannedVerified = async () => {
+    if (!safetyNumber) return;
+    await storeSafetyNumber(chatId, safetyNumber);
+    setStored(safetyNumber);
+    setStatus('verified');
+  };
+
   const statusLabel =
     status === 'loading'
       ? 'Вычисляем…'
@@ -91,75 +105,100 @@ export function EncryptionInfoModal({ visible, chatId, participantIds, isGroup, 
         : colors.textSecondary;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable
-          style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.border }]}
-          onPress={(event) => event.stopPropagation()}
-        >
-          <View style={styles.header}>
-            <Text style={[styles.title, { color: colors.text }]}>
-              {isGroup ? 'Шифрование группы' : 'Шифрование чата'}
-            </Text>
-            <Pressable onPress={onClose} hitSlop={10}>
-              <Ionicons name="close" size={22} color={colors.textSecondary} />
-            </Pressable>
-          </View>
-
-          <View style={styles.lockRow}>
-            <Ionicons name="shield-checkmark" size={26} color={colors.primary} />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.statusText, { color: statusColor }]}>{statusLabel}</Text>
-              <Text style={[styles.hint, { color: colors.textSecondary }]}>
-                {isGroup
-                  ? 'Код меняется после смены состава группы или ротации ключа.'
-                  : 'Сравните код с собеседником лично или по другому каналу.'}
+    <>
+      <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
+        <Pressable style={styles.overlay} onPress={handleClose}>
+          <Pressable
+            style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            onPress={(event) => event.stopPropagation()}
+          >
+            <View style={styles.header}>
+              <Text style={[styles.title, { color: colors.text }]}>
+                {isGroup ? 'Шифрование группы' : 'Шифрование чата'}
               </Text>
+              <Pressable onPress={handleClose} hitSlop={10}>
+                <Ionicons name="close" size={22} color={colors.textSecondary} />
+              </Pressable>
             </View>
-          </View>
 
-          {status === 'loading' ? (
-            <ActivityIndicator color={colors.primary} style={{ marginVertical: 22 }} />
-          ) : status === 'error' ? (
-            <Text style={[styles.error, { color: '#EF4444' }]}>{error}</Text>
-          ) : (
-            <>
-              <Text selectable style={[styles.code, { color: colors.text }]}>
-                {safetyNumber}
+            <View style={styles.lockRow}>
+              <Ionicons name="shield-checkmark" size={26} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.statusText, { color: statusColor }]}>{statusLabel}</Text>
+                <Text style={[styles.hint, { color: colors.textSecondary }]}>
+                  {isGroup
+                    ? 'Код меняется после смены состава группы или ротации ключа.'
+                    : 'Сравните код с собеседником лично или по другому каналу.'}
+                </Text>
+              </View>
+            </View>
+
+            {status === 'loading' ? (
+              <ActivityIndicator color={colors.primary} style={{ marginVertical: 22 }} />
+            ) : status === 'error' ? (
+              <Text style={[styles.error, { color: '#EF4444' }]}>{error}</Text>
+            ) : (
+              <>
+                <Text selectable style={[styles.code, { color: colors.text }]}>
+                  {safetyNumber}
+                </Text>
+                <View style={styles.qrActions}>
+                  <Pressable
+                    onPress={() => setShowQr((value) => !value)}
+                    style={styles.qrAction}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons name={showQr ? 'qr-code-outline' : 'qr-code'} size={16} color={colors.primary} />
+                    <Text style={[styles.qrActionText, { color: colors.primary }]}>
+                      {showQr ? 'Скрыть QR' : 'Показать QR'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setScannerVisible(true)}
+                    style={styles.qrAction}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons name="scan-outline" size={16} color={colors.primary} />
+                    <Text style={[styles.qrActionText, { color: colors.primary }]}>Сканировать QR</Text>
+                  </Pressable>
+                </View>
+                {showQr && (
+                  <View style={styles.qrBox}>
+                    <QRCode value={safetyNumber.replace(/\s/g, '')} size={170} />
+                  </View>
+                )}
+              </>
+            )}
+
+            {status === 'changed' && stored && (
+              <Text style={[styles.warning, { color: '#EF4444' }]}>
+                Код отличается от сохранённого. Это происходит после смены устройства, ключей или состава группы.
               </Text>
-              <Pressable onPress={() => setShowQr((value) => !value)} style={styles.qrToggle}>
-                <Ionicons name={showQr ? 'qr-code-outline' : 'qr-code'} size={16} color={colors.primary} />
-                <Text style={[styles.qrToggleText, { color: colors.primary }]}>
-                  {showQr ? 'Скрыть QR' : 'Показать QR'}
+            )}
+
+            {status !== 'loading' && status !== 'error' && (
+              <Pressable
+                style={[styles.verifyButton, { backgroundColor: colors.primary }]}
+                onPress={markVerified}
+              >
+                <Text style={styles.verifyText}>
+                  {status === 'verified' ? 'Проверено — сохранить снова' : 'Отметить как проверенный'}
                 </Text>
               </Pressable>
-              {showQr && (
-                <View style={styles.qrBox}>
-                  <QRCode value={safetyNumber.replace(/\s/g, '')} size={170} />
-                </View>
-              )}
-            </>
-          )}
-
-          {status === 'changed' && stored && (
-            <Text style={[styles.warning, { color: '#EF4444' }]}>
-              Код отличается от сохранённого. Это происходит после смены устройства, ключей или состава группы.
-            </Text>
-          )}
-
-          {status !== 'loading' && status !== 'error' && (
-            <Pressable
-              style={[styles.verifyButton, { backgroundColor: colors.primary }]}
-              onPress={markVerified}
-            >
-              <Text style={styles.verifyText}>
-                {status === 'verified' ? 'Проверено — сохранить снова' : 'Отметить как проверенный'}
-              </Text>
-            </Pressable>
-          )}
+            )}
+          </Pressable>
         </Pressable>
-      </Pressable>
-    </Modal>
+      </Modal>
+
+      {visible && scannerVisible && (
+        <SafetyNumberScannerModal
+          visible
+          expectedNumber={safetyNumber}
+          onClose={() => setScannerVisible(false)}
+          onVerified={handleScannedVerified}
+        />
+      )}
+    </>
   );
 }
 
@@ -199,8 +238,15 @@ const styles = StyleSheet.create({
   },
   warning: { fontSize: 12, lineHeight: 17, marginBottom: Layout.spacing.md },
   error: { fontSize: 13, marginVertical: Layout.spacing.lg, textAlign: 'center' },
-  qrToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: Layout.spacing.sm },
-  qrToggleText: { fontSize: 12, fontWeight: Layout.fontWeight.semibold },
+  qrActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 18,
+    marginBottom: Layout.spacing.sm,
+  },
+  qrAction: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 },
+  qrActionText: { fontSize: 12, fontWeight: Layout.fontWeight.semibold },
   qrBox: { alignSelf: 'center', backgroundColor: '#FFFFFF', padding: 12, borderRadius: 12, marginBottom: Layout.spacing.md },
   verifyButton: {
     borderRadius: Layout.radius.md,

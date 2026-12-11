@@ -16,6 +16,7 @@
     "lib/messageUtils.ts",
     "lib/secureStoreChunks.ts",
     "lib/safetyNumber.ts",
+    "lib/safetyNumberScan.ts",
     "types/index.ts"
   ]
 }

@@ -109,6 +109,8 @@ export interface Chat {
   lastMessage: Message | null;
   unreadCount: number;
   isGroup: boolean;
+  /** chats.type = 'channel' (broadcast channel with admin-only posting). */
+  isChannel?: boolean;
   groupName?: string;
   groupAvatar?: string;
   groupDescription?: string;

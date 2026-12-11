@@ -234,6 +234,16 @@ export default function PrivacySettingsScreen() {
             </View>
           </Pressable>
           <Divider marginLeft={16} />
+          <Pressable style={styles.row} onPress={() => router.push('/settings/reports' as any)}>
+            <View style={styles.switchInfo}>
+              <Text style={[styles.rowTitle, { color: colors.text }]}>Мои жалобы</Text>
+              <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>Статусы отправленных жалоб</Text>
+            </View>
+            <View style={styles.rowRight}>
+              <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+            </View>
+          </Pressable>
+          <Divider marginLeft={16} />
           <Pressable style={styles.row} onPress={() => router.push('/settings/sessions' as any)}>
             <View style={styles.switchInfo}>
               <Text style={[styles.rowTitle, { color: colors.text }]}>Активные сессии</Text>

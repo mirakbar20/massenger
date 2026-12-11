@@ -6,6 +6,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { supabase } from '@/lib/supabase';
+import { savePendingWorkspaceInvite } from '@/lib/workspaceInvite';
 
 type State = 'joining' | 'joined' | 'error';
 
@@ -26,8 +27,8 @@ export default function JoinWorkspaceScreen() {
       }
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) {
-        setState('error');
-        setMessage('Войдите в аккаунт, затем откройте ссылку ещё раз.');
+        await savePendingWorkspaceInvite(token);
+        router.replace('/(auth)/login');
         return;
       }
       const { error } = await supabase.rpc('join_workspace_by_invite', { p_token: token });

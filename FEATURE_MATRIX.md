@@ -29,10 +29,10 @@
 | Жалоба на пользователя/сообщение | ✅ | `user_reports` |
 | Rate limits | ✅ | 60/мин, 1000/день, 20 жалоб/день |
 | E2EE личный текст | 🟡 | ECDH + AES; нет проверки ключей/мультиустройства |
-| E2EE группы | 🟡 | создание, ключи, ротация, история, safety number и локальная верификация; QR/устройства позже |
+| E2EE группы | 🟡 | создание, ключи, ротация, история, safety number, QR-сканер; доверенные устройства позже |
 | Мультиустройство/история на новом устройстве | 🔴 | нет синхронизации ключей/истории |
 | Исчезающие сообщения | 🟡 | chrono/капсулы, не полноценный TTL |
-| Каналы | 🔴 | нет |
+| Каналы | 🟡 | MVP: создание, discovery, подписка, admin-only посты; комментариев нет |
 | Боты/runtime | 🔴 | BotFather пишет команды, исполнения нет |
 
 ## Calls / voice
@@ -82,7 +82,7 @@
 | Feature | Status | Gap |
 |---|---|---|
 | Workspace + роли | 🟡 | workspaces/members/invites + switcher + settings screen; SSO/SCIM позже |
-| Биллинг/подписки/entitlements | 🟡 | plans/subscriptions/usage + billing screen; AI, участники, интеграции и виджеты ограничены; storage metering позже |
+| Биллинг/подписки/entitlements | 🟡 | plans/subscriptions/usage + Stripe checkout/webhook foundation; нужны ключи; storage metering позже |
 | Админ-панель/аудит | 🟡 | audit-триггеры есть, UI нет |
 | Каналы/сообщества | 🔴 | нет |
 | Маркетплейс/боты | 🔴 | нет |

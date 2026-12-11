@@ -1,8 +1,17 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  AppState,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
+import * as Linking from 'expo-linking';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { supabase } from '@/lib/supabase';
@@ -20,17 +29,39 @@ interface PlanRow {
 
 export default function WorkspaceBillingScreen() {
   const { colors } = useAppTheme();
-  const params = useLocalSearchParams<{ id?: string }>();
+  const params = useLocalSearchParams<{ id?: string; checkout?: string }>();
   const activeWorkspaceId = useOrgStore((state) => state.activeWorkspaceId);
   const workspaceId = typeof params.id === 'string' ? params.id : activeWorkspaceId || '';
-  const { billing, isLoading, error, fetchBilling } = useBillingStore();
+  const { billing, isLoading, error, fetchBilling, startCheckout } = useBillingStore();
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [plansLoading, setPlansLoading] = useState(true);
+  const [checkoutPlanId, setCheckoutPlanId] = useState<string | null>(null);
+  const awaitingCheckoutReturn = useRef(false);
+  const checkoutNoticeShown = useRef(false);
 
   useEffect(() => {
     if (!workspaceId) return;
     void fetchBilling(workspaceId);
   }, [workspaceId, fetchBilling]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' || !awaitingCheckoutReturn.current) return;
+      awaitingCheckoutReturn.current = false;
+      if (workspaceId) void fetchBilling(workspaceId);
+    });
+    return () => subscription.remove();
+  }, [workspaceId, fetchBilling]);
+
+  useEffect(() => {
+    if (params.checkout !== 'success' || checkoutNoticeShown.current) return;
+    checkoutNoticeShown.current = true;
+    if (workspaceId) void fetchBilling(workspaceId);
+    platformAlert(
+      'Оплата',
+      'Платёж принят. Подписка обновится после подтверждения платёжного провайдера — это может занять несколько секунд.',
+    );
+  }, [params.checkout, workspaceId, fetchBilling]);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,11 +79,47 @@ export default function WorkspaceBillingScreen() {
     };
   }, []);
 
-  const requestPlan = (plan: PlanRow) => {
-    platformAlert(
-      plan.name,
-      'Приём платежей подключается через Stripe/локального провайдера. Пока выберите план через поддержку — после подключения оплата появится здесь.',
-    );
+  const requestPlan = async (plan: PlanRow) => {
+    if (!workspaceId) {
+      platformAlert('Тариф', 'Не выбран активный workspace.');
+      return;
+    }
+    if (plan.id === 'free') {
+      platformAlert(
+        plan.name,
+        'Переход на Free выполняется через отмену платной подписки у платёжного провайдера.',
+      );
+      return;
+    }
+    if (checkoutPlanId) return;
+
+    setCheckoutPlanId(plan.id);
+    try {
+      const result = await startCheckout(workspaceId, plan.id);
+      if (result.url) {
+        awaitingCheckoutReturn.current = true;
+        try {
+          await Linking.openURL(result.url);
+        } catch {
+          awaitingCheckoutReturn.current = false;
+          platformAlert('Оплата', 'Не удалось открыть страницу оплаты.');
+        }
+        return;
+      }
+      if (result.notConfigured) {
+        platformAlert(
+          'Оплата недоступна',
+          'Платёжный провайдер не настроен на сервере. Оплата появится после настройки Stripe; списаний сейчас не происходит.',
+        );
+        return;
+      }
+      platformAlert(
+        'Оплата недоступна',
+        result.error || 'Не удалось начать оформление подписки. Попробуйте позже.',
+      );
+    } finally {
+      setCheckoutPlanId(null);
+    }
   };
 
   const aiUsed = billing?.usage?.ai_actions || 0;
@@ -142,10 +209,23 @@ export default function WorkspaceBillingScreen() {
                       </View>
                     ) : (
                       <Pressable
-                        style={[styles.requestBtn, { borderColor: colors.primary }]}
-                        onPress={() => requestPlan(plan)}
+                        style={[
+                          styles.requestBtn,
+                          {
+                            borderColor: colors.primary,
+                            opacity: checkoutPlanId && checkoutPlanId !== plan.id ? 0.5 : 1,
+                          },
+                        ]}
+                        onPress={() => {
+                          void requestPlan(plan);
+                        }}
+                        disabled={checkoutPlanId !== null}
                       >
-                        <Text style={[styles.requestText, { color: colors.primary }]}>Запросить</Text>
+                        {checkoutPlanId === plan.id ? (
+                          <ActivityIndicator size="small" color={colors.primary} />
+                        ) : (
+                          <Text style={[styles.requestText, { color: colors.primary }]}>Запросить</Text>
+                        )}
                       </Pressable>
                     )}
                   </View>
@@ -162,8 +242,9 @@ export default function WorkspaceBillingScreen() {
             })}
 
             <Text style={[styles.footnote, { color: colors.textTertiary }]}>
-              Лимиты применяются к workspace. Оплата и счета появятся после подключения платёжного провайдера; сейчас это
-              подготовленный биллинг-фундамент.
+              Лимиты применяются к workspace. Оплата проходит через Stripe после настройки серверных ключей. Подписка
+              обновляется после подтверждения провайдером (webhook), поэтому сразу после оплаты может понадобиться
+              несколько секунд.
             </Text>
           </>
         )}

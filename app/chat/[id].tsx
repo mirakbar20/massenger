@@ -1025,12 +1025,13 @@ export default function ChatRoomScreen() {
           </Pressable>
           
           <Pressable style={styles.headerInfo} onPress={() => {
-            if (isSavedChat) return;
+            if (isSavedChat || chat.isChannel) return;
             chat.isGroup ? setIsGroupSettingsVisible(true) : setIsProfileVisible(true);
           }}>
             <Avatar uri={avatar} name={name || ''} size="sm" />
             <View style={styles.headerTextContainer}>
               <View style={styles.headerNameRow}>
+                {chat.isChannel && <Ionicons name="megaphone" size={13} color={colors.primary} />}
                 {(chat.isSecret || chat.isEncrypted) && <Ionicons name="lock-closed" size={12} color={chat.isSecret ? '#FF3B30' : '#22C55E'} />}
                 <Text style={[styles.headerName, { color: chat.isSecret ? '#FFF' : colors.text }]} numberOfLines={1}>
                   {contactName || name}
@@ -1050,13 +1051,15 @@ export default function ChatRoomScreen() {
                       ? 'Личные заметки'
                       : chat.isEncrypted
                         ? '🔒 E2E Зашифровано'
-                        : chat.isGroup
-                          ? `${chat.participants.length} участников`
-                          : !canSeePresence
-                            ? 'активность скрыта'
-                            : isOnline
-                              ? 'В сети'
-                              : 'Был(а) недавно'}
+                        : chat.isChannel
+                          ? `${chat.participants.length} подписчиков`
+                          : chat.isGroup
+                            ? `${chat.participants.length} участников`
+                            : !canSeePresence
+                              ? 'активность скрыта'
+                              : isOnline
+                                ? 'В сети'
+                                : 'Был(а) недавно'}
                 </Text>
               </View>
             </View>
@@ -1085,7 +1088,7 @@ export default function ChatRoomScreen() {
                 <Ionicons name="sparkles" size={21} color="#A855F7" />
               </Pressable>
             )}
-            {!isSavedChat && (
+            {!isSavedChat && !chat.isChannel && (
               <>
                 <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => handleStartCall('voice')}>
                   <Ionicons name="call-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
@@ -1348,12 +1351,20 @@ export default function ChatRoomScreen() {
         </View>
 
         {/* Input Area */}
-        {screenHeight >= 600 && messages.length > 0 && messages[messages.length - 1]?.senderId !== user?.id && (
+        {screenHeight >= 600 && (!chat.isChannel || canSendToChat) && messages.length > 0 && messages[messages.length - 1]?.senderId !== user?.id && (
           <SmartReplies 
             replies={smartReplies} 
             onSelect={(reply) => handleSend(reply)} 
           />
         )}
+        {chat.isChannel && !canSendToChat ? (
+          <View style={[styles.channelComposerLock, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+            <Ionicons name="megaphone-outline" size={18} color={colors.textTertiary} />
+            <Text style={[styles.channelComposerLockText, { color: colors.textSecondary }]}>
+              В этом канале писать могут только администраторы.
+            </Text>
+          </View>
+        ) : (
           <ChatInput
             chatId={id as string}
             onTyping={notifyTyping}
@@ -1384,6 +1395,7 @@ export default function ChatRoomScreen() {
             onOpenGifPicker={() => setIsGifPickerVisible(true)}
             onOpenVideoNote={() => setIsVideoNoteVisible(true)}
           />
+        )}
         </KeyboardAvoidingView>
         </View>
         
@@ -1663,7 +1675,7 @@ export default function ChatRoomScreen() {
         currentWallpaper={chatWallpaper}
       />
 
-      {chat.isGroup && user && (
+      {chat.isGroup && !chat.isChannel && user && (
         <GroupSettingsSheet
           visible={isGroupSettingsVisible}
           onClose={() => setIsGroupSettingsVisible(false)}
@@ -1980,5 +1992,18 @@ const styles = StyleSheet.create({
     borderRadius: Layout.radius.modal,
     padding: Layout.spacing.lg,
     ...Layout.shadow[4],
+  },
+  channelComposerLock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.sm,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: Layout.spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  channelComposerLockText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
   },
 });
