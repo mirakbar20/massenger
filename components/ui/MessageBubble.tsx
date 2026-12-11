@@ -35,6 +35,8 @@ interface MessageBubbleProps {
   senderAvatar?: string;
   isMasked?: boolean;
   repliedMessage?: Message;
+  isSelected?: boolean;
+  onPress?: (message: Message) => void;
   onLongPress?: (message: Message) => void;
   onSwipeToReply?: (message: Message) => void;
   onRetry?: (message: Message) => void;
@@ -83,6 +85,8 @@ export const MessageBubble = React.memo(function MessageBubble({
   senderAvatar,
   isMasked,
   repliedMessage,
+  onPress,
+  isSelected,
   onLongPress,
   onSwipeToReply,
   onRetry,
@@ -216,6 +220,7 @@ export const MessageBubble = React.memo(function MessageBubble({
           leftThreshold={40}
         >
           <Pressable
+            onPress={() => onPress?.(message)}
             onLongPress={() => onLongPress?.(message)}
             onPressIn={() => setIsRevealed(true)}
             onPressOut={() => setIsRevealed(false)}
@@ -228,6 +233,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                   ? [styles.bubbleOwn, { backgroundColor: colors.primary }]
                   : [styles.bubbleOther, { backgroundColor: colors.surfaceSecondary }]),
               showTail && !isSticker && (isOwn ? styles.tailOwn : styles.tailOther),
+              isSelected && { borderWidth: 1.5, borderColor: colors.primary },
             ]}
           >
             {isGroup && !isOwn && showTail && (

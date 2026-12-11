@@ -1,3 +1,8 @@
+## 2026-12-11 — batch: multi-select, mute icon, voice counts
+
+- Multi-select message mode: choose several messages, forward them in one pass, or delete (own for everyone, others locally). Selection toolbar, selected bubble outline, swipe disabled while selecting.
+- Chat list shows a mute icon and keeps muted chats visually calmer.
+- Voice rooms now track real participants through oice_room_participants; the directory counter updates on join/leave and polling.
 # Changelog — next verified release
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.

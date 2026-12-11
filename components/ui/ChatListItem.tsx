@@ -183,6 +183,14 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, on
             <Text style={[styles.nameText, { color: colors.text }]} numberOfLines={1}>
               {name}
             </Text>
+            {chat.isMuted && (
+              <Ionicons
+                name="notifications-off-outline"
+                size={13}
+                color={colors.textTertiary}
+                style={{ marginRight: 4 }}
+              />
+            )}
             <Text style={[styles.timeText, { color: hasUnread && !chat.isMuted ? colors.primary : colors.textTertiary }]}>
               {timeText}
             </Text>

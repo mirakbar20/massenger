@@ -123,9 +123,10 @@ export default function ChatRoomScreen() {
   const forwardMessage = useChatStore((state) => state.forwardMessage);
   const sendChronoMessage = useChatStore((state) => state.sendChronoMessage);
   const rotateGroupKey = useChatStore((state) => state.rotateGroupKey);
+  const deleteMessageForEveryone = useChatStore((state) => state.deleteMessageForEveryone);
+  const deleteMessage = useChatStore((state) => state.deleteMessage);
   const retryMessage = useChatStore((state) => state.retryMessage);
   const editMessage = useChatStore((state) => state.editMessage);
-  const deleteMessageForEveryone = useChatStore((state) => state.deleteMessageForEveryone);
   const pinMessage = useChatStore((state) => state.pinMessage);
   const markChatRead = useChatStore((state) => state.markChatRead);
   const setActiveChat = useChatStore((state) => state.setActiveChat);
@@ -227,7 +228,9 @@ export default function ChatRoomScreen() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [forwardModalVisible, setForwardModalVisible] = useState(false);
-  const [messageToForward, setMessageToForward] = useState<Message | null>(null);
+  const [messagesToForward, setMessagesToForward] = useState<Message[]>([]);
+  const [isSelectionMode, setIsSelectionMode] = useState(false);
+  const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(new Set());
   const [reactionPickerFor, setReactionPickerFor] = useState<Message | null>(null);
   const addReaction = useChatStore((state) => state.addReaction);
   const removeReaction = useChatStore((state) => state.removeReaction);
@@ -436,6 +439,59 @@ export default function ChatRoomScreen() {
       void markChatRead(id as string);
     }
   }, [id, messages.length, markChatRead]);
+
+  const selectedMessages = messages.filter((message) => selectedMessageIds.has(message.id));
+
+  const enterSelectionMode = (message: Message) => {
+    setIsSelectionMode(true);
+    setSelectedMessageIds(new Set([message.id]));
+    contextMenuModalRef.current?.dismiss();
+  };
+
+  const exitSelectionMode = () => {
+    setIsSelectionMode(false);
+    setSelectedMessageIds(new Set());
+  };
+
+  const toggleSelectedMessage = (message: Message) => {
+    setSelectedMessageIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(message.id)) next.delete(message.id);
+      else next.add(message.id);
+      return next;
+    });
+  };
+
+  const handleForwardSelected = () => {
+    if (selectedMessages.length === 0) return;
+    setMessagesToForward(selectedMessages);
+    setForwardModalVisible(true);
+  };
+
+  const handleDeleteSelected = () => {
+    if (selectedMessages.length === 0 || !user) return;
+    platformAlert(
+      'Удалить сообщения',
+      `Удалить ${selectedMessages.length} сообщений? Свои сообщения удалятся для всех участников.`,
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Удалить',
+          style: 'destructive',
+          onPress: async () => {
+            for (const message of selectedMessages) {
+              if (message.senderId === user.id) {
+                await deleteMessageForEveryone(id as string, message.id);
+              } else {
+                deleteMessage(id as string, message.id);
+              }
+            }
+            exitSelectionMode();
+          },
+        },
+      ],
+    );
+  };
 
   const handleSend = async (text: string) => {
     if (!user) return;
@@ -1069,6 +1125,32 @@ export default function ChatRoomScreen() {
           </View>
         )}
 
+        {isSelectionMode && (
+          <View style={[styles.selectionBar, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Pressable onPress={exitSelectionMode} hitSlop={8}>
+              <Ionicons name="close" size={22} color={colors.textSecondary} />
+            </Pressable>
+            <Text style={[styles.selectionCount, { color: colors.text }]}>{selectedMessageIds.size} выбрано</Text>
+            <View style={{ flex: 1 }} />
+            <Pressable
+              style={[styles.selectionAction, { opacity: selectedMessageIds.size ? 1 : 0.4 }]}
+              onPress={handleForwardSelected}
+              disabled={selectedMessageIds.size === 0}
+            >
+              <Ionicons name="arrow-redo-outline" size={18} color={colors.primary} />
+              <Text style={[styles.selectionActionText, { color: colors.primary }]}>Переслать</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.selectionAction, { opacity: selectedMessageIds.size ? 1 : 0.4 }]}
+              onPress={handleDeleteSelected}
+              disabled={selectedMessageIds.size === 0}
+            >
+              <Ionicons name="trash-outline" size={18} color="#EF4444" />
+              <Text style={[styles.selectionActionText, { color: '#EF4444' }]}>Удалить</Text>
+            </Pressable>
+          </View>
+        )}
+
         {/* Pinned Message Bar */}
         {pinnedMessageId && (() => {
           const pinned = messages.find(m => m.id === pinnedMessageId);
@@ -1227,11 +1309,17 @@ export default function ChatRoomScreen() {
                 senderAvatar={senderUser?.avatar}
                 isMasked={isMaskingEnabled}
                 repliedMessage={item.replyTo ? messages.find(m => m.id === item.replyTo) : undefined}
+                isSelected={selectedMessageIds.has(item.id)}
+                onPress={isSelectionMode ? (msg) => toggleSelectedMessage(msg) : undefined}
                 onLongPress={(msg) => {
+                  if (isSelectionMode) {
+                    toggleSelectedMessage(msg);
+                    return;
+                  }
                   setSelectedMessage(msg);
                   contextMenuModalRef.current?.present();
                 }}
-                onSwipeToReply={(msg) => {
+                onSwipeToReply={isSelectionMode ? undefined : (msg) => {
                   setReplyingToMessage(msg);
                 }}
                 onRetry={handleRetryMessage}
@@ -1428,9 +1516,16 @@ export default function ChatRoomScreen() {
                 <Text style={[styles.aiActionText, { color: '#F59E0B' }]}>Редактировать</Text>
               </Pressable>
             )}
+            {/* Select multiple */}
+            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
+              if (selectedMessage) enterSelectionMode(selectedMessage);
+            }}>
+              <Ionicons name="checkmark-circle-outline" size={22} color={colors.primary} />
+              <Text style={[styles.aiActionText, { color: colors.primary }]}>Выбрать</Text>
+            </Pressable>
             {/* Forward */}
             <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
-              setMessageToForward(selectedMessage);
+              setMessagesToForward(selectedMessage ? [selectedMessage] : []);
               setForwardModalVisible(true);
               contextMenuModalRef.current?.dismiss();
             }}>
@@ -1526,11 +1621,11 @@ export default function ChatRoomScreen() {
                     style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: Layout.spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}
                     onPress={async () => {
                       try {
-                        if (messageToForward) {
-                          await forwardMessageToChat(c.id, messageToForward);
+                        for (const message of messagesToForward) {
+                          await forwardMessageToChat(c.id, message);
                         }
                         setForwardModalVisible(false);
-                        setMessageToForward(null);
+                        setMessagesToForward([]);
                       } catch (error: any) {
                         platformAlert('Ошибка', error?.message || 'Не удалось переслать сообщение.');
                       }
@@ -1542,7 +1637,7 @@ export default function ChatRoomScreen() {
                 );
               })}
             </ScrollView>
-            <Pressable style={{ marginTop: Layout.spacing.md, alignItems: 'center' }} onPress={() => { setForwardModalVisible(false); setMessageToForward(null); }}>
+            <Pressable style={{ marginTop: Layout.spacing.md, alignItems: 'center' }} onPress={() => { setForwardModalVisible(false); setMessagesToForward([]); }}>
               <Text style={{ color: colors.primary, fontWeight: Layout.fontWeight.bold }}>Отмена</Text>
             </Pressable>
           </View>
@@ -1799,6 +1894,30 @@ const styles = StyleSheet.create({
   aiActionText: {
     color: '#FFFFFF',
     fontSize: 16,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  selectionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: Layout.spacing.md,
+    paddingVertical: Layout.spacing.sm,
+    marginHorizontal: Layout.spacing.md,
+    marginTop: Layout.spacing.sm,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  selectionCount: {
+    fontSize: 13,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  selectionAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  selectionActionText: {
+    fontSize: 12,
     fontWeight: Layout.fontWeight.semibold,
   },
   searchBar: {

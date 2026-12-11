@@ -2,7 +2,7 @@
 // Voice Rooms Screen — реальные голосовые комнаты через LiveKit
 // ============================================================
 
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
 View,
 Text,
@@ -59,6 +59,7 @@ export default function VoiceRoomsScreen() {
   const [rooms, setRooms] = useState<VoiceRoom[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [activeRoomName, setActiveRoomName] = useState<string | null>(null);
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newRoomName, setNewRoomName] = useState('');
   const [newRoomTopic, setNewRoomTopic] = useState('');
@@ -177,13 +178,24 @@ export default function VoiceRoomsScreen() {
   };
 
   const joinRoom = async (roomId: string, roomName: string, accessCode?: string) => {
+    setActiveRoomId(roomId);
     setActiveRoomName(roomName);
     await connect(roomId, false, accessCode);
   };
 
+  // Track presence only while actually connected; cleanup also covers unmount.
+  useEffect(() => {
+    if (!isConnected || !activeRoomId) return;
+    void supabase.rpc('join_voice_room', { p_room_id: activeRoomId });
+    return () => {
+      void supabase.rpc('leave_voice_room', { p_room_id: activeRoomId });
+    };
+  }, [isConnected, activeRoomId]);
+
   // ── Выйти из комнаты ───────────────────────────────────
   const leaveRoom = async () => {
     await disconnect();
+    setActiveRoomId(null);
     setActiveRoomName(null);
       void loadRooms(true);
   };
