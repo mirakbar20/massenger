@@ -12,7 +12,7 @@
 - Contact-field privacy: `profiles.phone` and `profiles.birthday` are no longer
   readable by other authenticated users; the owner reads them through
   `get_my_private_profile()`.
-- Data export (profile, chats, messages, consent) and in-app account deletion.
+- Data export (profile, chats, messages, consent, workspace memberships, reports, sessions) and in-app account deletion.
 - Blocking plus user reports (`user_reports`, reasons: spam/harassment/illegal)
   with a manual review queue in Supabase.
 - Server-side rate limits: messages 60/minute and 1,000/day; reports 20/day.

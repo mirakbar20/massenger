@@ -7,6 +7,7 @@ import { getPublicKeyFromServer } from '@/lib/keyStorage';
 import { computeSafetyNumber } from '@/lib/safetyNumber';
 import { getStoredSafetyNumber, storeSafetyNumber } from '@/lib/keyVerification';
 import { platformAlert } from '@/lib/platformAlert';
+import QRCode from 'react-native-qrcode-svg';
 
 interface Props {
   visible: boolean;
@@ -24,6 +25,7 @@ export function EncryptionInfoModal({ visible, chatId, participantIds, isGroup, 
   const [stored, setStored] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');
+  const [showQr, setShowQr] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -121,9 +123,22 @@ export function EncryptionInfoModal({ visible, chatId, participantIds, isGroup, 
           ) : status === 'error' ? (
             <Text style={[styles.error, { color: '#EF4444' }]}>{error}</Text>
           ) : (
-            <Text selectable style={[styles.code, { color: colors.text }]}>
-              {safetyNumber}
-            </Text>
+            <>
+              <Text selectable style={[styles.code, { color: colors.text }]}>
+                {safetyNumber}
+              </Text>
+              <Pressable onPress={() => setShowQr((value) => !value)} style={styles.qrToggle}>
+                <Ionicons name={showQr ? 'qr-code-outline' : 'qr-code'} size={16} color={colors.primary} />
+                <Text style={[styles.qrToggleText, { color: colors.primary }]}>
+                  {showQr ? 'Скрыть QR' : 'Показать QR'}
+                </Text>
+              </Pressable>
+              {showQr && (
+                <View style={styles.qrBox}>
+                  <QRCode value={safetyNumber.replace(/\s/g, '')} size={170} />
+                </View>
+              )}
+            </>
           )}
 
           {status === 'changed' && stored && (
@@ -184,6 +199,9 @@ const styles = StyleSheet.create({
   },
   warning: { fontSize: 12, lineHeight: 17, marginBottom: Layout.spacing.md },
   error: { fontSize: 13, marginVertical: Layout.spacing.lg, textAlign: 'center' },
+  qrToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: Layout.spacing.sm },
+  qrToggleText: { fontSize: 12, fontWeight: Layout.fontWeight.semibold },
+  qrBox: { alignSelf: 'center', backgroundColor: '#FFFFFF', padding: 12, borderRadius: 12, marginBottom: Layout.spacing.md },
   verifyButton: {
     borderRadius: Layout.radius.md,
     paddingVertical: 12,

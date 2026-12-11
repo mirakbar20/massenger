@@ -1,3 +1,9 @@
+## 2026-12-11 — QR for safety number
+
+- Encryption verification modal can render the safety number as a QR code for in-person comparison (scanner UI still pending).
+## 2026-12-11 — broader data export
+
+- GDPR export now also includes workspace memberships, the user's reports, and registered sessions in addition to profile/chats/messages/consent.
 ## 2026-12-11 — batch: multi-select, mute icon, voice counts
 
 - Multi-select message mode: choose several messages, forward them in one pass, or delete (own for everyone, others locally). Selection toolbar, selected bubble outline, swipe disabled while selecting.

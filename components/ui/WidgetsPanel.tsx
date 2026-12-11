@@ -16,12 +16,19 @@ import { fetchChatMediaPage, type ChatMediaItem } from '@/lib/chatMediaGallery';
 import { openExternal } from '@/lib/openExternal';
 import { formatFileSize } from '@/utils';
 import { useGitHubAPI } from '@/hooks/useGitHubAPI';
+import { useWorkFeeds, type WorkFeedRow } from '@/hooks/useWorkFeeds';
 import { useIntegrationStore } from '@/store/useIntegrationStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useOrgStore } from '@/store/useOrgStore';
 import { useBillingStore } from '@/store/useBillingStore';
 
 const EMPTY_TASKS: KanbanCard[] = [];
+
+const formatFeedDate = (value?: string) => {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('ru-RU');
+};
 
 const WIDGET_TOGGLES = [
   { key: 'plan', label: 'План и kanban' },
@@ -58,6 +65,7 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
   const github = useGitHubAPI();
   const githubIntegration = useIntegrationStore((state) => state.integrations.find((item) => item.id === 'github'));
   const githubReady = Boolean(githubIntegration?.config?.token && githubIntegration?.config?.repo);
+  const workFeeds = useWorkFeeds();
 
   const currentChat = chats.find(c => c.id === chatId);
   const participants = currentChat?.participants || [];
@@ -132,14 +140,17 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
     };
   }, [chatId, activeTab]);
 
-  // Feeds tab: pull GitHub PRs/issues only when the tab is opened and the
-  // integration has a token + repo.
+  // Feeds tab: pull GitHub PRs/issues plus Jira/Linear assigned issues only
+  // when the tab is opened. Unconfigured providers are skipped by the hook.
   useEffect(() => {
-    if (activeTab !== 'feeds' || !githubReady) return;
-    void github.fetchPRs();
-    void github.fetchIssues();
+    if (activeTab !== 'feeds') return;
+    if (githubReady) {
+      void github.fetchPRs();
+      void github.fetchIssues();
+    }
+    void workFeeds.refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, githubReady]);
+  }, [activeTab, githubReady, workFeeds.refresh]);
 
   const githubRows = [
     ...github.prs.map((pr) => ({
@@ -163,6 +174,46 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
   ]
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
     .slice(0, 10);
+
+  const refreshFeeds = () => {
+    if (githubReady) {
+      void github.fetchPRs();
+      void github.fetchIssues();
+    }
+    void workFeeds.refresh();
+  };
+
+  const renderWorkFeedRows = (
+    rows: WorkFeedRow[],
+    icon: 'albums-outline' | 'shapes-outline',
+  ) => (
+    <View style={{ gap: 7 }}>
+      {rows.map((row) => (
+        <Pressable
+          key={row.id}
+          style={({ pressed }) => [
+            styles.feedRow,
+            { backgroundColor: colors.surfaceSecondary, opacity: pressed ? 0.75 : 1 },
+          ]}
+          onPress={() => {
+            if (row.url) void openExternal(row.url);
+          }}
+        >
+          <View style={[styles.feedIconBox, { backgroundColor: colors.surface }]}>
+            <Ionicons name={icon} size={17} color={colors.primary} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[styles.feedTitle, { color: colors.text }]} numberOfLines={2}>
+              {row.title}
+            </Text>
+            <Text style={[styles.feedMeta, { color: colors.textSecondary }]} numberOfLines={1}>
+              {[row.kind, row.state, formatFeedDate(row.updatedAt)].filter(Boolean).join(' · ')}
+            </Text>
+          </View>
+        </Pressable>
+      ))}
+    </View>
+  );
 
   useEffect(() => {
     if (!user) return;
@@ -529,73 +580,128 @@ export function WidgetsPanel({ chatId, onClose }: Props) {
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
               <Text style={[styles.sectionTitle, { color: colors.text }]}>Фиды</Text>
-              <Pressable
-                onPress={() => {
-                  if (!githubReady) return;
-                  void github.fetchPRs();
-                  void github.fetchIssues();
-                }}
-                hitSlop={8}
-              >
+              <Pressable onPress={refreshFeeds} hitSlop={8}>
                 <Ionicons name="refresh-outline" size={17} color={colors.primary} />
               </Pressable>
             </View>
 
-            {!githubReady ? (
-              <View style={[styles.emptyState, { backgroundColor: colors.surfaceSecondary }]}>
-                <Ionicons name="logo-github" size={42} color={colors.textTertiary} />
-                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                  Подключите GitHub, чтобы видеть PR и issues прямо в Team Hub.
-                </Text>
-                <Pressable
-                  style={[styles.feedConnectButton, { backgroundColor: colors.primary }]}
-                  onPress={() => router.push('/github' as any)}
-                >
-                  <Text style={styles.feedConnectText}>Подключить GitHub</Text>
-                </Pressable>
+            <View style={styles.feedList}>
+              <View style={styles.feedProvider}>
+                <View style={styles.feedProviderHeader}>
+                  <Ionicons name="logo-github" size={14} color={colors.icon} />
+                  <Text style={[styles.feedProviderTitle, { color: colors.textSecondary }]}>GitHub</Text>
+                </View>
+                {!githubReady ? (
+                  <View style={[styles.emptyState, { backgroundColor: colors.surfaceSecondary }]}>
+                    <Ionicons name="logo-github" size={42} color={colors.textTertiary} />
+                    <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+                      Подключите GitHub, чтобы видеть PR и issues прямо в Team Hub.
+                    </Text>
+                    <Pressable
+                      style={[styles.feedConnectButton, { backgroundColor: colors.primary }]}
+                      onPress={() => router.push('/github' as any)}
+                    >
+                      <Text style={styles.feedConnectText}>Подключить GitHub</Text>
+                    </Pressable>
+                  </View>
+                ) : github.loading ? (
+                  <View style={styles.emptyState}>
+                    <ActivityIndicator color={colors.primary} />
+                  </View>
+                ) : githubRows.length === 0 ? (
+                  <View style={[styles.emptyState, { backgroundColor: colors.surfaceSecondary }]}>
+                    <Ionicons name="git-branch-outline" size={42} color={colors.textTertiary} />
+                    <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+                      {github.error || 'Нет свежих PR или issues.'}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={{ gap: 7 }}>
+                    {githubRows.map((row) => (
+                      <Pressable
+                        key={row.id}
+                        style={({ pressed }) => [
+                          styles.feedRow,
+                          { backgroundColor: colors.surfaceSecondary, opacity: pressed ? 0.75 : 1 },
+                        ]}
+                        onPress={() => void openExternal(row.url)}
+                      >
+                        <View style={[styles.feedIconBox, { backgroundColor: colors.surface }]}>
+                          <Ionicons
+                            name={row.kind === 'PR' ? 'git-pull-request-outline' : 'bug-outline'}
+                            size={17}
+                            color={row.state === 'open' ? '#22C55E' : colors.textTertiary}
+                          />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={[styles.feedTitle, { color: colors.text }]} numberOfLines={2}>
+                            {row.title}
+                          </Text>
+                          <Text style={[styles.feedMeta, { color: colors.textSecondary }]} numberOfLines={1}>
+                            {row.kind} · {row.author}
+                            {row.createdAt ? ` · ${new Date(row.createdAt).toLocaleDateString('ru-RU')}` : ''}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
               </View>
-            ) : github.loading ? (
-              <View style={styles.emptyState}>
-                <ActivityIndicator color={colors.primary} />
-              </View>
-            ) : githubRows.length === 0 ? (
-              <View style={[styles.emptyState, { backgroundColor: colors.surfaceSecondary }]}>
-                <Ionicons name="git-branch-outline" size={42} color={colors.textTertiary} />
-                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                  {github.error || 'Нет свежих PR или issues.'}
-                </Text>
-              </View>
-            ) : (
-              <View style={{ gap: 7 }}>
-                {githubRows.map((row) => (
-                  <Pressable
-                    key={row.id}
-                    style={({ pressed }) => [
-                      styles.feedRow,
-                      { backgroundColor: colors.surfaceSecondary, opacity: pressed ? 0.75 : 1 },
-                    ]}
-                    onPress={() => void openExternal(row.url)}
-                  >
-                    <View style={[styles.feedIconBox, { backgroundColor: colors.surface }]}>
-                      <Ionicons
-                        name={row.kind === 'PR' ? 'git-pull-request-outline' : 'bug-outline'}
-                        size={17}
-                        color={row.state === 'open' ? '#22C55E' : colors.textTertiary}
-                      />
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={[styles.feedTitle, { color: colors.text }]} numberOfLines={2}>
-                        {row.title}
+
+              {workFeeds.jiraReady && (
+                <View style={styles.feedProvider}>
+                  <View style={styles.feedProviderHeader}>
+                    <Ionicons name="albums-outline" size={14} color={colors.icon} />
+                    <Text style={[styles.feedProviderTitle, { color: colors.textSecondary }]}>Jira</Text>
+                  </View>
+                  {workFeeds.errors.jira ? (
+                    <View style={[styles.feedError, { backgroundColor: colors.surfaceSecondary }]}>
+                      <Ionicons name="alert-circle-outline" size={16} color={colors.error} />
+                      <Text style={[styles.feedErrorText, { color: colors.error }]} numberOfLines={2}>
+                        {workFeeds.errors.jira}
                       </Text>
-                      <Text style={[styles.feedMeta, { color: colors.textSecondary }]} numberOfLines={1}>
-                        {row.kind} · {row.author}
-                        {row.createdAt ? ` · ${new Date(row.createdAt).toLocaleDateString('ru-RU')}` : ''}
+                    </View>
+                  ) : workFeeds.loading && workFeeds.jiraRows.length === 0 ? (
+                    <View style={styles.feedProviderLoading}>
+                      <ActivityIndicator color={colors.primary} />
+                    </View>
+                  ) : workFeeds.jiraRows.length === 0 ? (
+                    <Text style={[styles.feedEmptyText, { color: colors.textSecondary }]}>
+                      Нет задач, назначенных на вас.
+                    </Text>
+                  ) : (
+                    renderWorkFeedRows(workFeeds.jiraRows, 'albums-outline')
+                  )}
+                </View>
+              )}
+
+              {workFeeds.linearReady && (
+                <View style={styles.feedProvider}>
+                  <View style={styles.feedProviderHeader}>
+                    <Ionicons name="shapes-outline" size={14} color={colors.icon} />
+                    <Text style={[styles.feedProviderTitle, { color: colors.textSecondary }]}>Linear</Text>
+                  </View>
+                  {workFeeds.errors.linear ? (
+                    <View style={[styles.feedError, { backgroundColor: colors.surfaceSecondary }]}>
+                      <Ionicons name="alert-circle-outline" size={16} color={colors.error} />
+                      <Text style={[styles.feedErrorText, { color: colors.error }]} numberOfLines={2}>
+                        {workFeeds.errors.linear}
                       </Text>
                     </View>
-                  </Pressable>
-                ))}
-              </View>
-            )}
+                  ) : workFeeds.loading && workFeeds.linearRows.length === 0 ? (
+                    <View style={styles.feedProviderLoading}>
+                      <ActivityIndicator color={colors.primary} />
+                    </View>
+                  ) : workFeeds.linearRows.length === 0 ? (
+                    <Text style={[styles.feedEmptyText, { color: colors.textSecondary }]}>
+                      Нет задач, назначенных на вас.
+                    </Text>
+                  ) : (
+                    renderWorkFeedRows(workFeeds.linearRows, 'shapes-outline')
+                  )}
+                </View>
+              )}
+            </View>
           </View>
         )}
       </ScrollView>
@@ -895,6 +1001,42 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 12,
     fontWeight: '700',
+  },
+  feedList: {
+    gap: 18,
+  },
+  feedProvider: {
+    gap: 8,
+  },
+  feedProviderHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  feedProviderTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+  },
+  feedProviderLoading: {
+    paddingVertical: 16,
+    alignItems: 'center',
+  },
+  feedError: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: 10,
+  },
+  feedErrorText: {
+    flex: 1,
+    fontSize: 11,
+  },
+  feedEmptyText: {
+    fontSize: 12,
+    paddingVertical: 4,
   },
   settingsOverlay: {
     flex: 1,

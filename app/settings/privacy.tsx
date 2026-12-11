@@ -55,6 +55,21 @@ export default function PrivacySettingsScreen() {
       if (chatsError) throw chatsError;
       if (messagesError) throw messagesError;
 
+      const [workspaceData, reportData, sessionData] = await Promise.all([
+        supabase
+          .from('workspace_members')
+          .select('role, joined_at, workspaces(id, name, slug)')
+          .eq('user_id', user.id),
+        supabase
+          .from('user_reports')
+          .select('id, reported_user_id, chat_id, message_id, reason, details, status, created_at')
+          .eq('reporter_id', user.id),
+        supabase
+          .from('user_sessions')
+          .select('*')
+          .eq('user_id', user.id),
+      ]);
+
       const json = JSON.stringify({
         exportedAt: new Date().toISOString(),
         account: {
@@ -69,6 +84,9 @@ export default function PrivacySettingsScreen() {
         },
         chats: chats || [],
         messages: messages || [],
+        workspaces: workspaceData.data || [],
+        reports: reportData.data || [],
+        sessions: sessionData.data || [],
       }, null, 2);
 
       if (Platform.OS === 'web' && typeof document !== 'undefined') {

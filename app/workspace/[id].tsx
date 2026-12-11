@@ -36,6 +36,71 @@ const ROLE_LABELS: Record<string, string> = {
   guest: 'Гость',
 };
 
+interface AuditRow {
+  id: string;
+  action: string;
+  metadata: Record<string, any>;
+  createdAt: string;
+  actorName?: string;
+  targetName?: string;
+}
+
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  member_added: 'Добавлен участник',
+  member_role_changed: 'Изменена роль',
+  member_removed: 'Удалён участник',
+  workspace_renamed: 'Переименован workspace',
+};
+
+function auditIcon(action: string): React.ComponentProps<typeof Ionicons>['name'] {
+  switch (action) {
+    case 'member_added':
+      return 'person-add-outline';
+    case 'member_role_changed':
+      return 'shield-outline';
+    case 'member_removed':
+      return 'person-remove-outline';
+    case 'workspace_renamed':
+      return 'create-outline';
+    default:
+      return 'time-outline';
+  }
+}
+
+function auditDetails(row: AuditRow): string | null {
+  const data = row.metadata || {};
+  const target = row.targetName || 'Пользователь';
+  switch (row.action) {
+    case 'member_added':
+    case 'member_removed': {
+      const role = data.role ? ROLE_LABELS[data.role] || data.role : '';
+      return role ? `${target} · ${role}` : target;
+    }
+    case 'member_role_changed': {
+      const oldRole = data.old_role ? ROLE_LABELS[data.old_role] || data.old_role : '—';
+      const newRole = data.new_role ? ROLE_LABELS[data.new_role] || data.new_role : '—';
+      return `${target}: ${oldRole} → ${newRole}`;
+    }
+    case 'workspace_renamed':
+      return data.old_name && data.new_name ? `${data.old_name} → ${data.new_name}` : null;
+    default:
+      return null;
+  }
+}
+
+function formatAuditTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const minutes = Math.floor((Date.now() - date.getTime()) / 60000);
+  if (minutes < 1) return 'только что';
+  if (minutes < 60) return `${minutes} мин назад`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} ч назад`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days} дн назад`;
+  return date.toLocaleDateString('ru-RU');
+}
+
 export default function WorkspaceSettingsScreen() {
   const { colors } = useAppTheme();
   const params = useLocalSearchParams<{ id?: string }>();
@@ -47,6 +112,9 @@ export default function WorkspaceSettingsScreen() {
   const [name, setName] = useState(workspace?.name || '');
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [invites, setInvites] = useState<any[]>([]);
+  const [auditRows, setAuditRows] = useState<AuditRow[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -82,6 +150,59 @@ export default function WorkspaceSettingsScreen() {
           .order('created_at', { ascending: false });
         setInvites(inviteRows || []);
       }
+
+      if (isAdmin) {
+        setAuditLoading(true);
+        setAuditError(null);
+        try {
+          const { data: logRows, error: logError } = await supabase
+            .from('workspace_audit_log')
+            .select('id, action, metadata, created_at, actor_id, target_user_id')
+            .eq('workspace_id', workspaceId)
+            .order('created_at', { ascending: false })
+            .limit(20);
+          if (logError) throw logError;
+
+          const profileIds = Array.from(
+            new Set(
+              (logRows || [])
+                .flatMap((row: any) => [row.actor_id, row.target_user_id])
+                .filter((id: any): id is string => typeof id === 'string' && id.length > 0),
+            ),
+          );
+          const profileNames = new Map<string, string>();
+          if (profileIds.length > 0) {
+            const { data: profileRows } = await supabase
+              .from('profiles')
+              .select('id, username, full_name')
+              .in('id', profileIds);
+            (profileRows || []).forEach((profile: any) => {
+              profileNames.set(profile.id, profile.full_name || profile.username || 'Пользователь');
+            });
+          }
+
+          setAuditRows(
+            (logRows || []).map((row: any) => ({
+              id: row.id,
+              action: row.action,
+              metadata: row.metadata || {},
+              createdAt: row.created_at,
+              actorName: row.actor_id ? profileNames.get(row.actor_id) || 'Пользователь' : undefined,
+              targetName: row.target_user_id ? profileNames.get(row.target_user_id) || 'Пользователь' : undefined,
+            })),
+          );
+        } catch (error: any) {
+          if (__DEV__) console.warn('[Workspace] Failed to load audit log:', error);
+          setAuditRows([]);
+          setAuditError(error?.message || 'Не удалось загрузить журнал действий.');
+        } finally {
+          setAuditLoading(false);
+        }
+      } else {
+        setAuditRows([]);
+        setAuditError(null);
+        setAuditLoading(false);
+      }
     } catch (error) {
       if (__DEV__) console.warn('[Workspace] Failed to load:', error);
     } finally {
@@ -108,6 +229,7 @@ export default function WorkspaceSettingsScreen() {
         .eq('id', workspaceId);
       if (error) throw error;
       await fetchWorkspaces();
+      void load();
       platformAlert('Сохранено', 'Название рабочего пространства обновлено.');
     } catch (error: any) {
       platformAlert('Ошибка', error?.message || 'Не удалось сохранить название.');
@@ -298,6 +420,43 @@ export default function WorkspaceSettingsScreen() {
           ))
         )}
 
+        {isAdmin && (
+          <>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>Журнал действий</Text>
+              <Text style={[styles.sectionCount, { color: colors.textSecondary }]}>последние 20</Text>
+            </View>
+            {isLoading || auditLoading ? (
+              <ActivityIndicator color={colors.primary} style={{ marginTop: 12 }} />
+            ) : auditError ? (
+              <Text style={[styles.auditError, { color: '#EF4444' }]}>{auditError}</Text>
+            ) : auditRows.length === 0 ? (
+              <Text style={[styles.auditEmpty, { color: colors.textSecondary }]}>Пока нет записей.</Text>
+            ) : (
+              auditRows.map((row) => (
+                <View key={row.id} style={[styles.auditRow, { borderColor: colors.border }]}>
+                  <View style={[styles.auditIcon, { backgroundColor: colors.surfaceSecondary }]}>
+                    <Ionicons name={auditIcon(row.action)} size={16} color={colors.textSecondary} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.auditAction, { color: colors.text }]}>
+                      {AUDIT_ACTION_LABELS[row.action] || row.action}
+                    </Text>
+                    <Text style={[styles.auditMeta, { color: colors.textSecondary }]} numberOfLines={1}>
+                      {row.actorName || 'Система'} · {formatAuditTime(row.createdAt)}
+                    </Text>
+                    {auditDetails(row) ? (
+                      <Text style={[styles.auditDetails, { color: colors.textTertiary }]} numberOfLines={2}>
+                        {auditDetails(row)}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              ))
+            )}
+          </>
+        )}
+
         <View style={[styles.dangerZone, { borderColor: colors.border }]}>
           {!isOwner && user && (
             <Pressable style={styles.dangerBtn} onPress={leaveWorkspace}>
@@ -365,6 +524,19 @@ const styles = StyleSheet.create({
   memberName: { fontSize: 14, fontWeight: Layout.fontWeight.semibold },
   memberRole: { fontSize: 11, marginTop: 2 },
   memberActions: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  auditRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 9,
+  },
+  auditIcon: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  auditAction: { fontSize: 13, fontWeight: Layout.fontWeight.semibold },
+  auditMeta: { fontSize: 11, marginTop: 2 },
+  auditDetails: { fontSize: 11, marginTop: 2 },
+  auditEmpty: { fontSize: 12, paddingVertical: 6 },
+  auditError: { fontSize: 12, paddingVertical: 6 },
   dangerZone: { marginTop: Layout.spacing.xl, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Layout.spacing.md },
   dangerBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10 },
   dangerText: { fontSize: 14, fontWeight: Layout.fontWeight.semibold },

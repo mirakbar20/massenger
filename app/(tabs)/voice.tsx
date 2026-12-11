@@ -74,10 +74,30 @@ export default function VoiceRoomsScreen() {
   const subBg = isDark ? '#0D1117' : '#F6F8FA';
 
   const hasLoadedRoomsRef = useRef(false);
+  const activeRoomIdRef = useRef<string | null>(null);
+  const lastPresenceCleanupAtRef = useRef(0);
+
+  useEffect(() => {
+    activeRoomIdRef.current = activeRoomId;
+  }, [activeRoomId]);
 
   // ── Загрузить комнаты из Supabase ──────────────────────
   const loadRooms = useCallback(async (silent = false) => {
     if (!silent) setLoadingRooms(true);
+
+    // Self-heal presence after crashed clients that never called leave. Only
+    // the room we are currently in is cleaned up, and at most once a minute,
+    // so the 15s directory poll does not spam deletes.
+    const presenceRoomId = activeRoomIdRef.current;
+    if (presenceRoomId && Date.now() - lastPresenceCleanupAtRef.current >= 60_000) {
+      lastPresenceCleanupAtRef.current = Date.now();
+      try {
+        await supabase.rpc('cleanup_voice_room_presence', { p_room_id: presenceRoomId });
+      } catch (e) {
+        console.warn('[VoiceRooms] Presence cleanup failed:', e);
+      }
+    }
+
     try {
       const { data, error } = await supabase
         .from('voice_rooms')
@@ -186,9 +206,21 @@ export default function VoiceRoomsScreen() {
   // Track presence only while actually connected; cleanup also covers unmount.
   useEffect(() => {
     if (!isConnected || !activeRoomId) return;
-    void supabase.rpc('join_voice_room', { p_room_id: activeRoomId });
+
+    const roomId = activeRoomId;
+    const sendHeartbeat = () => {
+      void supabase.rpc('heartbeat_voice_room', { p_room_id: roomId });
+    };
+
+    void supabase.rpc('join_voice_room', { p_room_id: roomId });
+    // Refresh last_seen_at right away so a stale row left by a previous crash
+    // is not deleted by cleanup while we are actually in the room.
+    sendHeartbeat();
+    const heartbeatInterval = setInterval(sendHeartbeat, 30_000);
+
     return () => {
-      void supabase.rpc('leave_voice_room', { p_room_id: activeRoomId });
+      clearInterval(heartbeatInterval);
+      void supabase.rpc('leave_voice_room', { p_room_id: roomId });
     };
   }, [isConnected, activeRoomId]);
 
