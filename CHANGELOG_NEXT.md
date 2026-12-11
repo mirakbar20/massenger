@@ -2,6 +2,11 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-11 — message context for search hits
+
+- Added `get_message_context()` and a client merge path: opening a search hit now loads 20 messages around it, so even old results can be scrolled to instead of failing silently.
+- Context messages are merged/deduplicated into the loaded chat history.
+
 ## 2026-12-11 — server-side message search
 
 - Added `messages.search_vector`, a GIN index, and `search_messages()` scoped to the caller’s chats (encrypted and deleted messages excluded).

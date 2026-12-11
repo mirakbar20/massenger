@@ -56,6 +56,8 @@ interface ChatState {
   /** Обновляет online/lastSeen участников без перезагрузки списка чатов. */
   refreshPresence: () => Promise<void>;
   fetchMessages: (chatId: string) => Promise<void>;
+  /** Подгрузка контекста вокруг найденного сообщения. */
+  fetchMessageContext: (chatId: string, messageId: string) => Promise<Message[]>;
   /** Подгрузка более старых сообщений (пагинация вверх). */
   loadOlderMessages: (chatId: string) => Promise<void>;
   hasMoreByChat: Record<string, boolean>;
@@ -1357,6 +1359,47 @@ export const useChatStore = create<ChatState>()(
               [chatId]: describeSupabaseError(error, 'Не удалось загрузить сообщения.'),
             },
           }));
+        }
+      },
+      fetchMessageContext: async (chatId, messageId) => {
+        const userId = await getChatUserId();
+        if (!userId) return [];
+        try {
+          const { data, error } = await supabase.rpc('get_message_context', {
+            p_message_id: messageId,
+            p_before: 20,
+            p_after: 20,
+          });
+          if (error) throw error;
+          const rows = data || [];
+          const chat = get().chats.find((item) => item.id === chatId);
+          const encryptedPresent = rows.some(
+            (m: any) => m.is_encrypted || looksEncrypted(m.content || m.text || ''),
+          );
+          const decryptionContext = await createDecryptionContext(
+            chat,
+            chatId,
+            userId,
+            encryptedPresent,
+          );
+          const formatted = await Promise.all(
+            rows.map((m: any) => formatMessageRecord(m, userId, decryptionContext)),
+          );
+          set((state) => {
+            const existing = state.messagesByChat[chatId] || [];
+            const byId = new Map(existing.map((message) => [message.id, message]));
+            for (const message of formatted) byId.set(message.id, message);
+            return {
+              messagesByChat: {
+                ...state.messagesByChat,
+                [chatId]: Array.from(byId.values()).sort(compareMessages),
+              },
+            };
+          });
+          return formatted;
+        } catch (error) {
+          if (__DEV__) console.warn('[ChatStore] Failed to load message context:', error);
+          return [];
         }
       },
       loadOlderMessages: async (chatId) => {

@@ -140,6 +140,7 @@ export default function ChatRoomScreen() {
   const fetchChats = useChatStore((state) => state.fetchChats);
   const ensureChat = useChatStore((state) => state.ensureChat);
   const fetchMessages = useChatStore((state) => state.fetchMessages);
+  const fetchMessageContext = useChatStore((state) => state.fetchMessageContext);
   const isChatsLoading = useChatStore((state) => state.isChatsLoading);
   const isMessagesLoading = useChatStore((state) =>
     Boolean(id && state.messagesLoadingByChat[id as string])
@@ -221,6 +222,7 @@ export default function ChatRoomScreen() {
   const [taskSourceMessage, setTaskSourceMessage] = useState<Message | null>(null);
   const [reportSourceMessage, setReportSourceMessage] = useState<Message | null>(null);
   const [showEncryptionInfo, setShowEncryptionInfo] = useState(false);
+  const contextRequestRef = useRef<string | null>(null);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
@@ -351,14 +353,26 @@ export default function ChatRoomScreen() {
 
   const targetMessageId = typeof messageId === 'string' ? messageId : null;
   useEffect(() => {
-    if (!targetMessageId || messages.length === 0) return;
+    if (!targetMessageId || !id) return;
     const index = messages.findIndex((message) => message.id === targetMessageId);
-    if (index < 0) return;
-    const timer = setTimeout(() => {
-      flatListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.4 });
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [targetMessageId, messages.length]);
+    if (index >= 0) {
+      const timer = setTimeout(() => {
+        flatListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.4 });
+      }, 350);
+      return () => clearTimeout(timer);
+    }
+    if (contextRequestRef.current === targetMessageId) return;
+    contextRequestRef.current = targetMessageId;
+    void fetchMessageContext(id as string, targetMessageId).then(() => {
+      setTimeout(() => {
+        const list = useChatStore.getState().messagesByChat[id as string] || [];
+        const nextIndex = list.findIndex((message) => message.id === targetMessageId);
+        if (nextIndex >= 0) {
+          flatListRef.current?.scrollToIndex({ index: nextIndex, animated: true, viewPosition: 0.4 });
+        }
+      }, 250);
+    });
+  }, [targetMessageId, messages.length, id, fetchMessageContext]);
 
   // Deep link / push notification may point to a chat that is not in the
   // cached list yet (cold start, legacy duplicate DM). Load it by id instead
