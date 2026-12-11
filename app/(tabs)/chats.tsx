@@ -38,7 +38,9 @@ interface SearchResult {
   username: string;
   name: string;
   avatar?: string;
-  type: 'user' | 'group';
+  type: 'user' | 'group' | 'message';
+  chatId?: string;
+  snippet?: string;
 }
 
 export default function ChatsScreen() {
@@ -116,6 +118,11 @@ export default function ChatsScreen() {
         .neq('id', user?.id || '')
         .limit(10);
 
+      // Search messages across the user's chats (server-side FTS), except @queries.
+      const { data: messageRows } = query.trim().startsWith('@')
+        ? { data: [] as any[] }
+        : await supabase.rpc('search_messages', { p_query: cleanQuery, p_limit: 15 });
+
       // Search group chats
       const { data: groups } = await supabase
         .from('chats')
@@ -152,6 +159,20 @@ export default function ChatsScreen() {
         });
       }
 
+      (messageRows || []).forEach((row: any) => {
+        const chat = chats.find((item) => item.id === row.chat_id);
+        if (!chat) return;
+        results.push({
+          id: row.id,
+          chatId: row.chat_id,
+          name: chat.displayName || chat.groupName || 'Чат',
+          username: '',
+          avatar: chat.groupAvatar || chat.participants[0]?.avatar,
+          type: 'message',
+          snippet: String(row.content || '').slice(0, 120),
+        });
+      });
+
       setGlobalResults(results);
     } catch (error) {
       if (requestId === searchRequestRef.current && __DEV__) {
@@ -160,7 +181,7 @@ export default function ChatsScreen() {
     } finally {
       if (requestId === searchRequestRef.current) setIsSearching(false);
     }
-  }, [user]);
+  }, [user, chats]);
 
   const handleSearchChange = (text: string) => {
     setSearchQuery(text);
@@ -182,6 +203,18 @@ export default function ChatsScreen() {
   }, []);
 
   const handleSearchResultPress = async (result: SearchResult) => {
+    if (result.type === 'message' && result.chatId) {
+      try {
+        await ensureChat(result.chatId);
+        router.push(`/chat/${result.chatId}?messageId=${result.id}`);
+      } catch {
+        platformAlert('Ошибка', 'Не удалось открыть сообщение.');
+      }
+      setSearchQuery('');
+      setGlobalResults([]);
+      return;
+    }
+
     if (result.type === 'group') {
       router.push(`/chat/${result.id}`);
       setSearchQuery('');
@@ -633,11 +666,15 @@ export default function ChatsScreen() {
                   <Text style={[styles.searchResultName, { color: colors.text }]}>{result.name}</Text>
                   {result.username ? (
                     <Text style={[styles.searchResultUsername, { color: colors.textSecondary }]}>@{result.username}</Text>
+                  ) : result.snippet ? (
+                    <Text style={[styles.searchResultUsername, { color: colors.textSecondary }]} numberOfLines={1}>
+                      {result.snippet}
+                    </Text>
                   ) : null}
                 </View>
-                <View style={[styles.typeBadge, { backgroundColor: result.type === 'user' ? colors.primary + '20' : '#FFD700' + '20' }]}>
-                  <Text style={[styles.typeBadgeText, { color: result.type === 'user' ? colors.primary : '#FFD700' }]}>
-                    {result.type === 'user' ? 'Пользователь' : 'Группа'}
+                <View style={[styles.typeBadge, { backgroundColor: result.type === 'user' ? colors.primary + '20' : result.type === 'message' ? colors.success + '20' : '#FFD700' + '20' }]}>
+                  <Text style={[styles.typeBadgeText, { color: result.type === 'user' ? colors.primary : result.type === 'message' ? colors.success : '#FFD700' }]}>
+                    {result.type === 'user' ? 'Пользователь' : result.type === 'message' ? 'Сообщение' : 'Группа'}
                   </Text>
                 </View>
               </Pressable>

@@ -95,7 +95,7 @@ function DayDivider({ iso, colors }: { iso: string; colors: { textTertiary: stri
 }
 
 export default function ChatRoomScreen() {
-  const { id } = useLocalSearchParams();
+  const { id, messageId } = useLocalSearchParams();
   const { colors, isDark } = useAppTheme();
   // Home-индикатор / гестур-бар: нижние шиты не должны подминать последние
   // строки меню под системную полосу.
@@ -348,6 +348,17 @@ export default function ChatRoomScreen() {
       fetchMessages(id as string);
     }
   }, [id]);
+
+  const targetMessageId = typeof messageId === 'string' ? messageId : null;
+  useEffect(() => {
+    if (!targetMessageId || messages.length === 0) return;
+    const index = messages.findIndex((message) => message.id === targetMessageId);
+    if (index < 0) return;
+    const timer = setTimeout(() => {
+      flatListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.4 });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [targetMessageId, messages.length]);
 
   // Deep link / push notification may point to a chat that is not in the
   // cached list yet (cold start, legacy duplicate DM). Load it by id instead

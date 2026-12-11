@@ -2,6 +2,11 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-11 — server-side message search
+
+- Added `messages.search_vector`, a GIN index, and `search_messages()` scoped to the caller’s chats (encrypted and deleted messages excluded).
+- Global search now returns message hits with chat name/snippet; tapping opens the chat and scrolls to the message when it is loaded.
+
 ## 2026-12-11 — encryption key verification
 
 - Added a per-chat/group safety number (SHA-256 of sorted participant keys, 30 digits) with a local verified/unverified/changed state.
