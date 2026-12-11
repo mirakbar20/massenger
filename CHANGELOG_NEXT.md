@@ -1,3 +1,7 @@
+## 2026-12-11 — security review fixes
+
+- Closed review findings: groupInvites consent on direct participant inserts, channel admin deletion guard, fabricated report statuses, call membership/privacy, DM settings guards, invite use counting, privacy write rollback.
+- Stripe webhook now requires captured payment for paid plans, handles async payment failures, dedupes event IDs and ignores stale events; plan limits fall back to Free unless subscription is active/trialing.
 ## 2026-12-11 — channel comments and privacy follow-up
 
 - Channel posts now have a comment thread: members can read/write, authors/admins can delete; real RLS-scoped channel_comments table and screen.
