@@ -1,3 +1,8 @@
+## 2026-12-11 — multi-chat forward, inbox, channel analytics
+
+- Forward modal now supports selecting multiple target chats with progress and a combined failure/queue summary.
+- Added /notifications inbox: unread chats, tasks due today/overdue, and an AI-usage warning at 80% of the plan limit; linked from the sidebar.
+- Channel settings show an admin-only analytics panel: subscribers, total/last-7-days posts, last post date and creation date.
 ## 2026-12-11 — push deep links
 
 - Push taps now ensure the chat exists, open it with messageId, and handle cold-start notification responses; duplicate taps are ignored.

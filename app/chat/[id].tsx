@@ -842,13 +842,8 @@ export default function ChatRoomScreen() {
 
         for (const message of messagesToForward) {
           try {
-            const outcome = await forwardMessageToChat(target.id, message);
-            if (outcome.status === 'failed') {
-              failed += 1;
-              const entry = failuresByTarget.get(target.id) ?? { name: targetName, errors: new Set<string>() };
-              entry.errors.add(outcome.error);
-              failuresByTarget.set(target.id, entry);
-            } else if (outcome.status === 'queued') {
+            const outcome = await forwardMessageToChat(target.id, message, { silentQueue: true });
+            if (outcome === 'queued') {
               queued += 1;
             }
           } catch (error: any) {

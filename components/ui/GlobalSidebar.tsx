@@ -15,6 +15,7 @@ export function GlobalSidebar() {
 
   const navItems = [
     { name: t('sidebar.chats'), icon: 'chatbubbles' as const, path: '/(tabs)/chats' },
+    { name: t('sidebar.notifications', 'Уведомления'), icon: 'notifications' as const, path: '/notifications' },
     { name: t('sidebar.channels', 'Каналы'), icon: 'megaphone' as const, path: '/channels' },
     { name: t('sidebar.projects'), icon: 'folder' as const, path: '/projects' },
     { name: t('sidebar.voice_rooms'), icon: 'mic' as const, path: '/(tabs)/voice' },
@@ -23,7 +24,7 @@ export function GlobalSidebar() {
   ];
 
   const bottomItems = [
-    { name: t('sidebar.assistant'), icon: 'notifications' as const, path: '/assistant' },
+    { name: t('sidebar.assistant'), icon: 'sparkles' as const, path: '/assistant' },
     { name: t('sidebar.settings'), icon: 'settings' as const, path: '/(tabs)/profile' },
   ];
 
