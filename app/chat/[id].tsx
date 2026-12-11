@@ -1040,6 +1040,15 @@ export default function ChatRoomScreen() {
     router.push(`/chat/media/${id}` as any);
   };
 
+  const openChannelComments = (message: Message) => {
+    if (!chat?.isChannel) return;
+    contextMenuModalRef.current?.dismiss();
+    router.push({
+      pathname: '/channel/comments/[messageId]' as any,
+      params: { messageId: message.id, chatId: chat.id },
+    });
+  };
+
   if (!chat) {
     // Список чатов ещё грузится (или чат догружается по deep link) —
     // не показываем «Чат не найден» слишком рано.
@@ -1394,6 +1403,27 @@ export default function ChatRoomScreen() {
               <View style={isGroupEnd && styles.messageGroupEnd}>
                 {showDayDivider && <DayDivider iso={item.createdAt} colors={colors} />}
                 {node}
+                {chat.isChannel && (
+                  <Pressable
+                    onPress={() => openChannelComments(item)}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityLabel="Открыть комментарии к посту"
+                    style={({ pressed }) => [
+                      styles.channelCommentsLink,
+                      {
+                        alignSelf: isOwn ? 'flex-end' : 'flex-start',
+                        backgroundColor: colors.surfaceSecondary,
+                        opacity: pressed ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="chatbubble-outline" size={12} color={colors.primary} />
+                    <Text style={[styles.channelCommentsLinkText, { color: colors.primary }]}>
+                      Комментарии
+                    </Text>
+                  </Pressable>
+                )}
               </View>
             );
 
@@ -1611,6 +1641,14 @@ export default function ChatRoomScreen() {
               <Ionicons name="arrow-undo-outline" size={22} color={colors.primary} />
               <Text style={[styles.aiActionText, { color: colors.primary }]}>Ответить</Text>
             </Pressable>
+            {chat.isChannel && (
+              <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
+                if (selectedMessage) openChannelComments(selectedMessage);
+              }}>
+                <Ionicons name="chatbubble-ellipses-outline" size={22} color={colors.primary} />
+                <Text style={[styles.aiActionText, { color: colors.primary }]}>Комментарии</Text>
+              </Pressable>
+            )}
             {selectedMessage?.type === 'sticker' && !!selectedMessage.text && (
               <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={async () => {
                 if (selectedMessage?.text) {
@@ -2174,6 +2212,20 @@ const styles = StyleSheet.create({
   forwardPrimaryText: {
     fontSize: 15,
     fontWeight: Layout.fontWeight.bold,
+  },
+  channelCommentsLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Layout.radius.chip,
+    marginTop: 2,
+    marginHorizontal: Layout.spacing.sm,
+  },
+  channelCommentsLinkText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   channelComposerLock: {
     flexDirection: 'row',

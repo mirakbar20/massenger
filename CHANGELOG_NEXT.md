@@ -1,3 +1,7 @@
+## 2026-12-11 — channel comments and privacy follow-up
+
+- Channel posts now have a comment thread: members can read/write, authors/admins can delete; real RLS-scoped channel_comments table and screen.
+- Removed the legacy 4-arg create_group_chat RPC that bypassed groupInvites/privacy; revoked direct execution of user_allows_privacy.
 ## 2026-12-11 — trusted devices and workspace analytics
 
 - Encryption modal now shows the current device, a local trusted-device list, and a stronger key-change warning; QR/mark-verified updates trust.
