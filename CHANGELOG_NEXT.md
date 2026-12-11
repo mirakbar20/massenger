@@ -2,6 +2,11 @@
 
 This file intentionally starts empty. Add an item only after the user flow, migration and release build have been checked.
 
+## 2026-12-11 — secret group creation
+
+- Create Group now has a “Секретная группа (E2EE)” toggle; the creator becomes admin and the chat is marked encrypted before opening.
+- Group sends use the existing key distribution/rotation path; the header shows the lock state.
+
 ## 2026-12-11 — group key rotation
 
 - Group key rotation now triggers when the participant set changes (detected by local membership metadata) and immediately after a member is kicked.

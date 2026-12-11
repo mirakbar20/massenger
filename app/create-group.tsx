@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, Platform, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, Platform, ActivityIndicator, Switch } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { randomUUID } from 'expo-crypto';
@@ -32,6 +32,7 @@ export default function CreateGroupScreen() {
   const [groupName, setGroupName] = useState('');
   const [groupUsername, setGroupUsername] = useState('');
   const [groupAvatar, setGroupAvatar] = useState<string | null>(null);
+  const [isSecret, setIsSecret] = useState(false);
   const [selectedContacts, setSelectedContacts] = useState<Set<string>>(new Set());
   
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -190,6 +191,14 @@ export default function CreateGroupScreen() {
       });
       if (groupError) throw groupError;
 
+      if (isSecret) {
+        const { error: encryptionError } = await supabase.rpc('set_chat_encrypted', {
+          p_chat_id: groupId,
+          p_encrypted: true,
+        });
+        if (encryptionError) throw encryptionError;
+      }
+
       await fetchChats();
       router.replace(`/chat/${groupId}`);
     } catch (error) {
@@ -318,6 +327,29 @@ export default function CreateGroupScreen() {
             placeholder="Поиск по имени или @username"
           />
         </View>
+
+        <Pressable
+          style={[styles.secretRow, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          onPress={() => setIsSecret((value) => !value)}
+        >
+          <Ionicons
+            name={isSecret ? 'lock-closed' : 'lock-open-outline'}
+            size={20}
+            color={isSecret ? colors.primary : colors.textSecondary}
+          />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[styles.secretTitle, { color: colors.text }]}>Секретная группа (E2EE)</Text>
+            <Text style={[styles.secretHint, { color: colors.textSecondary }]}>
+              Текст шифруется на устройствах. Новые участники получают ключ после ротации; без ключа история не читается.
+            </Text>
+          </View>
+          <Switch
+            value={isSecret}
+            onValueChange={setIsSecret}
+            trackColor={{ false: colors.border, true: colors.primary + '80' }}
+            thumbColor={isSecret ? colors.primary : colors.surface}
+          />
+        </Pressable>
 
         {/* Contacts Section */}
         <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
@@ -486,5 +518,23 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  secretRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Layout.radius.md,
+    padding: Layout.spacing.md,
+    marginBottom: Layout.spacing.sm,
+  },
+  secretTitle: {
+    fontSize: 14,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  secretHint: {
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 2,
   },
 });
