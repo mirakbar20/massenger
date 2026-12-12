@@ -1,3 +1,6 @@
+## 2026-12-11 — channel comment rate limit
+
+- Added 30/minute and 500/day server-side limits for channel comments.
 ## 2026-12-11 — security review fixes
 
 - Closed review findings: groupInvites consent on direct participant inserts, channel admin deletion guard, fabricated report statuses, call membership/privacy, DM settings guards, invite use counting, privacy write rollback.

@@ -15,7 +15,7 @@
 - Data export (profile, chats, messages, consent, workspace memberships, reports, sessions) and in-app account deletion.
 - Blocking plus user reports (`user_reports`, reasons: spam/harassment/illegal)
   with a manual review queue in Supabase.
-- Server-side rate limits: messages 60/minute and 1,000/day; reports 20/day.
+- Server-side rate limits: messages 60/minute and 1,000/day; reports 20/day; channel comments 30/minute and 500/day.
 - Privacy enforcement: who can message, add to groups, or call is stored and checked server-side.
 - Public channels with admin-only posting and channel management (comments still absent).
 - TLS transport, Supabase RLS, MFA support, session revocation, chunked
