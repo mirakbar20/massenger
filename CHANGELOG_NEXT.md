@@ -1,3 +1,6 @@
+## 2026-12-12 — active workspace invite management
+
+- Workspace admins can list active invites, see role/uses/expiry, copy links, and revoke them; expired/exhausted invites are visibly marked.
 ## 2026-12-11 — channel comment rate limit
 
 - Added 30/minute and 500/day server-side limits for channel comments.
