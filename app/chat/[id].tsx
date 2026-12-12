@@ -701,7 +701,7 @@ export default function ChatRoomScreen() {
     setReplyingToMessage(null);
 
     const result = await sendMediaMessage({
-      chatId: id as string,
+      chatId: id as string,      workspaceId: useOrgStore.getState().activeWorkspaceId || undefined,
       uri,
       fileName: `${messageType}_${Date.now()}.png`,
       mimeType: 'image/png',
@@ -741,7 +741,7 @@ export default function ChatRoomScreen() {
 
     const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100) || `file_${Date.now()}`;
     const result = await sendMediaMessage({
-      chatId: id as string,
+      chatId: id as string,      workspaceId: useOrgStore.getState().activeWorkspaceId || undefined,
       uri,
       fileName: `${Date.now()}_${safeName}`,
       mimeType: metadata.mimeType,
@@ -768,7 +768,7 @@ export default function ChatRoomScreen() {
     // the platform to preserve the actual WebM container and MIME type.
     const isWebRecording = Platform.OS === 'web' || uri.toLowerCase().includes('.webm');
     const result = await sendMediaMessage({
-      chatId: id as string,
+      chatId: id as string,      workspaceId: useOrgStore.getState().activeWorkspaceId || undefined,
       uri,
       fileName: `voice_${Date.now()}${isWebRecording ? '.webm' : '.m4a'}`,
       mimeType: isWebRecording ? 'audio/webm' : 'audio/mp4',
@@ -796,7 +796,7 @@ export default function ChatRoomScreen() {
     const replyTo = replyingToMessage?.id;
     setReplyingToMessage(null);
     const result = await sendMediaMessage({
-      chatId: id as string,
+      chatId: id as string,      workspaceId: useOrgStore.getState().activeWorkspaceId || undefined,
       uri,
       fileName: `video_note_${Date.now()}.mp4`,
       mimeType: 'video/mp4',
@@ -821,7 +821,7 @@ export default function ChatRoomScreen() {
     setReplyingToMessage(null);
 
     const result = await sendMediaMessage({
-      chatId: id as string,
+      chatId: id as string,      workspaceId: useOrgStore.getState().activeWorkspaceId || undefined,
       uri: gifUrl,
       fileName: `gif_${Date.now()}.gif`,
       mimeType: 'image/gif',

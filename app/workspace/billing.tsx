@@ -39,6 +39,7 @@ export default function WorkspaceBillingScreen() {
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [plansLoading, setPlansLoading] = useState(true);
   const [checkoutPlanId, setCheckoutPlanId] = useState<string | null>(null);
+  const [storageUsage, setStorageUsage] = useState<{ used: number; limit: number } | null>(null);
   const [portalLoading, setPortalLoading] = useState(false);
   const awaitingCheckoutReturn = useRef(false);
   const awaitingPortalReturn = useRef(false);
@@ -48,6 +49,25 @@ export default function WorkspaceBillingScreen() {
     if (!workspaceId) return;
     void fetchBilling(workspaceId);
   }, [workspaceId, fetchBilling]);
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    let cancelled = false;
+    void supabase
+      .rpc('get_workspace_storage_usage', { p_workspace_id: workspaceId })
+      .then(({ data }) => {
+        if (cancelled) return;
+        const row = Array.isArray(data) ? data[0] : data;
+        if (!row) return;
+        setStorageUsage({
+          used: Number(row.used_bytes) || 0,
+          limit: Number(row.limit_bytes) || 0,
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -187,6 +207,16 @@ export default function WorkspaceBillingScreen() {
 
   const aiUsed = billing?.usage?.ai_actions || 0;
   const aiLimit = billing?.limits?.ai_actions || 0;
+  const storageUsed = storageUsage?.used || 0;
+  const storageLimit = storageUsage?.limit ?? -1;
+  const storagePercent = storageLimit > 0
+    ? Math.min(100, (storageUsed / storageLimit) * 100)
+    : 0;
+  const formatStorage = (bytes: number) => {
+    if (!bytes || bytes <= 0) return '0 МБ';
+    if (bytes >= 1024 ** 3) return `${(bytes / (1024 ** 3)).toFixed(2)} ГБ`;
+    return `${Math.max(1, Math.round(bytes / (1024 ** 2)))} МБ`;
+  };
   const canOpenPortal =
     canManageBilling &&
     (billing?.planId || 'free') !== 'free' &&
@@ -242,6 +272,27 @@ export default function WorkspaceBillingScreen() {
                       {
                         backgroundColor: colors.primary,
                         width: `${Math.min(100, aiLimit ? (aiUsed / aiLimit) * 100 : 0)}%`,
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.usageBlock}>
+                <View style={styles.usageHeader}>
+                  <Text style={[styles.usageLabel, { color: colors.text }]}>Хранилище</Text>
+                  <Text style={[styles.usageValue, { color: colors.textSecondary }]}>
+                    {formatStorage(storageUsed)}
+                    {storageLimit > 0 ? ` / ${formatStorage(storageLimit)}` : ' / ∞'}
+                  </Text>
+                </View>
+                <View style={[styles.progressTrack, { backgroundColor: colors.surfaceSecondary }]}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        backgroundColor: storageLimit > 0 && storagePercent >= 90 ? '#EF4444' : colors.primary,
+                        width: `${storagePercent}%`,
                       },
                     ]}
                   />

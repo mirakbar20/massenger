@@ -142,12 +142,17 @@ export async function resolveChatMediaUrlsBatch(urls: string[]): Promise<string[
  * Register that a freshly uploaded object belongs to a chat. Required before
  * other participants can obtain a signed URL.
  */
-export async function registerChatMedia(url: string, chatId: string): Promise<boolean> {
+export async function registerChatMedia(
+  url: string,
+  chatId: string,
+  workspaceId?: string,
+): Promise<boolean> {
   const path = chatMediaPathFromUrl(url);
   if (!path || !chatId) return false;
   const { error } = await supabase.rpc('register_chat_media', {
     p_object_path: path,
     p_chat_id: chatId,
+    p_workspace_id: workspaceId || null,
   });
   if (error) {
     if (__DEV__) console.warn('[chatMedia] register failed:', error.message);

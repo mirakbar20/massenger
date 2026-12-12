@@ -255,6 +255,8 @@ export interface MediaMessageInput {
   text?: string;
   /** The URI already points to an immutable chat-media object; skip upload. */
   alreadyUploaded?: boolean;
+  /** Active workspace for storage metering/quota (optional). */
+  workspaceId?: string;
 }
 
 export type MediaSendResult = SendResult;
@@ -1627,7 +1629,7 @@ export const useChatStore = create<ChatState>()(
             ((input.type === 'gif' || input.type === 'sticker') && /^https?:\/\//i.test(input.uri));
           const upload = isRemoteMedia
             ? { success: true, url: input.uri }
-            : await uploadChatMedia(input.uri, input.fileName, input.mimeType);
+            : await uploadChatMedia(input.uri, input.fileName, input.mimeType, input.workspaceId);
           if (!upload.success || !upload.url) {
             throw new Error(upload.error || 'Не удалось загрузить вложение.');
           }
@@ -1635,7 +1637,7 @@ export const useChatStore = create<ChatState>()(
           // The bucket is private: grant chat members access to this object
           // before the message becomes visible to them.
           if (!isRemoteMedia && isChatMediaUrl(upload.url)) {
-            const registered = await registerChatMedia(upload.url, input.chatId);
+            const registered = await registerChatMedia(upload.url, input.chatId, input.workspaceId);
             if (!registered) {
               throw new Error('Не удалось открыть вложение участникам чата. Повторите отправку.');
             }

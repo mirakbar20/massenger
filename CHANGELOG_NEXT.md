@@ -1,3 +1,8 @@
+## 2026-12-12 — storage metering and quota
+
+- New chat uploads are registered with the active workspace and object size; check_storage_quota blocks uploads above the plan's storage limit.
+- Billing screen shows a storage meter; egister_chat_media enforces the quota again atomically.
+- Legacy media rows without workspace/size remain readable and are not metered.
 ## 2026-12-12 — comment counts, realtime and private channels
 
 - Channel comments now paginate 50 newest-first, show real counts, and update live via filtered Realtime; chat posts show Комментарии (N).

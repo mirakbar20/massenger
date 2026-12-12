@@ -16,6 +16,7 @@ export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 export interface UploadResult {
   success: boolean;
   url?: string;
+  size?: number;
   error?: string;
 }
 
@@ -32,7 +33,8 @@ export interface UploadPayload {
 export async function uploadChatMedia(
   localUri: string,
   fileName?: string,
-  mimeType?: string
+  mimeType?: string,
+  workspaceId?: string
 ): Promise<UploadResult> {
   try {
     const { data: { user } } = await supabase.auth.getUser();
@@ -47,6 +49,25 @@ export async function uploadChatMedia(
     // `fetch(file://...)` is not reliable on Android. Supabase's React Native
     // adapter expects an ArrayBuffer, not a Blob constructed from bytes.
     const media = await readLocalMedia(localUri, mimeType);
+
+    if (workspaceId) {
+      const { data: quota, error: quotaError } = await supabase.rpc('check_storage_quota', {
+        p_workspace_id: workspaceId,
+        p_bytes: media.size,
+      });
+      if (quotaError) {
+        return { success: false, error: quotaError.message || 'Не удалось проверить лимит хранилища.' };
+      }
+      const quotaRow = Array.isArray(quota) ? quota[0] : quota;
+      if (quotaRow && quotaRow.allowed === false) {
+        const usedGb = (Number(quotaRow.used_bytes || 0) / (1024 ** 3)).toFixed(2);
+        const limitGb = Number(quotaRow.limit_bytes || 0) / (1024 ** 3);
+        return {
+          success: false,
+          error: `Хранилище workspace заполнено (${usedGb} из ${limitGb.toFixed(2)} ГБ). Обновите тариф.`,
+        };
+      }
+    }
 
     const { data, error } = await supabase.storage
       .from(BUCKET)
@@ -77,7 +98,7 @@ export async function uploadChatMedia(
     // render through signed URLs. Returning the object URL here keeps existing
     // send/forward paths unchanged.
     if (publicData.publicUrl) {
-      return { success: true, url: publicData.publicUrl };
+      return { success: true, url: publicData.publicUrl, size: media.size };
     }
 
     // Private deployments can still opt into signed URLs without changing the
@@ -87,7 +108,7 @@ export async function uploadChatMedia(
       .from(BUCKET)
       .createSignedUrl(data.path, SIGNED_URL_TTL_SECONDS);
     if (!signed.error && signed.data?.signedUrl) {
-      return { success: true, url: signed.data.signedUrl };
+      return { success: true, url: signed.data.signedUrl, size: media.size };
     }
 
     return {
@@ -149,9 +170,9 @@ export async function prepareUploadBody(
 async function readLocalMedia(
   uri: string,
   mimeType?: string
-): Promise<{ body: ArrayBuffer | Blob; contentType: string }> {
+): Promise<{ body: ArrayBuffer | Blob; contentType: string; size: number }> {
   const payload = await prepareUploadBody(uri, mimeType);
-  return { body: payload.body, contentType: payload.contentType };
+  return { body: payload.body, contentType: payload.contentType, size: payload.size };
 }
 
 export function inferMimeType(name: string): string {

@@ -16,6 +16,7 @@
 - Blocking plus user reports (`user_reports`, reasons: spam/harassment/illegal)
   with a manual review queue in Supabase.
 - Server-side rate limits: messages 60/minute and 1,000/day; reports 20/day; channel comments 30/minute and 500/day.
+- Workspace storage is metered per upload and checked against the plan before upload.
 - Privacy enforcement: who can message, add to groups, or call is stored and checked server-side.
 - Public channels with admin-only posting and channel management (comments still absent).
 - TLS transport, Supabase RLS, MFA support, session revocation, chunked
