@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -22,6 +22,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { platformAlert } from '@/lib/platformAlert';
 
 const MAX_COMMENT_LENGTH = 2000;
+const COMMENTS_PAGE_SIZE = 50;
 
 interface ProfileRecord {
   id: string;
@@ -54,6 +55,15 @@ interface CommentRecord {
   author_id: string;
   content: string;
   created_at: string;
+}
+
+interface RealtimeCommentRecord extends CommentRecord {
+  deleted_at?: string | null;
+}
+
+interface CommentCursor {
+  createdAt: string;
+  id: string;
 }
 
 interface ParentPost {
@@ -162,6 +172,65 @@ function normalizeComment(
   };
 }
 
+async function loadProfiles(
+  profileIds: string[],
+  cache: Map<string, ProfileRecord>,
+): Promise<void> {
+  const missing = Array.from(new Set(profileIds.filter(Boolean))).filter(
+    (profileId) => !cache.has(profileId),
+  );
+  if (missing.length === 0) return;
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, username, full_name, avatar_url')
+    .in('id', missing);
+
+  if (error || !data) return;
+  for (const item of data as ProfileRecord[]) {
+    cache.set(item.id, item);
+  }
+}
+
+// PostgREST returns timestamptz with an explicit +00:00 offset; keep the
+// microsecond precision so cursor pagination never skips same-millisecond
+// rows, only rewriting the UTC suffix to the URL-safe "Z".
+function normalizeCursorTimestamp(iso: string): string {
+  const value = iso.trim();
+  if (value.endsWith('+00:00')) return `${value.slice(0, -6)}Z`;
+  if (value.endsWith('+00')) return `${value.slice(0, -3)}Z`;
+  if (/[zZ]$/.test(value)) return value;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString();
+}
+
+// Newest-first pages. The cursor is (created_at, id) of the oldest row loaded
+// so far, so realtime inserts at the head never shift the pagination window.
+function fetchCommentPage(
+  chatId: string,
+  messageId: string,
+  cursor: CommentCursor | null,
+) {
+  let query = supabase
+    .from('channel_comments')
+    .select('id, message_id, chat_id, author_id, content, created_at')
+    .eq('message_id', messageId)
+    .eq('chat_id', chatId)
+    .is('deleted_at', null);
+
+  if (cursor) {
+    const timestamp = normalizeCursorTimestamp(cursor.createdAt);
+    query = query.or(
+      `created_at.lt.${timestamp},and(created_at.eq.${timestamp},id.lt.${cursor.id})`,
+    );
+  }
+
+  return query
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(COMMENTS_PAGE_SIZE);
+}
+
 export default function ChannelCommentsScreen() {
   const { messageId: messageIdParam, chatId: chatIdParam } = useLocalSearchParams<{
     messageId?: string;
@@ -179,10 +248,17 @@ export default function ChannelCommentsScreen() {
 
   const listRef = useRef<FlatList<ChannelComment>>(null);
   const requestRef = useRef(0);
+  const cursorRef = useRef<CommentCursor | null>(null);
+  const profilesRef = useRef<Map<string, ProfileRecord>>(new Map());
+  const commentsRef = useRef<ChannelComment[]>([]);
 
   const [post, setPost] = useState<ParentPost | null>(null);
   const [chatTitle, setChatTitle] = useState('');
   const [comments, setComments] = useState<ChannelComment[]>([]);
+  const [commentCount, setCommentCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [membershipRole, setMembershipRole] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -191,6 +267,10 @@ export default function ChannelCommentsScreen() {
   const [sending, setSending] = useState(false);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    commentsRef.current = comments;
+  }, [comments]);
 
   const isMember = membershipRole !== null;
   const isAdmin = membershipRole === 'admin' || membershipRole === 'owner';
@@ -216,6 +296,8 @@ export default function ChannelCommentsScreen() {
       if (mode === 'initial') setLoading(true);
       else if (mode === 'refresh') setRefreshing(true);
       setError(null);
+      setLoadMoreError(null);
+      setLoadingMore(false);
 
       try {
         const { data: parentData, error: parentError } = await supabase
@@ -246,20 +328,20 @@ export default function ChannelCommentsScreen() {
           throw new Error('Комментарии доступны только для постов канала.');
         }
 
-        const [membershipResult, commentsResult] = await Promise.all([
+        const [membershipResult, commentsResult, countResult] = await Promise.all([
           supabase
             .from('chat_participants')
             .select('role')
             .eq('chat_id', parent.chat_id)
             .eq('user_id', userId)
             .maybeSingle(),
+          fetchCommentPage(parent.chat_id, messageId, null),
           supabase
             .from('channel_comments')
-            .select('id, message_id, chat_id, author_id, content, created_at')
+            .select('id', { count: 'exact', head: true })
             .eq('message_id', messageId)
             .eq('chat_id', parent.chat_id)
-            .is('deleted_at', null)
-            .order('created_at', { ascending: true }),
+            .is('deleted_at', null),
         ]);
 
         if (membershipResult.error) throw membershipResult.error;
@@ -267,28 +349,17 @@ export default function ChannelCommentsScreen() {
         if (requestRef.current !== requestId) return;
 
         const rows = (commentsResult.data || []) as unknown as CommentRecord[];
-        const profileIds = Array.from(
-          new Set([parent.sender_id, ...rows.map((row) => row.author_id)].filter(Boolean)),
+        const profilesById = profilesRef.current;
+        await loadProfiles(
+          [parent.sender_id, ...rows.map((row) => row.author_id)],
+          profilesById,
         );
-        const profilesById = new Map<string, ProfileRecord>();
-
-        if (profileIds.length > 0) {
-          const { data: profiles, error: profilesError } = await supabase
-            .from('profiles')
-            .select('id, username, full_name, avatar_url')
-            .in('id', profileIds);
-
-          if (!profilesError && profiles) {
-            for (const item of profiles as ProfileRecord[]) {
-              profilesById.set(item.id, item);
-            }
-          }
-        }
 
         if (requestRef.current !== requestId) return;
 
         const sender = profilesById.get(parent.sender_id);
         const channel = channelData as ChannelRecord;
+        const lastRow = rows[rows.length - 1];
 
         setPost({
           id: parent.id,
@@ -304,6 +375,15 @@ export default function ChannelCommentsScreen() {
         );
         setMembershipRole(membershipResult.data?.role || null);
         setComments(rows.map((row) => normalizeComment(row, profilesById)));
+        if (!countResult.error && typeof countResult.count === 'number') {
+          setCommentCount(countResult.count);
+        } else if (mode === 'initial') {
+          setCommentCount(rows.length);
+        }
+        cursorRef.current = lastRow
+          ? { createdAt: lastRow.created_at, id: lastRow.id }
+          : null;
+        setHasMore(rows.length === COMMENTS_PAGE_SIZE);
       } catch (loadError) {
         if (requestRef.current !== requestId) return;
         setError(describeError(loadError, 'Не удалось загрузить комментарии.'));
@@ -312,6 +392,9 @@ export default function ChannelCommentsScreen() {
           setChatTitle('');
           setComments([]);
           setMembershipRole(null);
+          setCommentCount(0);
+          cursorRef.current = null;
+          setHasMore(false);
         }
       } finally {
         if (requestRef.current === requestId) {
@@ -323,10 +406,221 @@ export default function ChannelCommentsScreen() {
     [messageId, routeChatId, userId],
   );
 
+  const refreshCommentCount = useCallback(
+    async (chatId: string) => {
+      if (!messageId) return;
+      const { count, error: countError } = await supabase
+        .from('channel_comments')
+        .select('id', { count: 'exact', head: true })
+        .eq('message_id', messageId)
+        .eq('chat_id', chatId)
+        .is('deleted_at', null);
+
+      if (!countError && typeof count === 'number') {
+        setCommentCount(count);
+      }
+    },
+    [messageId],
+  );
+
+  const loadMore = useCallback(async () => {
+    const chatId = post?.chatId;
+    const cursor = cursorRef.current;
+    if (!chatId || !messageId || !cursor || loadingMore) return;
+
+    const generation = requestRef.current;
+    setLoadingMore(true);
+    setLoadMoreError(null);
+
+    try {
+      const { data, error: pageError } = await fetchCommentPage(
+        chatId,
+        messageId,
+        cursor,
+      );
+      if (pageError) throw pageError;
+      if (requestRef.current !== generation) return;
+
+      const rows = (data || []) as unknown as CommentRecord[];
+      if (rows.length > 0) {
+        await loadProfiles(rows.map((row) => row.author_id), profilesRef.current);
+      }
+      if (requestRef.current !== generation) return;
+
+      const knownIds = new Set(commentsRef.current.map((item) => item.id));
+      const added = rows
+        .filter((row) => !knownIds.has(row.id))
+        .map((row) => normalizeComment(row, profilesRef.current));
+
+      if (added.length > 0) {
+        setComments((previous) => {
+          const existing = new Set(previous.map((item) => item.id));
+          return [...previous, ...added.filter((item) => !existing.has(item.id))];
+        });
+      }
+
+      const lastRow = rows[rows.length - 1];
+      if (lastRow) {
+        cursorRef.current = { createdAt: lastRow.created_at, id: lastRow.id };
+      }
+      setHasMore(rows.length === COMMENTS_PAGE_SIZE);
+    } catch (loadMoreFailure) {
+      if (requestRef.current === generation) {
+        setLoadMoreError(
+          describeError(loadMoreFailure, 'Не удалось загрузить комментарии.'),
+        );
+      }
+    } finally {
+      if (requestRef.current === generation) {
+        setLoadingMore(false);
+      }
+    }
+  }, [loadingMore, messageId, post?.chatId]);
+
   useFocusEffect(
     useCallback(() => {
       void load('focus');
     }, [load]),
+  );
+
+  // Realtime updates only while the screen is focused. The subscription is
+  // chat-scoped; rows for other posts are ignored. Realtime respects the
+  // table RLS, so only comments visible to this member are delivered.
+  useFocusEffect(
+    useCallback(() => {
+      const chatId = post?.chatId;
+      if (!chatId || !messageId) return undefined;
+      let cancelled = false;
+
+      const handleInsert = async (row: RealtimeCommentRecord) => {
+        if (!row?.id || row.message_id !== messageId || row.deleted_at) return;
+        if (commentsRef.current.some((item) => item.id === row.id)) return;
+
+        let authorProfile: ProfileRecord | undefined;
+        if (row.author_id !== userId) {
+          await loadProfiles([row.author_id], profilesRef.current);
+          if (cancelled) return;
+          authorProfile = profilesRef.current.get(row.author_id);
+        }
+        if (cancelled) return;
+
+        const metadata = user?.user_metadata || {};
+        const fallback: CurrentAuthor =
+          row.author_id === userId
+            ? {
+                name:
+                  profile?.name ||
+                  metadata.full_name ||
+                  metadata.username ||
+                  'Вы',
+                username: profile?.username || metadata.username || '',
+                avatar: profile?.avatar || metadata.avatar_url || undefined,
+              }
+            : {
+                name:
+                  authorProfile?.full_name ||
+                  authorProfile?.username ||
+                  'Участник',
+                username: authorProfile?.username || '',
+                avatar: authorProfile?.avatar_url || undefined,
+              };
+
+        const inserted = normalizeComment(
+          row,
+          profilesRef.current,
+          fallback,
+        );
+        setComments((previous) =>
+          previous.some((item) => item.id === inserted.id)
+            ? previous
+            : [inserted, ...previous],
+        );
+        void refreshCommentCount(chatId);
+      };
+
+      const handleUpdate = (row: RealtimeCommentRecord) => {
+        if (!row?.id || row.message_id !== messageId) return;
+        if (row.deleted_at) {
+          setComments((previous) =>
+            previous.filter((item) => item.id !== row.id),
+          );
+        } else {
+          setComments((previous) =>
+            previous.map((item) =>
+              item.id === row.id
+                ? { ...item, content: row.content || '' }
+                : item,
+            ),
+          );
+        }
+        void refreshCommentCount(chatId);
+      };
+
+      const handleDelete = (row: RealtimeCommentRecord) => {
+        if (!row?.id) return;
+        if (row.message_id && row.message_id !== messageId) return;
+        setComments((previous) =>
+          previous.filter((item) => item.id !== row.id),
+        );
+        void refreshCommentCount(chatId);
+      };
+
+      const channel = supabase
+        .channel(`channel-comments:${chatId}:${messageId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'channel_comments',
+            filter: `chat_id=eq.${chatId}`,
+          },
+          (payload) => {
+            void handleInsert(
+              payload.new as unknown as RealtimeCommentRecord,
+            );
+          },
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'channel_comments',
+            filter: `chat_id=eq.${chatId}`,
+          },
+          (payload) => {
+            handleUpdate(payload.new as unknown as RealtimeCommentRecord);
+          },
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'DELETE',
+            schema: 'public',
+            table: 'channel_comments',
+            filter: `chat_id=eq.${chatId}`,
+          },
+          (payload) => {
+            handleDelete(payload.old as unknown as RealtimeCommentRecord);
+          },
+        )
+        .subscribe();
+
+      return () => {
+        cancelled = true;
+        void supabase.removeChannel(channel);
+      };
+    }, [
+      messageId,
+      post?.chatId,
+      profile?.avatar,
+      profile?.name,
+      profile?.username,
+      refreshCommentCount,
+      user?.user_metadata,
+      userId,
+    ]),
   );
 
   const handleSend = async () => {
@@ -374,12 +668,21 @@ export default function ChannelCommentsScreen() {
       };
 
       setDraft('');
+      const alreadyPresent = commentsRef.current.some(
+        (item) => item.id === inserted.id,
+      );
       setComments((previous) =>
         previous.some((item) => item.id === inserted.id)
           ? previous
-          : [...previous, inserted],
+          : [inserted, ...previous],
       );
-      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
+      if (!alreadyPresent) {
+        setCommentCount((previous) => previous + 1);
+      }
+      void refreshCommentCount(post.chatId);
+      setTimeout(() => {
+        listRef.current?.scrollToIndex({ index: 0, animated: true, viewPosition: 0 });
+      }, 100);
     } catch (sendError) {
       setComposerError(
         describeError(sendError, 'Не удалось отправить комментарий.'),
@@ -390,7 +693,7 @@ export default function ChannelCommentsScreen() {
   };
 
   const deleteComment = async (comment: ChannelComment) => {
-    if (deletingId) return;
+    if (deletingId || !post) return;
     setDeletingId(comment.id);
 
     try {
@@ -401,6 +704,8 @@ export default function ChannelCommentsScreen() {
 
       if (deleteError) throw deleteError;
       setComments((previous) => previous.filter((item) => item.id !== comment.id));
+      setCommentCount((previous) => Math.max(0, previous - 1));
+      void refreshCommentCount(post.chatId);
     } catch (deleteError) {
       platformAlert(
         'Не удалось удалить комментарий',
@@ -538,11 +843,57 @@ export default function ChannelCommentsScreen() {
 
       <View style={styles.sectionHeader}>
         <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-          КОММЕНТАРИИ ({comments.length})
+          КОММЕНТАРИИ ({commentCount})
         </Text>
       </View>
     </View>
   ) : null;
+
+  const listFooter =
+    post && comments.length > 0 ? (
+      <View style={styles.listFooter}>
+        {loadMoreError ? (
+          <View style={styles.loadMoreErrorRow}>
+            <Text style={[styles.loadMoreErrorText, { color: colors.error }]}>
+              {loadMoreError}
+            </Text>
+            <Pressable
+              onPress={() => void loadMore()}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Повторить загрузку комментариев"
+            >
+              <Text style={[styles.retryText, { color: colors.primary }]}>
+                Повторить
+              </Text>
+            </Pressable>
+          </View>
+        ) : hasMore ? (
+          <Pressable
+            onPress={() => void loadMore()}
+            disabled={loadingMore}
+            accessibilityRole="button"
+            accessibilityLabel="Загрузить более старые комментарии"
+            style={({ pressed }) => [
+              styles.loadMoreButton,
+              {
+                backgroundColor: colors.surfaceSecondary,
+                opacity: pressed || loadingMore ? 0.6 : 1,
+              },
+            ]}
+          >
+            {loadingMore ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Ionicons name="time-outline" size={16} color={colors.primary} />
+            )}
+            <Text style={[styles.loadMoreText, { color: colors.primary }]}>
+              Загрузить ещё
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+    ) : null;
 
   const listEmpty = (
     <View style={styles.emptyState}>
@@ -661,6 +1012,7 @@ export default function ChannelCommentsScreen() {
                   renderItem={renderComment}
                   ListHeaderComponent={listHeader}
                   ListEmptyComponent={listEmpty}
+                  ListFooterComponent={listFooter}
                   contentContainerStyle={[
                     styles.listContent,
                     { maxWidth: contentMaxWidth, width: '100%', alignSelf: 'center' },
@@ -668,6 +1020,9 @@ export default function ChannelCommentsScreen() {
                   keyboardShouldPersistTaps="handled"
                   refreshing={refreshing}
                   onRefresh={() => void load('refresh')}
+                  onScrollToIndexFailed={() => {
+                    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+                  }}
                   showsVerticalScrollIndicator={false}
                 />
 
@@ -811,6 +1166,34 @@ const styles = StyleSheet.create({
     paddingTop: Layout.spacing.md,
     paddingBottom: Layout.spacing.sm,
     flexGrow: 1,
+  },
+  listFooter: {
+    paddingVertical: Layout.spacing.md,
+    alignItems: 'center',
+  },
+  loadMoreButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Layout.spacing.sm,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingVertical: Layout.spacing.sm,
+    borderRadius: Layout.radius.chip,
+    minWidth: 160,
+  },
+  loadMoreText: {
+    fontSize: 13,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  loadMoreErrorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.sm,
+  },
+  loadMoreErrorText: {
+    flexShrink: 1,
+    fontSize: 12,
+    lineHeight: 17,
   },
   postCard: {
     borderRadius: Layout.radius.lg,

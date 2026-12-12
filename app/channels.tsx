@@ -11,6 +11,7 @@ import {
   Platform,
   Pressable,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -77,6 +78,7 @@ export default function ChannelsScreen() {
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
+  const [isPrivate, setIsPrivate] = useState(false);
 
   const queryRef = useRef(query);
   queryRef.current = query;
@@ -152,6 +154,7 @@ export default function ChannelsScreen() {
     setName('');
     setUsername('');
     setAvatarUrl('');
+    setIsPrivate(false);
     setFormError(null);
   };
 
@@ -216,9 +219,24 @@ export default function ChannelsScreen() {
       });
       if (createError) throw createError;
 
+      let privacyFailed = false;
+      if (isPrivate) {
+        const { error: privacyError } = await supabase.rpc('set_channel_private', {
+          p_chat_id: channelId,
+          p_private: true,
+        });
+        privacyFailed = Boolean(privacyError);
+      }
+
       await fetchChats();
       setIsCreateOpen(false);
       resetForm();
+      if (privacyFailed) {
+        platformAlert(
+          'Канал создан',
+          'Не удалось включить приватность. Откройте настройки канала и включите её ещё раз.',
+        );
+      }
       router.push(`/chat/${channelId}`);
     } catch (createError) {
       setFormError(describeError(createError, 'Не удалось создать канал.'));
@@ -463,6 +481,30 @@ export default function ChannelsScreen() {
             <Text style={[styles.fieldHint, { color: colors.textTertiary }]}>
               3–32 символа: a-z, 0-9 и _
             </Text>
+
+            <View
+              style={[
+                styles.toggleRow,
+                { backgroundColor: colors.inputBackground, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.toggleInfo}>
+                <Text style={[styles.toggleTitle, { color: colors.text }]}>Приватный канал</Text>
+                <Text style={[styles.toggleHint, { color: colors.textSecondary }]}>
+                  Не показывается в поиске. Вступить можно только по ссылке-приглашению.
+                </Text>
+              </View>
+              <Switch
+                value={isPrivate}
+                onValueChange={(value) => {
+                  setIsPrivate(value);
+                  setFormError(null);
+                }}
+                disabled={creating}
+                trackColor={{ false: colors.border, true: colors.primary + '80' }}
+                thumbColor={isPrivate ? colors.primary : colors.surface}
+              />
+            </View>
 
             <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>
               Ссылка на аватар (необязательно)
@@ -709,6 +751,28 @@ const styles = StyleSheet.create({
   fieldHint: {
     fontSize: 11,
     marginTop: 4,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Layout.radius.md,
+    padding: Layout.spacing.md,
+    marginTop: Layout.spacing.md,
+  },
+  toggleInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  toggleTitle: {
+    fontSize: 14,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  toggleHint: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 2,
   },
   formError: {
     fontSize: 13,

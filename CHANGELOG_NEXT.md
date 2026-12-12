@@ -1,3 +1,7 @@
+## 2026-12-12 — comment counts, realtime and private channels
+
+- Channel comments now paginate 50 newest-first, show real counts, and update live via filtered Realtime; chat posts show Комментарии (N).
+- Channels gain private (unlisted) mode: hidden from discovery, joinable by UUID invite link, toggle in settings, create-modal switch, and /channel/join/{id} screen.
 ## 2026-12-12 — active workspace invite management
 
 - Workspace admins can list active invites, see role/uses/expiry, copy links, and revoke them; expired/exhausted invites are visibly marked.

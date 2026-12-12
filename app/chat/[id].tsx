@@ -226,6 +226,10 @@ export default function ChatRoomScreen() {
   const [isGroupSettingsVisible, setIsGroupSettingsVisible] = useState(false);
   const [contactName, setContactName] = useState<string | null>(null);
   const [isChatLookupLoading, setIsChatLookupLoading] = useState(false);
+  // Channel post comment counts, kept local: Message types and the global
+  // chat store stay untouched.
+  const [channelCommentCounts, setChannelCommentCounts] = useState<Record<string, number>>({});
+  const channelCommentCountsRequestRef = useRef(0);
 
   // New features state
   const [replyingToMessage, setReplyingToMessage] = useState<Message | null>(null);
@@ -260,6 +264,56 @@ export default function ChatRoomScreen() {
   const filteredMessages = searchText.trim()
     ? messages.filter(m => m.text?.toLowerCase().includes(searchText.toLowerCase()))
     : messages;
+
+  // One grouped RPC round-trip for every commented post in this channel.
+  // Non-commented posts default to 0 so the link can always show "(N)".
+  const refreshChannelCommentCounts = useCallback(async () => {
+    if (!id || !chat?.isChannel) return;
+    const requestId = channelCommentCountsRequestRef.current + 1;
+    channelCommentCountsRequestRef.current = requestId;
+
+    try {
+      const { data, error } = await supabase.rpc('get_channel_comment_counts', {
+        p_chat_id: id as string,
+      });
+      if (error) throw error;
+      if (channelCommentCountsRequestRef.current !== requestId) return;
+
+      const rows = (data || []) as unknown as Array<{
+        message_id?: string;
+        comment_count?: number | string | null;
+      }>;
+      const next: Record<string, number> = {};
+      const loadedMessages = useChatStore.getState().messagesByChat[id as string] || [];
+      for (const message of loadedMessages) {
+        next[message.id] = 0;
+      }
+      for (const row of rows) {
+        if (!row?.message_id) continue;
+        const count = Number(row.comment_count ?? 0);
+        next[row.message_id] = Number.isFinite(count) ? count : 0;
+      }
+      setChannelCommentCounts(next);
+    } catch (error) {
+      if (__DEV__) {
+        console.warn('[ChannelComments] Failed to load comment counts:', error);
+      }
+    }
+  }, [chat?.isChannel, id]);
+
+  // Refresh when the message list loads/changes...
+  useEffect(() => {
+    if (!chat?.isChannel) return;
+    void refreshChannelCommentCounts();
+  }, [chat?.isChannel, id, messages.length, refreshChannelCommentCounts]);
+
+  // ...and whenever the chat regains focus (e.g. returning from the
+  // comments screen where a comment was just added).
+  useFocusEffect(
+    useCallback(() => {
+      void refreshChannelCommentCounts();
+    }, [refreshChannelCommentCounts]),
+  );
 
   // Load contact name
   useEffect(() => {
@@ -1420,7 +1474,7 @@ export default function ChatRoomScreen() {
                   >
                     <Ionicons name="chatbubble-outline" size={12} color={colors.primary} />
                     <Text style={[styles.channelCommentsLinkText, { color: colors.primary }]}>
-                      Комментарии
+                      {`Комментарии (${channelCommentCounts[item.id] ?? 0})`}
                     </Text>
                   </Pressable>
                 )}
@@ -1646,7 +1700,9 @@ export default function ChatRoomScreen() {
                 if (selectedMessage) openChannelComments(selectedMessage);
               }}>
                 <Ionicons name="chatbubble-ellipses-outline" size={22} color={colors.primary} />
-                <Text style={[styles.aiActionText, { color: colors.primary }]}>Комментарии</Text>
+                <Text style={[styles.aiActionText, { color: colors.primary }]}>
+                  {`Комментарии (${selectedMessage ? channelCommentCounts[selectedMessage.id] ?? 0 : 0})`}
+                </Text>
               </Pressable>
             )}
             {selectedMessage?.type === 'sticker' && !!selectedMessage.text && (

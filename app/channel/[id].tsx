@@ -6,6 +6,7 @@ import {
   Platform,
   Pressable,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -13,6 +14,8 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
+import * as Linking from 'expo-linking';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useResponsive } from '@/hooks/useResponsive';
 import { Layout } from '@/constants/Layout';
@@ -33,6 +36,7 @@ interface ChannelRecord {
   username: string | null;
   description: string | null;
   avatar_url: string | null;
+  is_private: boolean | null;
   created_at: string;
 }
 
@@ -132,6 +136,8 @@ export default function ChannelSettingsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [actionKey, setActionKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [privacySaving, setPrivacySaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [analytics, setAnalytics] = useState<ChannelAnalytics | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
@@ -207,7 +213,7 @@ export default function ChannelSettingsScreen() {
       try {
         const channelResult = await supabase
           .from('chats')
-          .select('id, type, name, username, description, avatar_url, created_at')
+          .select('id, type, name, username, description, avatar_url, is_private, created_at')
           .eq('id', chatId)
           .eq('type', 'channel')
           .maybeSingle();
@@ -248,6 +254,7 @@ export default function ChannelSettingsScreen() {
         setUsername(record.username || '');
         setDescription(record.description || '');
         setAvatarUrl(record.avatar_url || '');
+        setIsPrivate(Boolean(record.is_private));
         setFormError(null);
 
         if (isAdminRole(viewer?.role)) {
@@ -282,6 +289,7 @@ export default function ChannelSettingsScreen() {
   const isMember = Boolean(currentSubscriber);
   const isAdmin = isAdminRole(currentSubscriber?.role);
   const channelTitle = channel?.name || (channel?.username ? `@${channel.username}` : 'Канал');
+  const inviteLink = chatId ? Linking.createURL(`/channel/join/${chatId}`) : null;
 
   const handleUsernameChange = (value: string) => {
     const clean = value
@@ -355,6 +363,41 @@ export default function ChannelSettingsScreen() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleTogglePrivate = async (nextValue: boolean) => {
+    if (!chatId || !isAdmin || privacySaving) return;
+
+    setIsPrivate(nextValue);
+    setPrivacySaving(true);
+    setFormError(null);
+    try {
+      const { error: privacyError } = await supabase.rpc('set_channel_private', {
+        p_chat_id: chatId,
+        p_private: nextValue,
+      });
+      if (privacyError) throw privacyError;
+
+      setChannel((previous) =>
+        previous ? { ...previous, is_private: nextValue } : previous,
+      );
+    } catch (privacyError) {
+      setIsPrivate(!nextValue);
+      setFormError(
+        describeError(privacyError, 'Не удалось изменить приватность канала.'),
+      );
+    } finally {
+      setPrivacySaving(false);
+    }
+  };
+
+  const handleCopyInviteLink = async () => {
+    if (!inviteLink) return;
+    await Clipboard.setStringAsync(inviteLink);
+    platformAlert(
+      'Ссылка скопирована',
+      'Отправьте её тем, кого хотите пригласить в канал.',
+    );
   };
 
   const removeSubscriber = async (subscriber: Subscriber) => {
@@ -556,6 +599,35 @@ export default function ChannelSettingsScreen() {
                   ? 'Публичный канал'
                   : 'Приватный канал'}
             </Text>
+            {isAdmin ? (
+              <View
+                style={[
+                  styles.privacyStatus,
+                  {
+                    backgroundColor: isPrivate
+                      ? colors.primary + '18'
+                      : colors.surfaceSecondary,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={isPrivate ? 'lock-closed' : 'globe-outline'}
+                  size={12}
+                  color={isPrivate ? colors.primary : colors.textSecondary}
+                />
+                <Text
+                  style={[
+                    styles.privacyStatusText,
+                    { color: isPrivate ? colors.primary : colors.textSecondary },
+                  ]}
+                  numberOfLines={2}
+                >
+                  {isPrivate
+                    ? 'Приватный канал — скрыт из поиска'
+                    : 'Публичный канал — виден в поиске'}
+                </Text>
+              </View>
+            ) : null}
           </View>
         </View>
 
@@ -647,6 +719,51 @@ export default function ChannelSettingsScreen() {
               keyboardType="url"
               editable={!saving}
             />
+
+            <View
+              style={[
+                styles.privacyToggleRow,
+                { backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.privacyToggleInfo}>
+                <Text style={[styles.privacyToggleTitle, { color: colors.text }]}>
+                  Приватный канал
+                </Text>
+                <Text style={[styles.privacyToggleHint, { color: colors.textSecondary }]}>
+                  Канал не показывается в публичном поиске. Вступить можно только по
+                  ссылке-приглашению.
+                </Text>
+              </View>
+              <Switch
+                value={isPrivate}
+                onValueChange={(value) => {
+                  void handleTogglePrivate(value);
+                }}
+                disabled={privacySaving || saving}
+                trackColor={{ false: colors.border, true: colors.primary + '80' }}
+                thumbColor={isPrivate ? colors.primary : colors.surface}
+              />
+            </View>
+
+            <Pressable
+              onPress={() => void handleCopyInviteLink()}
+              disabled={!inviteLink}
+              accessibilityRole="button"
+              accessibilityLabel="Скопировать ссылку-приглашение"
+              style={({ pressed }) => [
+                styles.inviteButton,
+                {
+                  borderColor: colors.primary,
+                  opacity: pressed || !inviteLink ? 0.55 : 1,
+                },
+              ]}
+            >
+              <Ionicons name="link-outline" size={18} color={colors.primary} />
+              <Text style={[styles.inviteButtonText, { color: colors.primary }]}>
+                Скопировать ссылку-приглашение
+              </Text>
+            </Pressable>
 
             {formError ? (
               <Text style={[styles.formError, { color: colors.error }]}>{formError}</Text>
@@ -1050,6 +1167,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
+  privacyStatus: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: Layout.radius.chip,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    marginTop: 6,
+  },
+  privacyStatusText: {
+    flexShrink: 1,
+    fontSize: 11,
+    fontWeight: Layout.fontWeight.semibold,
+  },
   infoBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1108,6 +1240,42 @@ const styles = StyleSheet.create({
   fieldHint: {
     fontSize: 11,
     marginTop: 4,
+  },
+  privacyToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Layout.radius.md,
+    padding: Layout.spacing.md,
+    marginTop: Layout.spacing.lg,
+  },
+  privacyToggleInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  privacyToggleTitle: {
+    fontSize: 14,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  privacyToggleHint: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 2,
+  },
+  inviteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Layout.spacing.sm,
+    borderRadius: Layout.radius.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: Layout.spacing.md,
+    marginTop: Layout.spacing.md,
+  },
+  inviteButtonText: {
+    fontSize: 14,
+    fontWeight: Layout.fontWeight.semibold,
   },
   formError: {
     fontSize: 13,
