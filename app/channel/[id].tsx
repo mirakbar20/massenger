@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -28,6 +29,68 @@ import { platformAlert } from '@/lib/platformAlert';
 const USERNAME_PATTERN = /^[a-z0-9_]{3,32}$/;
 const SUBSCRIBER_PAGE_SIZE = 500;
 const SUBSCRIBER_SAFETY_LIMIT = 5000;
+const SCHEDULED_CONTENT_MAX = 4000;
+const SCHEDULED_LOCAL_DATETIME_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/;
+const SCHEDULED_ISO_WITH_ZONE_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
+
+function formatLocalDateTimeInput(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
+function parseScheduledPublishAt(value: string): Date | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  if (SCHEDULED_ISO_WITH_ZONE_PATTERN.test(trimmed)) {
+    const zonedDate = new Date(trimmed);
+    return Number.isNaN(zonedDate.getTime()) ? null : zonedDate;
+  }
+
+  const match = SCHEDULED_LOCAL_DATETIME_PATTERN.exec(trimmed);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hours = Number(match[4]);
+  const minutes = Number(match[5]);
+  const seconds = match[6] ? Number(match[6]) : 0;
+
+  if (month < 1 || month > 12 || hours > 23 || minutes > 59 || seconds > 59) {
+    return null;
+  }
+
+  const localDate = new Date(year, month - 1, day, hours, minutes, seconds, 0);
+  if (
+    localDate.getFullYear() !== year ||
+    localDate.getMonth() !== month - 1 ||
+    localDate.getDate() !== day ||
+    localDate.getHours() !== hours ||
+    localDate.getMinutes() !== minutes ||
+    localDate.getSeconds() !== seconds
+  ) {
+    return null;
+  }
+
+  return localDate;
+}
+
+function formatScheduledPublishAt(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 interface ChannelRecord {
   id: string;
@@ -68,6 +131,12 @@ interface ChannelAnalytics {
   lastPostAt: string | null;
 }
 
+interface ScheduledChannelPost {
+  id: string;
+  content: string;
+  publish_at: string;
+}
+
 function describeError(error: unknown, fallback: string): string {
   const message =
     error instanceof Error
@@ -78,6 +147,15 @@ function describeError(error: unknown, fallback: string): string {
 
   if (/duplicate key|unique/i.test(message)) return 'Этот @username уже занят.';
   if (/not authenticated|jwt/i.test(message)) return 'Нужно войти в аккаунт.';
+  if (/scheduled_channel_posts_content_length/i.test(message)) {
+    return 'Текст поста должен быть от 1 до 4000 символов.';
+  }
+  if (/only pending scheduled posts|clients may only cancel/i.test(message)) {
+    return 'Этот пост уже нельзя изменить.';
+  }
+  if (/row-level security/i.test(message)) {
+    return 'Недостаточно прав для управления отложенными постами.';
+  }
   if (/admins cannot leave/i.test(message)) {
     return 'Администратор не может покинуть канал. Удалите канал или передайте права другому участнику.';
   }
@@ -142,6 +220,16 @@ export default function ChannelSettingsScreen() {
   const [analytics, setAnalytics] = useState<ChannelAnalytics | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [analyticsError, setAnalyticsError] = useState<string | null>(null);
+  const [scheduledPosts, setScheduledPosts] = useState<ScheduledChannelPost[]>([]);
+  const [scheduledPostsLoading, setScheduledPostsLoading] = useState(false);
+  const [scheduledPostsRefreshing, setScheduledPostsRefreshing] = useState(false);
+  const [scheduledPostsError, setScheduledPostsError] = useState<string | null>(null);
+  const [scheduledModalOpen, setScheduledModalOpen] = useState(false);
+  const [scheduledContent, setScheduledContent] = useState('');
+  const [scheduledPublishAt, setScheduledPublishAt] = useState('');
+  const [scheduledFormError, setScheduledFormError] = useState<string | null>(null);
+  const [scheduledSaving, setScheduledSaving] = useState(false);
+  const [cancelingScheduledId, setCancelingScheduledId] = useState<string | null>(null);
 
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
@@ -197,6 +285,41 @@ export default function ChannelSettingsScreen() {
       setAnalyticsLoading(false);
     }
   }, [chatId]);
+
+  const loadScheduledPosts = useCallback(
+    async (mode: 'initial' | 'refresh' = 'initial') => {
+      if (!chatId) return;
+
+      if (mode === 'initial') setScheduledPostsLoading(true);
+      else setScheduledPostsRefreshing(true);
+      setScheduledPostsError(null);
+
+      try {
+        const { data, error: scheduledError } = await supabase
+          .from('scheduled_channel_posts')
+          .select('id, content, publish_at')
+          .eq('chat_id', chatId)
+          .eq('status', 'pending')
+          .order('publish_at', { ascending: true })
+          .limit(200);
+
+        if (scheduledError) throw scheduledError;
+
+        setScheduledPosts((data || []) as ScheduledChannelPost[]);
+      } catch (scheduledLoadError) {
+        setScheduledPostsError(
+          describeError(
+            scheduledLoadError,
+            'Не удалось загрузить отложенные посты.',
+          ),
+        );
+      } finally {
+        setScheduledPostsLoading(false);
+        setScheduledPostsRefreshing(false);
+      }
+    },
+    [chatId],
+  );
 
   const loadChannel = useCallback(
     async (mode: 'initial' | 'refresh' = 'initial') => {
@@ -259,9 +382,13 @@ export default function ChannelSettingsScreen() {
 
         if (isAdminRole(viewer?.role)) {
           void loadAnalytics();
+          void loadScheduledPosts();
         } else {
           setAnalytics(null);
           setAnalyticsError(null);
+          setScheduledPosts([]);
+          setScheduledPostsError(null);
+          setScheduledPostsLoading(false);
         }
       } catch (loadError) {
         setError(describeError(loadError, 'Не удалось загрузить канал.'));
@@ -270,13 +397,15 @@ export default function ChannelSettingsScreen() {
           setSubscribers([]);
           setAnalytics(null);
           setAnalyticsError(null);
+          setScheduledPosts([]);
+          setScheduledPostsError(null);
         }
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [chatId, loadAnalytics, user?.id],
+    [chatId, loadAnalytics, loadScheduledPosts, user?.id],
   );
 
   useFocusEffect(
@@ -512,6 +641,140 @@ export default function ChannelSettingsScreen() {
           style: 'destructive',
           onPress: () => {
             void deleteChannel();
+          },
+        },
+      ],
+    );
+  };
+
+  const openScheduledPostModal = () => {
+    setScheduledContent('');
+    setScheduledPublishAt(
+      formatLocalDateTimeInput(new Date(Date.now() + 60 * 60 * 1000)),
+    );
+    setScheduledFormError(null);
+    setScheduledModalOpen(true);
+  };
+
+  const closeScheduledPostModal = () => {
+    if (scheduledSaving) return;
+    setScheduledModalOpen(false);
+    setScheduledFormError(null);
+  };
+
+  const handleCreateScheduledPost = async () => {
+    if (!chatId || !user?.id || scheduledSaving) return;
+
+    const content = scheduledContent.trim();
+    if (!content) {
+      setScheduledFormError('Введите текст поста.');
+      return;
+    }
+    if (content.length > SCHEDULED_CONTENT_MAX) {
+      setScheduledFormError('Текст поста должен быть не длиннее 4000 символов.');
+      return;
+    }
+
+    const publishDate = parseScheduledPublishAt(scheduledPublishAt);
+    if (!publishDate) {
+      setScheduledFormError(
+        'Укажите дату и время в формате ГГГГ-ММ-ДД ЧЧ:ММ или ISO.',
+      );
+      return;
+    }
+    if (publishDate.getTime() <= Date.now()) {
+      setScheduledFormError('Время публикации должно быть в будущем.');
+      return;
+    }
+
+    setScheduledSaving(true);
+    setScheduledFormError(null);
+    try {
+      const { data, error: createError } = await supabase
+        .from('scheduled_channel_posts')
+        .insert({
+          chat_id: chatId,
+          author_id: user.id,
+          content,
+          publish_at: publishDate.toISOString(),
+        })
+        .select('id, content, publish_at')
+        .single();
+
+      if (createError) throw createError;
+      if (!data) throw new Error('Не удалось создать отложенный пост.');
+
+      const createdPost = data as ScheduledChannelPost;
+      setScheduledPosts((previous) =>
+        [...previous, createdPost].sort(
+          (left, right) =>
+            new Date(left.publish_at).getTime() -
+            new Date(right.publish_at).getTime(),
+        ),
+      );
+      setScheduledModalOpen(false);
+      setScheduledContent('');
+      setScheduledPublishAt('');
+      platformAlert(
+        'Пост запланирован',
+        `Публикация: ${formatScheduledPublishAt(createdPost.publish_at)}.`,
+      );
+    } catch (createScheduledError) {
+      setScheduledFormError(
+        describeError(
+          createScheduledError,
+          'Не удалось запланировать пост. Повторите попытку позже.',
+        ),
+      );
+    } finally {
+      setScheduledSaving(false);
+    }
+  };
+
+  const cancelScheduledPost = async (post: ScheduledChannelPost) => {
+    if (!chatId || cancelingScheduledId) return;
+
+    setCancelingScheduledId(post.id);
+    try {
+      const { data, error: cancelError } = await supabase
+        .from('scheduled_channel_posts')
+        .update({ status: 'canceled' })
+        .eq('id', post.id)
+        .eq('chat_id', chatId)
+        .eq('status', 'pending')
+        .select('id');
+
+      if (cancelError) throw cancelError;
+      if (!data || data.length === 0) {
+        throw new Error('Пост уже отправлен или отменён.');
+      }
+
+      setScheduledPosts((previous) =>
+        previous.filter((item) => item.id !== post.id),
+      );
+    } catch (cancelScheduledError) {
+      platformAlert(
+        'Не удалось отменить пост',
+        describeError(cancelScheduledError, 'Повторите попытку позже.'),
+      );
+      void loadScheduledPosts('refresh');
+    } finally {
+      setCancelingScheduledId(null);
+    }
+  };
+
+  const handleCancelScheduledPost = (post: ScheduledChannelPost) => {
+    if (cancelingScheduledId) return;
+    platformAlert(
+      'Отменить отложенный пост',
+      'Пост не будет опубликован в канале.',
+      [
+        { text: 'Назад', style: 'cancel' },
+        {
+          text: 'Отменить пост',
+          style: 'destructive',
+          onPress: () => {
+            void cancelScheduledPost(post);
           },
         },
       ],
@@ -908,6 +1171,170 @@ export default function ChannelSettingsScreen() {
         </View>
       ) : null}
 
+      {isAdmin ? (
+        <View
+          style={[
+            styles.scheduledCard,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.scheduledHeader}>
+            <View style={styles.scheduledTitleRow}>
+              <Ionicons name="time-outline" size={16} color={colors.primary} />
+              <Text style={[styles.scheduledTitle, { color: colors.text }]}>
+                Отложенные посты
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => void loadScheduledPosts('refresh')}
+              disabled={scheduledPostsLoading || scheduledPostsRefreshing}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Обновить отложенные посты"
+              style={({ pressed }) => [
+                styles.scheduledRefresh,
+                {
+                  opacity:
+                    pressed || scheduledPostsLoading || scheduledPostsRefreshing
+                      ? 0.55
+                      : 1,
+                },
+              ]}
+            >
+              {scheduledPostsRefreshing ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <Ionicons name="refresh" size={18} color={colors.primary} />
+              )}
+            </Pressable>
+          </View>
+
+          {scheduledPostsLoading && scheduledPosts.length === 0 ? (
+            <View style={styles.scheduledState}>
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Text style={[styles.scheduledStateText, { color: colors.textSecondary }]}>
+                Загружаем отложенные посты…
+              </Text>
+            </View>
+          ) : scheduledPostsError ? (
+            <View style={styles.scheduledState}>
+              <Ionicons name="alert-circle-outline" size={16} color={colors.error} />
+              <Text style={[styles.scheduledStateText, { color: colors.error }]}>
+                {scheduledPostsError}
+              </Text>
+              <Pressable
+                onPress={() => void loadScheduledPosts('refresh')}
+                disabled={scheduledPostsRefreshing}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Повторить загрузку отложенных постов"
+                style={({ pressed }) => [
+                  styles.analyticsRetry,
+                  {
+                    borderColor: colors.primary,
+                    opacity: pressed || scheduledPostsRefreshing ? 0.6 : 1,
+                  },
+                ]}
+              >
+                {scheduledPostsRefreshing ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : (
+                  <Text style={[styles.analyticsRetryText, { color: colors.primary }]}>
+                    Повторить
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          ) : scheduledPosts.length === 0 ? (
+            <View style={styles.scheduledState}>
+              <Ionicons name="calendar-outline" size={16} color={colors.textSecondary} />
+              <Text style={[styles.scheduledStateText, { color: colors.textSecondary }]}>
+                Нет запланированных постов.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.scheduledList}>
+              {scheduledPosts.map((post) => {
+                const canceling = cancelingScheduledId === post.id;
+                return (
+                  <View
+                    key={post.id}
+                    style={[
+                      styles.scheduledItem,
+                      { backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={styles.scheduledItemBody}>
+                      <Text
+                        style={[styles.scheduledItemContent, { color: colors.text }]}
+                        numberOfLines={2}
+                      >
+                        {post.content}
+                      </Text>
+                      <View style={styles.scheduledItemMeta}>
+                        <Ionicons
+                          name="alarm-outline"
+                          size={12}
+                          color={colors.textSecondary}
+                        />
+                        <Text
+                          style={[
+                            styles.scheduledItemTime,
+                            { color: colors.textSecondary },
+                          ]}
+                        >
+                          {formatScheduledPublishAt(post.publish_at)}
+                        </Text>
+                      </View>
+                    </View>
+                    <Pressable
+                      onPress={() => handleCancelScheduledPost(post)}
+                      disabled={canceling || Boolean(cancelingScheduledId)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Отменить отложенный пост"
+                      style={({ pressed }) => [
+                        styles.scheduledCancel,
+                        { opacity: pressed || canceling ? 0.55 : 1 },
+                      ]}
+                    >
+                      {canceling ? (
+                        <ActivityIndicator size="small" color={colors.error} />
+                      ) : (
+                        <Ionicons
+                          name="close-circle-outline"
+                          size={20}
+                          color={colors.error}
+                        />
+                      )}
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
+          <Pressable
+            onPress={openScheduledPostModal}
+            disabled={scheduledPostsLoading}
+            accessibilityRole="button"
+            accessibilityLabel="Запланировать пост"
+            style={({ pressed }) => [
+              styles.scheduledCreateButton,
+              {
+                borderColor: colors.primary,
+                opacity: pressed || scheduledPostsLoading ? 0.55 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="add-circle-outline" size={18} color={colors.primary} />
+            <Text style={[styles.scheduledCreateButtonText, { color: colors.primary }]}>
+              Запланировать пост
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       <View style={styles.sectionHeader}>
         <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
           ПОДПИСЧИКИ ({subscribers.length})
@@ -1100,6 +1527,143 @@ export default function ChannelSettingsScreen() {
           </View>
         </View>
       </SafeAreaView>
+
+      <Modal
+        visible={scheduledModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={closeScheduledPostModal}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalBackdrop}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={closeScheduledPostModal} />
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>
+                Отложенный пост
+              </Text>
+              <Pressable
+                onPress={closeScheduledPostModal}
+                hitSlop={10}
+                disabled={scheduledSaving}
+                accessibilityRole="button"
+                accessibilityLabel="Закрыть"
+              >
+                <Ionicons name="close" size={22} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+
+            <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>
+              Текст поста
+            </Text>
+            <TextInput
+              style={[
+                styles.input,
+                styles.scheduledTextInput,
+                { backgroundColor: colors.inputBackground, color: colors.text },
+              ]}
+              placeholder="Что опубликовать?"
+              placeholderTextColor={colors.textTertiary}
+              value={scheduledContent}
+              onChangeText={(value) => {
+                setScheduledContent(value);
+                setScheduledFormError(null);
+              }}
+              multiline
+              maxLength={SCHEDULED_CONTENT_MAX}
+              editable={!scheduledSaving}
+            />
+            <Text style={[styles.fieldHint, { color: colors.textTertiary }]}>
+              {scheduledContent.length}/{SCHEDULED_CONTENT_MAX}
+            </Text>
+
+            <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>
+              Дата и время публикации
+            </Text>
+            <TextInput
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBackground, color: colors.text },
+              ]}
+              placeholder="2026-12-31 18:30"
+              placeholderTextColor={colors.textTertiary}
+              value={scheduledPublishAt}
+              onChangeText={(value) => {
+                setScheduledPublishAt(value);
+                setScheduledFormError(null);
+              }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!scheduledSaving}
+            />
+            <Text style={[styles.fieldHint, { color: colors.textTertiary }]}>
+              Локальное время: ГГГГ-ММ-ДД ЧЧ:ММ или ISO (2026-12-31T18:30:00Z).
+            </Text>
+
+            {scheduledFormError ? (
+              <Text style={[styles.formError, { color: colors.error }]}>
+                {scheduledFormError}
+              </Text>
+            ) : null}
+
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={closeScheduledPostModal}
+                disabled={scheduledSaving}
+                accessibilityRole="button"
+                accessibilityLabel="Отмена"
+                style={[styles.modalButton, { backgroundColor: colors.surfaceSecondary }]}
+              >
+                <Text style={{ color: colors.text, fontWeight: Layout.fontWeight.semibold }}>
+                  Отмена
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void handleCreateScheduledPost()}
+                disabled={
+                  scheduledSaving ||
+                  !scheduledContent.trim() ||
+                  !scheduledPublishAt.trim()
+                }
+                accessibilityRole="button"
+                accessibilityLabel="Запланировать пост"
+                style={[
+                  styles.modalButton,
+                  {
+                    backgroundColor: colors.primary,
+                    opacity:
+                      scheduledSaving ||
+                      !scheduledContent.trim() ||
+                      !scheduledPublishAt.trim()
+                        ? 0.55
+                        : 1,
+                  },
+                ]}
+              >
+                {scheduledSaving ? (
+                  <ActivityIndicator size="small" color={colors.onPrimary} />
+                ) : (
+                  <Text
+                    style={{
+                      color: colors.onPrimary,
+                      fontWeight: Layout.fontWeight.semibold,
+                    }}
+                  >
+                    Запланировать
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -1348,6 +1912,129 @@ const styles = StyleSheet.create({
   analyticsLabel: {
     fontSize: 11,
     marginTop: 2,
+  },
+  scheduledCard: {
+    borderRadius: Layout.radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: Layout.spacing.lg,
+    marginBottom: Layout.spacing.lg,
+  },
+  scheduledHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Layout.spacing.md,
+  },
+  scheduledTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  scheduledTitle: {
+    fontSize: 15,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  scheduledRefresh: {
+    padding: 2,
+  },
+  scheduledState: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: Layout.spacing.sm,
+  },
+  scheduledStateText: {
+    flexShrink: 1,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  scheduledList: {
+    gap: Layout.spacing.sm,
+  },
+  scheduledItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Layout.radius.md,
+    padding: Layout.spacing.md,
+  },
+  scheduledItemBody: {
+    flex: 1,
+    minWidth: 0,
+  },
+  scheduledItemContent: {
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  scheduledItemMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 4,
+  },
+  scheduledItemTime: {
+    fontSize: 11,
+  },
+  scheduledCancel: {
+    padding: Layout.spacing.xs,
+  },
+  scheduledCreateButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Layout.spacing.sm,
+    borderRadius: Layout.radius.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: Layout.spacing.md,
+    marginTop: Layout.spacing.md,
+  },
+  scheduledCreateButtonText: {
+    fontSize: 14,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  scheduledTextInput: {
+    minHeight: 96,
+    textAlignVertical: 'top',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Layout.spacing.md,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 440,
+    borderRadius: Layout.radius.modal,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: Layout.spacing.lg,
+    ...Layout.shadow[4],
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Layout.spacing.md,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: Layout.fontWeight.bold,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: Layout.spacing.sm,
+    marginTop: Layout.spacing.lg,
+  },
+  modalButton: {
+    minWidth: 110,
+    paddingHorizontal: Layout.spacing.lg,
+    paddingVertical: Layout.spacing.md,
+    borderRadius: Layout.radius.button,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sectionHeader: {
     flexDirection: 'row',

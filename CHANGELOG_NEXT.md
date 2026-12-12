@@ -1,3 +1,8 @@
+## 2026-12-12 — stories, key backup, scheduled posts
+
+- Added 24h Stories/Status with author feed, viewer progress, view markers/counts and profile entry.
+- Added encrypted E2EE private-key backup/restore (PBKDF2 200k + AES-GCM), owner-only RLS, passphrase never leaves the device.
+- Added admin scheduled text posts for channels with pg_cron publishing every minute.
 ## 2026-12-12 — storage metering and quota
 
 - New chat uploads are registered with the active workspace and object size; check_storage_quota blocks uploads above the plan's storage limit.

@@ -13,6 +13,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { clearPin } from '@/lib/pinStorage';
 import * as Clipboard from 'expo-clipboard';
 import { supabase } from '@/lib/supabase';
+import { formatKeyBackupDate, getKeyBackupInfo, type KeyBackupInfo } from '@/lib/keyBackup';
 
 export default function PrivacySettingsScreen() {
   const { colors } = useAppTheme();
@@ -26,6 +27,8 @@ export default function PrivacySettingsScreen() {
   const [whoCanCall, setWhoCanCall] = useState<'all' | 'contacts' | 'none'>(profile?.privacySettings?.whoCanCall || 'all');
   const [hasBiometric, setHasBiometric] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [keyBackupInfo, setKeyBackupInfo] = useState<KeyBackupInfo | null>(null);
+  const [keyBackupStatus, setKeyBackupStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
   useEffect(() => {
     (async () => {
@@ -34,6 +37,39 @@ export default function PrivacySettingsScreen() {
       setHasBiometric(has && enrolled);
     })();
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!user?.id) {
+      setKeyBackupInfo(null);
+      setKeyBackupStatus('ready');
+      return () => { active = false; };
+    }
+    setKeyBackupInfo(null);
+    setKeyBackupStatus('loading');
+    getKeyBackupInfo(user.id)
+      .then((info) => {
+        if (!active) return;
+        setKeyBackupInfo(info);
+        setKeyBackupStatus('ready');
+      })
+      .catch(() => {
+        if (active) {
+          setKeyBackupInfo(null);
+          setKeyBackupStatus('error');
+        }
+      });
+    return () => { active = false; };
+  }, [user?.id]);
+
+  const keyBackupDescription =
+    keyBackupStatus === 'loading'
+      ? 'Проверяем состояние…'
+      : keyBackupStatus === 'error'
+        ? 'Не удалось проверить состояние'
+        : keyBackupInfo
+          ? `Создана: ${formatKeyBackupDate(keyBackupInfo.updatedAt) || 'дата неизвестна'}`
+          : 'Не создана — восстановление на новом устройстве недоступно';
 
   const handleExportData = async () => {
     if (!user || isExporting) return;
@@ -267,6 +303,21 @@ export default function PrivacySettingsScreen() {
               <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>Дополнительная защита аккаунта</Text>
             </View>
             <View style={styles.rowRight}>
+              <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+            </View>
+          </Pressable>
+          <Divider marginLeft={16} />
+          <Pressable style={styles.row} onPress={() => router.push('/settings/key-backup' as any)}>
+            <View style={styles.switchInfo}>
+              <Text style={[styles.rowTitle, { color: colors.text }]}>Резервная копия ключей</Text>
+              <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>
+                {keyBackupDescription}
+              </Text>
+            </View>
+            <View style={styles.rowRight}>
+              {keyBackupStatus === 'ready' && keyBackupInfo ? (
+                <Ionicons name="checkmark-circle" size={18} color="#00B894" />
+              ) : null}
               <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
             </View>
           </Pressable>

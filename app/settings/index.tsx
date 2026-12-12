@@ -75,6 +75,11 @@ export default function SettingsIndexScreen() {
       route: '/settings/privacy',
     },
     {
+      icon: 'key-outline',
+      title: 'Резервная копия ключей',
+      route: '/settings/key-backup',
+    },
+    {
       icon: 'chatbubble-ellipses-outline',
       title: 'Оформление',
       route: '/settings/appearance',

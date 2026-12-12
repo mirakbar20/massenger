@@ -287,7 +287,23 @@ export default function ProfileScreen() {
           <View style={[styles.contentContainer, { backgroundColor: colors.background }]}>
             <View style={styles.profileMeta}>
               <View style={styles.avatarWrapper}>
-                <Avatar uri={displayAvatar} name={displayName} size="xl" />
+                <Pressable
+                  style={[styles.storyRing, { borderColor: colors.primary }]}
+                  onPress={() => router.push('/stories' as any)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Открыть статусы"
+                  accessibilityHint="Открывает экран статусов и создание нового статуса"
+                >
+                  <Avatar uri={displayAvatar} name={displayName} size="xl" />
+                  <View
+                    style={[
+                      styles.storyAddBadge,
+                      { backgroundColor: colors.primary, borderColor: colors.background },
+                    ]}
+                  >
+                    <Ionicons name="add" size={14} color="#FFFFFF" />
+                  </View>
+                </Pressable>
               </View>
               <View style={styles.nameRow}>
                 <Text style={[styles.nameText, { color: colors.text }]}>{displayName}</Text>
@@ -683,6 +699,22 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
     borderRadius: Layout.radius.full,
     marginBottom: Layout.spacing.sm,
+  },
+  storyRing: {
+    borderWidth: 3,
+    borderRadius: Layout.radius.full,
+    padding: 2,
+  },
+  storyAddBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   nameRow: {
     flexDirection: 'row',
