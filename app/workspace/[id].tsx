@@ -29,6 +29,17 @@ interface MemberRow {
   avatar?: string;
 }
 
+interface InviteRow {
+  id: string;
+  token: string;
+  role: string;
+  uses: number;
+  max_uses: number;
+  expires_at: string;
+  created_at: string;
+  revoked: boolean;
+}
+
 const ROLE_LABELS: Record<string, string> = {
   owner: 'Владелец',
   admin: 'Админ',
@@ -101,6 +112,21 @@ function formatAuditTime(value: string): string {
   return date.toLocaleDateString('ru-RU');
 }
 
+function formatInviteDate(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('ru-RU');
+}
+
+function getInviteStatus(invite: InviteRow): { label: string; inactive: boolean } {
+  const expiresAt = new Date(invite.expires_at).getTime();
+  const expired = !Number.isNaN(expiresAt) && expiresAt <= Date.now();
+  const exhausted = invite.uses >= invite.max_uses;
+  if (expired && exhausted) return { label: 'истекло и исчерпано', inactive: true };
+  if (expired) return { label: 'истекло', inactive: true };
+  if (exhausted) return { label: 'исчерпано', inactive: true };
+  return { label: '', inactive: false };
+}
+
 export default function WorkspaceSettingsScreen() {
   const { colors } = useAppTheme();
   const params = useLocalSearchParams<{ id?: string }>();
@@ -111,7 +137,11 @@ export default function WorkspaceSettingsScreen() {
 
   const [name, setName] = useState(workspace?.name || '');
   const [members, setMembers] = useState<MemberRow[]>([]);
-  const [invites, setInvites] = useState<any[]>([]);
+  const [invites, setInvites] = useState<InviteRow[]>([]);
+  const [invitesLoading, setInvitesLoading] = useState(true);
+  const [invitesError, setInvitesError] = useState<string | null>(null);
+  const [revokingInviteId, setRevokingInviteId] = useState<string | null>(null);
+  const [isCreatingInvite, setIsCreatingInvite] = useState(false);
   const [auditRows, setAuditRows] = useState<AuditRow[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
@@ -142,13 +172,28 @@ export default function WorkspaceSettingsScreen() {
       );
 
       if (isAdmin) {
-        const { data: inviteRows } = await supabase
-          .from('workspace_invites')
-          .select('id, token, role, uses, max_uses, expires_at, revoked')
-          .eq('workspace_id', workspaceId)
-          .eq('revoked', false)
-          .order('created_at', { ascending: false });
-        setInvites(inviteRows || []);
+        setInvitesLoading(true);
+        setInvitesError(null);
+        try {
+          const { data: inviteRows, error: inviteError } = await supabase
+            .from('workspace_invites')
+            .select('id, token, role, uses, max_uses, expires_at, created_at, revoked')
+            .eq('workspace_id', workspaceId)
+            .eq('revoked', false)
+            .order('created_at', { ascending: false });
+          if (inviteError) throw inviteError;
+          setInvites((inviteRows || []) as InviteRow[]);
+        } catch (error: any) {
+          if (__DEV__) console.warn('[Workspace] Failed to load invites:', error);
+          setInvites([]);
+          setInvitesError(error?.message || 'Не удалось загрузить приглашения.');
+        } finally {
+          setInvitesLoading(false);
+        }
+      } else {
+        setInvites([]);
+        setInvitesError(null);
+        setInvitesLoading(false);
       }
 
       if (isAdmin) {
@@ -239,18 +284,65 @@ export default function WorkspaceSettingsScreen() {
   };
 
   const createInvite = async () => {
-    const { data, error } = await supabase.rpc('create_workspace_invite', {
-      p_workspace_id: workspaceId,
-      p_role: 'member',
-    });
-    if (error || !data) {
-      platformAlert('Ошибка', error?.message || 'Не удалось создать приглашение.');
-      return;
+    if (isCreatingInvite) return;
+    setIsCreatingInvite(true);
+    try {
+      const { data, error } = await supabase.rpc('create_workspace_invite', {
+        p_workspace_id: workspaceId,
+        p_role: 'member',
+      });
+      if (error || !data) {
+        platformAlert('Ошибка', error?.message || 'Не удалось создать приглашение.');
+        return;
+      }
+      const link = ExpoLinking.createURL(`/workspace/join/${data}`);
+      await Clipboard.setStringAsync(link);
+      platformAlert('Приглашение скопировано', link);
+      await load();
+    } finally {
+      setIsCreatingInvite(false);
     }
-    const link = ExpoLinking.createURL(`/workspace/join/${data}`);
-    await Clipboard.setStringAsync(link);
-    platformAlert('Приглашение скопировано', link);
-    void load();
+  };
+
+  const copyInviteLink = async (invite: InviteRow) => {
+    const link = ExpoLinking.createURL(`/workspace/join/${invite.token}`);
+    try {
+      await Clipboard.setStringAsync(link);
+      platformAlert('Ссылка скопирована', link);
+    } catch (error: any) {
+      platformAlert('Ошибка', error?.message || 'Не удалось скопировать ссылку.');
+    }
+  };
+
+  const revokeInvite = (invite: InviteRow) => {
+    if (revokingInviteId) return;
+    platformAlert(
+      'Отозвать приглашение',
+      'Ссылка перестанет работать, приглашение исчезнет из списка активных.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Отозвать',
+          style: 'destructive',
+          onPress: async () => {
+            setRevokingInviteId(invite.id);
+            try {
+              const { error } = await supabase
+                .from('workspace_invites')
+                .update({ revoked: true })
+                .eq('workspace_id', workspaceId)
+                .eq('id', invite.id);
+              if (error) throw error;
+              await load();
+            } catch (error: any) {
+              platformAlert('Ошибка', error?.message || 'Не удалось отозвать приглашение.');
+            } finally {
+              setRevokingInviteId(null);
+            }
+          },
+        },
+      ],
+    );
   };
 
   const changeRole = async (member: MemberRow, role: 'admin' | 'member') => {
@@ -386,15 +478,70 @@ export default function WorkspaceSettingsScreen() {
 
         {isAdmin && (
           <View style={styles.inviteBox}>
-            <Pressable style={[styles.inviteBtn, { borderColor: colors.border }]} onPress={createInvite}>
-              <Ionicons name="link-outline" size={18} color={colors.primary} />
+            <Pressable
+              style={[styles.inviteBtn, { borderColor: colors.border, opacity: isCreatingInvite ? 0.6 : 1 }]}
+              onPress={createInvite}
+              disabled={isCreatingInvite}
+            >
+              {isCreatingInvite ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <Ionicons name="link-outline" size={18} color={colors.primary} />
+              )}
               <Text style={[styles.inviteBtnText, { color: colors.primary }]}>Создать и скопировать приглашение</Text>
             </Pressable>
-            {invites.length > 0 && (
-              <Text style={[styles.inviteMeta, { color: colors.textSecondary }]}>
-                Активных приглашений: {invites.length} · последнее до{' '}
-                {new Date(invites[0].expires_at).toLocaleDateString('ru-RU')}
-              </Text>
+
+            <View style={styles.inviteSectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>Активные приглашения</Text>
+              {!invitesLoading && !invitesError ? (
+                <Text style={[styles.sectionCount, { color: colors.textSecondary }]}>{invites.length}</Text>
+              ) : null}
+            </View>
+
+            {invitesLoading ? (
+              <ActivityIndicator color={colors.primary} style={styles.inviteLoader} />
+            ) : invitesError ? (
+              <Text style={[styles.inviteStateText, { color: '#EF4444' }]}>{invitesError}</Text>
+            ) : invites.length === 0 ? (
+              <Text style={[styles.inviteStateText, { color: colors.textSecondary }]}>Нет активных приглашений.</Text>
+            ) : (
+              invites.map((invite) => {
+                const status = getInviteStatus(invite);
+                const isRevoking = revokingInviteId === invite.id;
+                return (
+                  <View key={invite.id} style={[styles.inviteRow, { borderColor: colors.border }]}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        style={[styles.inviteRole, { color: status.inactive ? colors.textTertiary : colors.text }]}
+                      >
+                        {ROLE_LABELS[invite.role] || invite.role}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.inviteRowMeta,
+                          { color: status.inactive ? '#EF4444' : colors.textSecondary },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {invite.uses}/{invite.max_uses} исп. · до {formatInviteDate(invite.expires_at)}
+                        {status.label ? ` · ${status.label}` : ''}
+                      </Text>
+                    </View>
+                    <View style={styles.inviteActions}>
+                      <Pressable hitSlop={8} onPress={() => copyInviteLink(invite)}>
+                        <Ionicons name="copy-outline" size={18} color={colors.primary} />
+                      </Pressable>
+                      <Pressable hitSlop={8} disabled={isRevoking} onPress={() => revokeInvite(invite)}>
+                        {isRevoking ? (
+                          <ActivityIndicator size="small" color="#EF4444" />
+                        ) : (
+                          <Ionicons name="close-circle-outline" size={19} color="#EF4444" />
+                        )}
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })
             )}
           </View>
         )}
@@ -524,7 +671,24 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   inviteBtnText: { fontSize: 13, fontWeight: Layout.fontWeight.semibold },
-  inviteMeta: { fontSize: 11, textAlign: 'center' },
+  inviteSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: Layout.spacing.sm,
+  },
+  inviteLoader: { marginVertical: 10 },
+  inviteStateText: { fontSize: 12, paddingVertical: 6 },
+  inviteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 9,
+  },
+  inviteRole: { fontSize: 13, fontWeight: Layout.fontWeight.semibold },
+  inviteRowMeta: { fontSize: 11, marginTop: 2 },
+  inviteActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
