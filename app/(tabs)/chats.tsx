@@ -43,6 +43,15 @@ interface SearchResult {
   snippet?: string;
 }
 
+const chatKeyExtractor = (item: Chat) => item.id;
+
+const renderChatSeparator = () => (
+  <Divider
+    marginLeft={Layout.spacing.md * 3 + Layout.avatar.md}
+    marginRight={Layout.spacing.md}
+  />
+);
+
 export default function ChatsScreen() {
   const { colors, isDark } = useAppTheme();
   const { trigger: haptic } = useHaptics();
@@ -365,11 +374,11 @@ export default function ChatsScreen() {
     }
   };
 
-  const handleChatPress = (chatId: string) => {
+  const handleChatPress = useCallback((chatId: string) => {
     router.push(`/chat/${chatId}`);
-  };
+  }, []);
 
-  const handleDeleteChat = (chatId: string) => {
+  const handleDeleteChat = useCallback((chatId: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     platformAlert('Удалить чат', 'Чат исчезнет из вашего списка. История собеседника не будет удалена.', [
       { text: 'Отмена', style: 'cancel' },
@@ -388,7 +397,23 @@ export default function ChatsScreen() {
         }
       }}
     ]);
-  };
+  }, [user?.id]);
+
+  const handlePinChat = useCallback((chatId: string, isPinned: boolean) => {
+    void setChatPinned(chatId, !isPinned).then((ok) => {
+      if (!ok) platformAlert('Ошибка', 'Не удалось сохранить закрепление чата.');
+    });
+  }, [setChatPinned]);
+
+  const renderChatItem = useCallback(({ item }: { item: Chat }) => (
+    <ChatListItem
+      chat={item}
+      onPress={handleChatPress}
+      onLongPress={setContextChat}
+      onDelete={handleDeleteChat}
+      onPin={handlePinChat}
+    />
+  ), [handleChatPress, handleDeleteChat, handlePinChat]);
 
   const renderEmptyState = () => {
     if (isChatsLoading) {
@@ -735,29 +760,11 @@ export default function ChatsScreen() {
       <FlashList
         data={filteredChats}
         style={!showDesktopSplit && isWide ? styles.listWide : styles.listFill}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <ChatListItem
-            chat={item}
-            onPress={handleChatPress}
-            onLongPress={setContextChat}
-            onDelete={handleDeleteChat}
-            onPin={(chatId, isPinned) => {
-              void setChatPinned(chatId, !isPinned).then((ok) => {
-                if (!ok) platformAlert('Ошибка', 'Не удалось сохранить закрепление чата.');
-              });
-            }}
-          />
-        )}
+        keyExtractor={chatKeyExtractor}
+        renderItem={renderChatItem}
+        drawDistance={600}
         ListHeaderComponent={renderHeader}
-        // Выравнивание по текстовой колонке строк: 12 (маржа строки) +
-        // 12 (паддинг строки) + 44 (avatar.md) + 12 (зазор аватара) = 80.
-        ItemSeparatorComponent={() => (
-          <Divider
-            marginLeft={Layout.spacing.md * 3 + Layout.avatar.md}
-            marginRight={Layout.spacing.md}
-          />
-        )}
+        ItemSeparatorComponent={renderChatSeparator}
         contentContainerStyle={[styles.listContent, { flexGrow: 1 }]}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={renderEmptyState}

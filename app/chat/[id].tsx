@@ -2,7 +2,7 @@
 // Chat Room Screen — Dynamic route for individual chats
 // ============================================================
 
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback, useDeferredValue } from 'react';
 import {
   View,
   Text,
@@ -262,9 +262,13 @@ export default function ChatRoomScreen() {
   // If the persisted cache predates role hydration, let the server decide;
   // a known non-admin is blocked immediately for a clearer UX.
   const canSendToChat = !chat?.isGroup || !chat.onlyAdminsCanSend || !currentParticipant || currentParticipant.role === 'admin';
-  const filteredMessages = searchText.trim()
-    ? messages.filter(m => m.text?.toLowerCase().includes(searchText.toLowerCase()))
-    : messages;
+  const deferredSearchText = useDeferredValue(searchText);
+  const filteredMessages = useMemo(() => {
+    const query = deferredSearchText.trim().toLowerCase();
+    return query
+      ? messages.filter((message) => message.text?.toLowerCase().includes(query))
+      : messages;
+  }, [deferredSearchText, messages]);
 
   const headerStatusText = chat
     ? othersTyping
@@ -1505,7 +1509,12 @@ export default function ChatRoomScreen() {
           keyExtractor={(item) => item.id}
           style={{ flex: 1 }}
           accessibilityLabel="Сообщения чата"
-          scrollEventThrottle={16}
+          initialNumToRender={15}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews={Platform.OS === 'android'}
+          scrollEventThrottle={32}
           onScroll={handleListScroll}
           onContentSizeChange={handleListContentChange}
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
