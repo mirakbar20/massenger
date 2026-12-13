@@ -74,7 +74,9 @@ export async function uploadChatMedia(
       .from(BUCKET)
       .upload(path, media.body, {
         contentType: media.contentType,
-        upsert: true,
+        // Paths contain a timestamp + random suffix. Upsert would require an
+        // UPDATE policy check that the private chat-media bucket denies.
+        upsert: false,
       });
 
     if (error) {

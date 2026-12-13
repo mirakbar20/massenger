@@ -98,7 +98,12 @@ export const MessageBubble = React.memo(function MessageBubble({
   const { colors, isDark } = useAppTheme();
   const { width: screenWidth } = useWindowDimensions();
   // Signed URL for chat-media attachments (private bucket); external URLs pass through.
-  const { uri: signedMediaUri } = useSignedMediaUrl(message.text);
+  // Image bubbles are 220 px wide; decode a 480 px thumbnail instead of the
+  // original camera photo. The full-resolution URL is still used by the viewer.
+  const mediaTransform = message.type === 'image'
+    ? { width: 480, height: 480, resize: 'cover' as const, quality: 75 }
+    : undefined;
+  const { uri: signedMediaUri } = useSignedMediaUrl(message.text, mediaTransform);
   const animationsDisabled = useAnimationsDisabled();
   // На широком экране не растягиваем пузырь на пол-монитора: compact UI
   // держит комфортную ширину чтения, а не 78% от 4K.
@@ -476,6 +481,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                     contentFit="contain"
                     cachePolicy="memory-disk"
                     recyclingKey={message.id}
+                    allowDownscaling
                     transition={0}
                   />
                 )}
@@ -527,8 +533,14 @@ export const MessageBubble = React.memo(function MessageBubble({
                     contentFit="cover"
                     cachePolicy="memory-disk"
                     recyclingKey={message.id}
+                    allowDownscaling
+                    priority="normal"
                     transition={0}
-                    sharedTransitionTag={message.type === 'image' ? `image-${message.id}` : undefined}
+                    sharedTransitionTag={
+                      message.type === 'image' && !animationsDisabled
+                        ? `image-${message.id}`
+                        : undefined
+                    }
                   />
                 )}
                 {isMasked && !isRevealed && (

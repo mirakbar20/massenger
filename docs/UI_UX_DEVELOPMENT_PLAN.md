@@ -317,9 +317,18 @@ Progress log (2026-12-13, Step 3b):
 
 ### Step 4 — Media and decryption
 
-- [ ] Add thumbnail-first image rendering and cache limits.
+- [x] Add thumbnail-first image rendering and cache limits.
 - [ ] Lazy-decrypt visible messages and cache plaintext.
 - [ ] Trim message memory and verify pagination.
+
+Progress log (2026-12-13, Step 4a):
+- Added 480 px Supabase render transforms for image bubbles; full resolution remains available to the viewer.
+- Signed URL cache is now keyed by object path + transform; added `allowDownscaling`, `priority="normal"`, and disabled shared-element transitions when animations are reduced.
+- Fixed a real upload blocker: chat-media uploads used `upsert: true`, which hit the private-bucket UPDATE policy and returned 403. Uploads now use `upsert: false` because paths are already unique.
+- Applied `202612120013_fix_storage_upload_meter.sql`; an actual 17,547-byte upload was metered correctly, registered, and rendered via a 480×480 signed transform.
+- Message formatting/decryption is limited to 4 concurrent rows (`MESSAGE_FORMAT_CONCURRENCY`) instead of one large `Promise.all` spike.
+- Verified `typecheck`, 18 tests, authenticated image-message render at 390 px, and `npm run export:web`.
+- Remaining: visible-only lazy decryption/plaintext cache and runtime message trimming.
 
 ### Step 5 — Low-end and release performance
 

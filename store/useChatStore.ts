@@ -134,6 +134,29 @@ const QUEUE_MAX_DELAY_MS = 5 * 60_000;
 const MESSAGE_PAGE_SIZE = 50;
 /** Сколько последних сообщений на чат держим в AsyncStorage. */
 const MAX_PERSISTED_MESSAGES_PER_CHAT = 120;
+/** Limit parallel decrypt/format work so a page does not monopolize JS/CPU. */
+const MESSAGE_FORMAT_CONCURRENCY = 4;
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workers = Array.from(
+    { length: Math.min(Math.max(1, limit), items.length) },
+    async () => {
+      while (nextIndex < items.length) {
+        const current = nextIndex;
+        nextIndex += 1;
+        results[current] = await mapper(items[current], current);
+      }
+    },
+  );
+  await Promise.all(workers);
+  return results;
+}
 
 function looksLikeNetworkError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String((error as any)?.message || error || '');
@@ -1332,8 +1355,10 @@ export const useChatStore = create<ChatState>()(
             userId,
             encryptedPresent,
           );
-          const formatted = await Promise.all(
-            rows.map((m: any) => formatMessageRecord(m, userId, decryptionContext))
+          const formatted = await mapWithConcurrency(
+            rows,
+            MESSAGE_FORMAT_CONCURRENCY,
+            (m: any) => formatMessageRecord(m, userId, decryptionContext),
           );
           // Не затираем локальные сообщения, которых ещё нет на сервере
           // (pending/failed + уже подгруженные старые страницы истории).
@@ -1395,8 +1420,10 @@ export const useChatStore = create<ChatState>()(
             userId,
             encryptedPresent,
           );
-          const formatted = await Promise.all(
-            rows.map((m: any) => formatMessageRecord(m, userId, decryptionContext)),
+          const formatted = await mapWithConcurrency(
+            rows,
+            MESSAGE_FORMAT_CONCURRENCY,
+            (m: any) => formatMessageRecord(m, userId, decryptionContext),
           );
           set((state) => {
             const existing = state.messagesByChat[chatId] || [];
@@ -1462,8 +1489,10 @@ export const useChatStore = create<ChatState>()(
             userId,
             encryptedPresent,
           );
-          const formatted = await Promise.all(
-            rows.map((m: any) => formatMessageRecord(m, userId, decryptionContext))
+          const formatted = await mapWithConcurrency(
+            rows,
+            MESSAGE_FORMAT_CONCURRENCY,
+            (m: any) => formatMessageRecord(m, userId, decryptionContext),
           );
 
           set((state) => {

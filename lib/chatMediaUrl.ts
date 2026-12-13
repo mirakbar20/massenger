@@ -18,6 +18,22 @@ const CACHE_MAX_ENTRIES = 300;
 const cache = new Map<string, { url: string; expiresAt: number }>();
 const inflight = new Map<string, Promise<string | null>>();
 
+export interface ChatMediaTransform {
+  width: number;
+  height: number;
+  resize?: 'cover' | 'contain' | 'fill';
+  quality?: number;
+}
+
+function transformCacheKey(transform?: ChatMediaTransform): string {
+  if (!transform) return 'original';
+  return `${transform.width}x${transform.height}:${transform.resize || 'cover'}:${transform.quality || 80}`;
+}
+
+function cacheKey(path: string, transform?: ChatMediaTransform): string {
+  return `${path}|${transformCacheKey(transform)}`;
+}
+
 /**
  * Returns the object path (e.g. "<userId>/<file>.jpg") for a chat-media URL,
  * or null when the URL is not a chat-media object reference.
@@ -52,8 +68,8 @@ function isCacheValid(entry: { url: string; expiresAt: number } | undefined): bo
   return Boolean(entry && entry.expiresAt > Date.now() + 30_000);
 }
 
-function remember(path: string, url: string) {
-  cache.set(path, {
+function remember(key: string, url: string) {
+  cache.set(key, {
     url,
     expiresAt: Date.now() + SIGNED_URL_TTL_SECONDS * 1000,
   });
@@ -64,14 +80,18 @@ function remember(path: string, url: string) {
 }
 
 /** Resolve a chat-media URL to a signed URL (or return external URLs as-is). */
-export async function resolveChatMediaUrl(url: string): Promise<string> {
+export async function resolveChatMediaUrl(
+  url: string,
+  transform?: ChatMediaTransform,
+): Promise<string> {
   const path = chatMediaPathFromUrl(url);
   if (!path) return url;
 
-  const cached = cache.get(path);
+  const key = cacheKey(path, transform);
+  const cached = cache.get(key);
   if (isCacheValid(cached)) return cached!.url;
 
-  const pending = inflight.get(path);
+  const pending = inflight.get(key);
   if (pending) {
     const resolved = await pending;
     return resolved || url;
@@ -79,20 +99,24 @@ export async function resolveChatMediaUrl(url: string): Promise<string> {
 
   const request = supabase.storage
     .from(BUCKET)
-    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS)
+    .createSignedUrl(
+      path,
+      SIGNED_URL_TTL_SECONDS,
+      transform ? { transform } : undefined,
+    )
     .then(({ data, error }) => {
       if (error || !data?.signedUrl) {
         if (__DEV__) console.warn('[chatMedia] sign failed:', path, error?.message);
         return null;
       }
-      remember(path, data.signedUrl);
+      remember(key, data.signedUrl);
       return data.signedUrl;
     })
     .finally(() => {
-      inflight.delete(path);
+      inflight.delete(key);
     });
 
-  inflight.set(path, request);
+  inflight.set(key, request);
   return (await request) || url;
 }
 
@@ -100,7 +124,10 @@ export async function resolveChatMediaUrl(url: string): Promise<string> {
 export async function resolveChatMediaUrls(urls: string[]): Promise<string[]> {
   const unique = Array.from(new Set(urls.filter(isChatMediaUrl)));
   await Promise.all(unique.map((url) => resolveChatMediaUrl(url)));
-  return urls.map((url) => (isChatMediaUrl(url) ? cache.get(chatMediaPathFromUrl(url)!)?.url || url : url));
+  return urls.map((url) => {
+    const path = chatMediaPathFromUrl(url);
+    return path ? cache.get(cacheKey(path))?.url || url : url;
+  });
 }
 
 /**
@@ -115,7 +142,7 @@ export async function resolveChatMediaUrlsBatch(urls: string[]): Promise<string[
     const path = chatMediaPathFromUrl(url);
     if (!path) continue;
     pathsByUrl.set(url, path);
-    if (!isCacheValid(cache.get(path))) missing.add(path);
+    if (!isCacheValid(cache.get(cacheKey(path)))) missing.add(path);
   }
 
   if (missing.size > 0) {
@@ -127,14 +154,14 @@ export async function resolveChatMediaUrlsBatch(urls: string[]): Promise<string[
       if (__DEV__) console.warn('[chatMedia] batch sign failed:', error.message);
     } else {
       for (const entry of data || []) {
-        if (entry.signedUrl && entry.path) remember(entry.path, entry.signedUrl);
+        if (entry.signedUrl && entry.path) remember(cacheKey(entry.path), entry.signedUrl);
       }
     }
   }
 
   return urls.map((url) => {
     const path = pathsByUrl.get(url);
-    return path ? cache.get(path)?.url || url : url;
+    return path ? cache.get(cacheKey(path))?.url || url : url;
   });
 }
 

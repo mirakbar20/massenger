@@ -2,13 +2,19 @@
 // External URLs (Giphy, stickers, avatars) pass through untouched.
 
 import { useEffect, useState } from 'react';
-import { isChatMediaUrl, resolveChatMediaUrl } from '@/lib/chatMediaUrl';
+import { isChatMediaUrl, resolveChatMediaUrl, type ChatMediaTransform } from '@/lib/chatMediaUrl';
 
-export function useSignedMediaUrl(url: string | null | undefined): {
+export function useSignedMediaUrl(
+  url: string | null | undefined,
+  transform?: ChatMediaTransform,
+): {
   uri: string | null;
   isLoading: boolean;
   error: boolean;
 } {
+  const transformKey = transform
+    ? `${transform.width}x${transform.height}:${transform.resize || 'cover'}:${transform.quality || 80}`
+    : 'original';
   const [resolved, setResolved] = useState<string | null>(() => {
     if (!url) return null;
     return isChatMediaUrl(url) ? null : url;
@@ -33,7 +39,7 @@ export function useSignedMediaUrl(url: string | null | undefined): {
 
     setIsLoading(true);
     setError(false);
-    resolveChatMediaUrl(url)
+    resolveChatMediaUrl(url, transform)
       .then((signed) => {
         if (cancelled) return;
         setResolved(signed);
@@ -52,7 +58,9 @@ export function useSignedMediaUrl(url: string | null | undefined): {
     return () => {
       cancelled = true;
     };
-  }, [url]);
+    // transformKey encodes the transform values; the object itself is recreated
+    // by callers on each render.
+  }, [url, transformKey]);
 
   return { uri: resolved, isLoading, error };
 }
