@@ -64,7 +64,9 @@ export async function uploadChatMedia(
       const limitGb = Number(quotaRow.limit_bytes || 0) / (1024 ** 3);
       return {
         success: false,
-        error: `Хранилище заполнено (${usedGb} из ${limitGb.toFixed(2)} ГБ). Обновите тариф или освободите место.`,
+        error: quotaRow.workspace_id
+          ? `Хранилище workspace заполнено (${usedGb} из ${limitGb.toFixed(2)} ГБ). Обновите тариф или освободите место.`
+          : `Достигнут общий лимит вложений (${usedGb} из ${limitGb.toFixed(2)} ГБ). Удалите ненужные файлы или привяжите чат к workspace.`,
       };
     }
 
