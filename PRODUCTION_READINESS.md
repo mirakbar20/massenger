@@ -84,6 +84,45 @@ required tables/columns and private buckets.
   copyright takedown flow, license guard, and accessibility labels/touch
   targets/announcements.
 
+### Authenticated web QA (2026-12-13)
+- `npm run smoke:web`: 5/5 public routes pass; legal pages are now public.
+- Two QA accounts created in the production project; a DM with a sent message,
+  one channel post and one story were created through PostgREST.
+- Authenticated screenshots captured at 390, 820 and 1280 px:
+  `build-output/true-mobile-chats.png`, `true-mobile-chat.png`,
+  `true-mobile-channel.png`, `web-chats-tablet.png`,
+  `web-chats-desktop.png`, `web-stories-mobile.png`.
+- Verified message delivery between QA users, story feed/block filtering and
+  the story owner's own-feed block exemption. Test accounts and tokens are in
+  `%TEMP%\kilo\qa-accounts.json` (local only).
+
+### Android QA build (2026-12-13)
+- `build-output/messenger-release.apk`, version 1.1.1 (versionCode 3), ABIs
+  `arm64-v8a` + `x86_64`, 119,715,474 bytes, SHA-256
+  `F5362C757843BEDF622410C452E29DC1FF711657D51DE8513E3126C3CC91CBDD`,
+  signed with a local QA release key (not a Play key).
+- Fixed release configuration: media-projection foreground-service permission,
+  `ic_notification` drawable for react-native-webrtc, `allowBackup=false`,
+  blocked `SYSTEM_ALERT_WINDOW`, corrected EAS project ID, ASCII staging root.
+- `apksigner` verifies v2 with `CN=Messenger QA`; manifest has no
+  `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE_MEDIA_PROJECTION` is present.
+- Push is still not testable: `google-services.json`/FCM credentials are
+  absent. Play requires an AAB and a production signing key.
+- No Android device or emulator was available (`adb devices` was empty), so
+  installation, calls, screen share and push were not run on Android.
+
+### Deep-link / route audit fixes (2026-12-13)
+- Password recovery now exchanges the PKCE `code` or sets the recovery
+  session from hash tokens before enabling the form.
+- Public `legal`, `channel/join`, `workspace/join` and `user/<name>` routes are
+  reachable without a session; workspace/channel invite state is preserved.
+- `netlify.toml` rewrites dynamic Expo export paths (`/chat/*`,
+  `/channel/join/*`, `/workspace/join/*`, `/user/*`, `/call/*`, `/join/*`) to
+  their `[param].html` files.
+- Workflow push notifications route to Projects; unknown notification types
+  route to Notifications; the cold-start response is cleared after handling.
+- QR profile links use `Linking.createURL` so they work on web and native.
+
 ### Billing audit fixes (2026-12-13)
 - Checkout reuses the stored Stripe customer and refuses to create a second
   subscription for a workspace that already has a live one; the client is sent

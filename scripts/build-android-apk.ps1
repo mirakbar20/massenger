@@ -143,6 +143,9 @@ try {
   # MESSENGER_ANDROID_KEY_ALIAS + MESSENGER_ANDROID_KEY_PASSWORD. Without them
   # the local build remains debug-signed and is for sideload QA only.
   $releaseKeystore = $env:MESSENGER_ANDROID_KEYSTORE
+  if ($releaseKeystore -and $releaseKeystore -match '[^\x00-\x7F]') {
+    throw 'MESSENGER_ANDROID_KEYSTORE must use an ASCII path; Gradle corrupts non-ASCII keystore paths.'
+  }
   if ($releaseKeystore -and (Test-Path -LiteralPath $releaseKeystore)) {
     $storePassword = $env:MESSENGER_ANDROID_KEYSTORE_PASSWORD
     $keyAlias = $env:MESSENGER_ANDROID_KEY_ALIAS
