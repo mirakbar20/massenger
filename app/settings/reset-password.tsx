@@ -61,7 +61,13 @@ export default function ResetPasswordScreen() {
       }
     };
 
-    void Linking.getInitialURL().then(establishRecoverySession);
+    void Linking.getInitialURL()
+      .then(establishRecoverySession)
+      .catch(() => {
+        if (!active) return;
+        setRecoveryError('Не удалось прочитать ссылку восстановления. Запросите новую.');
+        setRecoveryState('error');
+      });
     const subscription = Linking.addEventListener('url', ({ url }) => {
       void establishRecoverySession(url);
     });
