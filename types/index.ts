@@ -151,7 +151,7 @@ export type TabName = 'chats' | 'calls' | 'profile';
 
 // --- SuperApp Features ---
 
-// Discord-style Servers
+// Workspace-style Servers
 export interface ServerChannel {
   id: string;
   serverId: string;
@@ -169,7 +169,7 @@ export interface Server {
   createdAt: string;
 }
 
-// Telegram-style Folders
+// compact Folders
 export interface ChatFolder {
   id: string;
   name: string;
@@ -177,7 +177,7 @@ export interface ChatFolder {
   includedChats: string[]; // Chat IDs
 }
 
-// WhatsApp/Snapchat-style Stories
+// 24-hour Stories
 export interface Story {
   id: string;
   userId: string;
@@ -187,7 +187,7 @@ export interface Story {
   createdAt: string;
 }
 
-// WeChat-style Mini Apps
+// mini-app Mini Apps
 export interface MiniApp {
   id: string;
   name: string;

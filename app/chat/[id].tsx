@@ -54,7 +54,7 @@ import { useResponsive } from '@/hooks/useResponsive';
 type ForwardMessageOutcome = 'sent' | 'queued';
 
 // ------------------------------------------------------------
-// Day separators — Telegram-like day headers in the chat flow
+// Day separators — compact day headers in the chat flow
 // ------------------------------------------------------------
 
 function pluralizeChats(count: number): string {

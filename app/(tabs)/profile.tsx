@@ -326,7 +326,7 @@ export default function ProfileScreen() {
               </Pressable>
             </View>
 
-            {/* Telegram-style Info Section */}
+            {/* compact Info Section */}
             <View style={[styles.infoSection, { backgroundColor: colors.surface, marginHorizontal: Layout.spacing.lg, marginTop: Layout.spacing['2xl'], borderRadius: Layout.radius.xl, padding: Layout.spacing.lg, gap: Layout.spacing.lg }]}>
               {profile?.phone ? (
                 <Pressable style={styles.infoRow} onPress={async () => {

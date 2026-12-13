@@ -103,7 +103,7 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, on
 
   const lastMessage = chat.lastMessage;
   const isOwnLastMessage = Boolean(lastMessage && currentUserId && lastMessage.senderId === currentUserId);
-  // В группах всегда показываем, кто говорил (как в Telegram): «Вы: …» / «Имя: …»
+  // В группах всегда показываем, кто говорил (в компактном стиле): «Вы: …» / «Имя: …»
   const senderPrefix = chat.isGroup && lastMessage
     ? isOwnLastMessage
       ? 'Вы: '
@@ -132,7 +132,7 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, on
   }
 
   // Время последнего сообщения: «14:30» сегодня, «Вчера», день недели, дата —
-  // как привыкли читать список в Telegram/WhatsApp.
+  // как привыкли читать список в other messenger apps.
   const timeText = lastMessage ? formatMessageTime(lastMessage.createdAt) : '';
 
   // Для замьюченных чатов счётчик серый — красный значок означает «важно».
@@ -291,7 +291,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Layout.spacing.md,
     paddingVertical: 10,
     alignItems: 'center',
-    // 22 → 14: строка чата в Telegram — почти прямая, «капля» с радиусом 22 выглядела толще.
+    // 22 → 14: строка чата в компактном стиле — почти прямая, «капля» с радиусом 22 выглядела толще.
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
   },
@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    // tweb: строка имени и превью стоят с зазором 2px (margin-межстрочный).
+    // reference: строка имени и превью стоят с зазором 2px (margin-межстрочный).
     marginBottom: 2,
   },
   nameText: {
@@ -347,7 +347,7 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   messageText: {
-    // Тело списка Telegram: 16px / строка 22px (tweb .row-row 1.375rem).
+    // Тело списка compact UI: 16px / строка 22px.
     fontSize: 16,
     fontWeight: Layout.fontWeight.regular,
     flex: 1,

@@ -90,7 +90,7 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
   const inputRef = useRef<TextInput>(null);
   const inputFocusedRef = useRef(false);
   // Последняя известная позиция курсора. null = поле ещё не получало фокус,
-  // тогда эмодзи добавляется в конец (поведение Telegram).
+  // тогда эмодзи добавляется в конец (поведение compact UI).
   const selectionRef = useRef<{ start: number; end: number } | null>(null);
   const [selectionOverride, setSelectionOverride] = useState<{ start: number; end: number } | null>(null);
   const recordingStartRef = useRef<Promise<void> | null>(null);
@@ -147,7 +147,7 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
   };
 
   const handleInputKeyPress = (event: any) => {
-    // Telegram desktop behavior: Enter sends, Shift+Enter inserts a newline.
+    // Desktop behavior: Enter sends, Shift+Enter inserts a newline.
     if (Platform.OS !== 'web') return;
     // react-native-web passes the DOM event itself; React DOM exposes it as
     // `nativeEvent`. Accept both so the handler survives either shape.
@@ -251,7 +251,7 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
     setShowAttachmentMenu(false);
     if (showExtrasPanel) {
       setShowExtrasPanel(false);
-      // Закрытие панели возвращает клавиатуру — как в Telegram.
+      // Закрытие панели возвращает клавиатуру — в компактном стиле.
       inputRef.current?.focus();
       return;
     }

@@ -870,7 +870,7 @@ const styles = StyleSheet.create({
   headerShell: {
     marginHorizontal: Layout.spacing.md,
     marginBottom: Layout.spacing.md,
-    // 28 → 16: панель под заголовком/поиском была заметно «толще», чем в Telegram.
+    // 28 → 16: панель под заголовком/поиском была заметно «толще», чем в компактном стиле.
     borderRadius: 12,
   },
   listWide: {
@@ -1031,7 +1031,7 @@ const styles = StyleSheet.create({
     gap: Layout.spacing.sm,
   },
   filterChip: {
-    // Компактные табы, как папки в Telegram: ~34px вместо 40.
+    // Компактные табы, как папки в компактном стиле: ~34px вместо 40.
     // Ребро несёт заливка (surfaceSecondary/primary), а не бордер —
     // на стеклянной шапке без рамок чипы выглядят бесшовно.
     paddingHorizontal: 14,

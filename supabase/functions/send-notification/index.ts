@@ -165,7 +165,7 @@ serve(async (req: Request) => {
       .neq("user_id", senderId);
     if (participantsError) fail("Failed to fetch participants", 500);
 
-    // A muted chat suppresses message pushes (calls still ring, like Telegram).
+    // A muted chat suppresses message pushes (calls still ring, like compact UI).
     const recipients = (participants || []).filter(
       (participant) => type === "call" || participant.is_muted !== true
     );

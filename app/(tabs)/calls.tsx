@@ -86,7 +86,7 @@ function CallListItem({ call, onStartCall }: { call: CallRecord; onStartCall: (c
         <View style={styles.callMeta}>
           <Ionicons name={getStatusIcon()} size={14} color={getStatusColor()} style={styles.metaIcon} />
           <Text style={[styles.timeText, { color: isMissed ? colors.badge : colors.textSecondary }]}>
-            {/* Как в WhatsApp: пропущенный звонок подписан словом, не только цветом */}
+            {/* Как в other messenger: пропущенный звонок подписан словом, не только цветом */}
             {isMissed ? 'Пропущенный • ' : ''}
             {formatLastSeen(call.created_at)}
             {call.duration ? ` • ${formatDuration(call.duration)}` : ''}

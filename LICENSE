@@ -1,21 +1,29 @@
-The MIT License (MIT)
+PROPRIETARY AND CONFIDENTIAL — ALL RIGHTS RESERVED
 
-Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+Copyright (c) 2026 [PROJECT OWNER — replace with legal entity]. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This repository and its contents — including source code, documentation,
+configuration, and original assets — are proprietary and confidential.
+No copying, reproduction, distribution, publication, sublicensing, or
+modification of any part of this project is permitted without prior
+written permission from the copyright holder.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Third-party components included in or used by this project remain governed
+by their own licenses and terms, as listed in THIRD_PARTY_NOTICES.md and
+assets/fonts/OFL.txt. Nothing in this notice restricts rights granted to
+you by those third-party licenses for those components.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+[PLACEHOLDER — LEGAL COUNSEL MUST REVIEW AND COMPLETE]
+The bracketed copyright holder above is a placeholder, not a legal entity.
+Before this project is published, distributed, submitted to an app store,
+or licensed to anyone, counsel must replace it with the correct legal
+entity name, confirm the applicable jurisdiction and ownership details,
+and add any further notices required for distribution and third-party
+compliance.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT ANY WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE, AND NON-INFRINGEMENT. TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE
+COPYRIGHT HOLDER SHALL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, SPECIAL,
+INCIDENTAL, OR CONSEQUENTIAL DAMAGES ARISING FROM THE USE OF OR INABILITY TO
+USE THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

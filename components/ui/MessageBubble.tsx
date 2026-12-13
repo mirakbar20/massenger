@@ -42,7 +42,7 @@ interface MessageBubbleProps {
   onRetry?: (message: Message) => void;
 }
 
-// Палитра имён отправителей, как в Telegram: цвет определяется ником.
+// Палитра имён отправителей, в компактном стиле: цвет определяется ником.
 const SENDER_COLORS_DARK = ['#E17076', '#7BC862', '#65AADD', '#A695E7', '#EE7AAE', '#FAA774'];
 const SENDER_COLORS_LIGHT = ['#D14D4D', '#3E9B47', '#3A82D6', '#7E5BC7', '#C0559D', '#C9713A'];
 function senderColorFor(name?: string, isDark = true) {
@@ -96,7 +96,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   // Signed URL for chat-media attachments (private bucket); external URLs pass through.
   const { uri: signedMediaUri } = useSignedMediaUrl(message.text);
   const animationsDisabled = useAnimationsDisabled();
-  // На широком экране не растягиваем пузырь на пол-монитора: Telegram
+  // На широком экране не растягиваем пузырь на пол-монитора: compact UI
   // держит комфортную ширину чтения, а не 78% от 4K.
   const bubbleMaxWidth: number | `${number}%` = screenWidth >= 1024 ? 560 : '78%';
   const [isRevealed, setIsRevealed] = React.useState(false);
@@ -486,7 +486,7 @@ export const MessageBubble = React.memo(function MessageBubble({
               </View>
             ) : null}
 
-            {/* Reactions — внутри пузыря, как в Telegram */}
+            {/* Reactions — внутри пузыря, в компактном стиле */}
             {message.reactions && Object.keys(message.reactions).length > 0 && (
               <View style={[styles.reactionsRow, isOwn && styles.reactionsRowOwn]}>
                 {Object.entries(message.reactions).map(([emoji, users]) => (
@@ -583,7 +583,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     // 2px внутри одной группы отправителя; разрыв между группами даёт
     // обёртка в app/chat/[id].tsx (styles.messageGroupEnd, +4) — так
-    // длинные диалоги читаются блоками, как в Telegram.
+    // длинные диалоги читаются блоками, в компактном стиле.
     marginBottom: 2,
     paddingHorizontal: Layout.spacing.md,
   },
@@ -640,7 +640,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   bubble: {
-    // Компактный пузырь как в Telegram: 10/6 и радиус 12 вместо 12/8 и 16.
+    // Компактный пузырь в компактном стиле: 10/6 и радиус 12 вместо 12/8 и 16.
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 12,
@@ -651,7 +651,7 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 4,
   },
   bubbleOther: {
-    // Без рамки, как в Telegram: плоский пузырь, видимый только за счёт заливки.
+    // Без рамки, в компактном стиле: плоский пузырь, видимый только за счёт заливки.
     borderBottomLeftRadius: 4,
   },
   bubbleSticker: {
@@ -811,7 +811,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-end',
   },
   senderName: {
-    // Имя отправителя в группе — цветное, как в Telegram.
+    // Имя отправителя в группе — цветное, в компактном стиле.
     fontSize: 13,
     fontWeight: Layout.fontWeight.semibold,
     marginBottom: 2,

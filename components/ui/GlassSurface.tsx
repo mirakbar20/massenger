@@ -14,7 +14,7 @@ export function GlassSurface({ children, intensity = 34, style, ...props }: Glas
   const { isDark } = useAppTheme();
 
   // Радиус берём из style вызывающего экрана, иначе — компактный по умолчанию.
-  // Раньше tint всегда рисовался с 24, и панели выглядели «толще», чем в Telegram.
+  // Раньше tint всегда рисовался с 24, и панели выглядели «толще», чем в компактном стиле.
   const flatStyle = StyleSheet.flatten(style);
   const radius = typeof flatStyle?.borderRadius === 'number' ? flatStyle.borderRadius : 14;
 

@@ -1,5 +1,5 @@
 // ============================================================
-// VoiceMessageBubble — Telegram-style voice message playback
+// VoiceMessageBubble — compact voice message playback
 // ============================================================
 // Static (but deterministic) waveform, tap-to-seek, and a playback speed
 // switcher that remembers the last choice for the current session.

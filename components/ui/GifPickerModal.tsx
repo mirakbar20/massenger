@@ -21,6 +21,7 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
 import { Image } from 'expo-image';
 import { useGifPicker, type GifResult } from '@/hooks/useGifPicker';
+import { openExternal } from '@/lib/openExternal';
 
 const GIF_COLUMNS = 3;
 const GIF_SPACING = 4;
@@ -217,6 +218,20 @@ export function GifPickerModal({ visible, onClose, onSelect }: GifPickerModalPro
             ListFooterComponent={renderFooter}
             ListEmptyComponent={renderEmpty}
           />
+
+          {/* GIPHY attribution — required by the GIPHY API guidelines */}
+          <View style={[styles.attribution, { borderTopColor: colors.border }]}>
+            <Pressable
+              onPress={() => void openExternal('https://giphy.com', { silent: true })}
+              hitSlop={8}
+              accessibilityRole="link"
+              accessibilityLabel="Powered by GIPHY, opens giphy.com"
+            >
+              <Text style={[styles.attributionText, { color: colors.textTertiary }]}>
+                Powered by GIPHY
+              </Text>
+            </Pressable>
+          </View>
         </View>
       </View>
     </Modal>
@@ -298,5 +313,15 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: Layout.fontSize.md,
     marginTop: Layout.spacing.md,
+  },
+  attribution: {
+    alignItems: 'center',
+    paddingVertical: Layout.spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  attributionText: {
+    fontSize: Layout.fontSize.xs,
+    fontWeight: '600',
+    letterSpacing: 0.3,
   },
 });

@@ -97,7 +97,7 @@ interface ChatState {
   messagesErrorByChat: Record<string, string | null>;
   /**
    * Черновики: незавершённый текст по каждому чату. Пользователь может выйти
-   * из чата и вернуться — текст должен сохраниться (как в Telegram/WhatsApp).
+   * из чата и вернуться — текст должен сохраниться (как в other messenger apps).
    */
   drafts: Record<string, string>;
   setDraft: (chatId: string, text: string) => void;

@@ -2,7 +2,7 @@
 // ChatExtrasPanel — emoji picker + personal sticker library
 // ============================================================
 // Lives above the ChatInput row. Emoji selection keeps the panel open (like
-// Telegram) so several emojis can be added without reopening it.
+// compact UI) so several emojis can be added without reopening it.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {

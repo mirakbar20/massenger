@@ -2,7 +2,7 @@
 // EmojiData — curated emoji set for the chat extras panel
 // ============================================================
 // Kept local (no runtime dependency, works offline). Categories follow the
-// familiar Telegram order so the picker feels predictable. Recent emojis are
+// familiar compact UI order so the picker feels predictable. Recent emojis are
 // prepended at runtime by ChatExtrasPanel.
 
 export type EmojiCategoryId =

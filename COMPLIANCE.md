@@ -118,8 +118,38 @@
 - Report message/group/channel (not only user), report status/appeals, and an
   admin review surface.
 - CSAM hash matching/blocking and trusted-flagger escalation.
-- Data retention jobs for logs, reports and orphaned media; backup deletion
-  verification.
+- Data retention cleanup for stories, reports, audit logs and scheduled posts
+  is implemented (see section 6). Still open: orphaned media cleanup and
+  backup deletion verification.
 - Consent re-acceptance when `LEGAL_DOCS_VERSION` changes.
 - Age assurance/parental consent if required by target markets.
 - Regional hosting strategy for RU/EU data residency.
+
+## 6. Data retention defaults (automated)
+
+> These windows are policy defaults, not legal requirements. Counsel must
+> review them for every launch market, and they must match the published
+> Privacy Policy / Data Retention Schedule. Legal holds and law-enforcement
+> preservation requests override them: pause the `retention-cleanup` job (or
+> exclude affected rows) while a hold applies.
+
+The pg_cron job `retention-cleanup` in
+`supabase/migrations/202612120005_retention_jobs.sql` runs daily at 03:30 UTC:
+
+| Data | Deleted when | Preserved |
+| --- | --- | --- |
+| Stories (`stories`) | `expires_at` more than 7 days in the past | `story_views` cascade with the story |
+| Closed reports (`user_reports`) | status `resolved`/`dismissed` and `created_at` older than 365 days | open/reviewing reports are never deleted |
+| Workspace audit log (`workspace_audit_log`) | `created_at` older than 365 days | 1 year of membership/role/rename history retained |
+| Scheduled channel posts (`scheduled_channel_posts`) | status `sent`/`canceled` and `created_at` older than 90 days | pending posts are never deleted |
+
+Notes:
+
+- Backups and point-in-time recovery copies may retain deleted rows for the
+  provider's backup window. Primary-database deletion is not immediate
+  erasure from backups; document Supabase's backup retention period and
+  verify expiry/restore behaviour.
+- Cleanup functions are `SECURITY DEFINER` and executable only by
+  `service_role`/pg_cron, not by `anon` or `authenticated` clients.
+- If pg_cron is unavailable, the functions still exist but nothing is
+  scheduled: enable pg_cron and re-run the migration.

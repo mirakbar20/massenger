@@ -1,5 +1,5 @@
 // ============================================================
-// WallpaperPicker — Telegram-style chat wallpaper selector
+// WallpaperPicker — compact chat wallpaper selector
 // ============================================================
 
 import React, { useState, useEffect } from 'react';
