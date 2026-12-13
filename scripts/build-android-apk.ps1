@@ -6,8 +6,20 @@ $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 # whose real source paths contain Cyrillic characters. Stage this project in
 # an ASCII directory automatically, then copy the finished APK back.
 if ($projectRoot -match '[^\x00-\x7F]' -and $env:MESSENGER_ANDROID_STAGING -ne '1') {
-  $desktopRoot = [Environment]::GetFolderPath('Desktop')
-  $stagingRoot = Join-Path $desktopRoot 'messenger-app-build'
+  # Use a real ASCII directory, not a Desktop junction: a junction makes
+  # Gradle see node_modules on D: while android/ is on C:, which breaks CMake
+  # and Kotlin incremental caches with "different roots".
+  $stagingRoot = if ($env:MESSENGER_ANDROID_STAGING_ROOT) {
+    $env:MESSENGER_ANDROID_STAGING_ROOT
+  } elseif (Test-Path -LiteralPath 'D:\Projects\messenger-app-build') {
+    'D:\Projects\messenger-app-build'
+  } else {
+    Join-Path $env:USERPROFILE 'messenger-app-build'
+  }
+  $stagingItem = Get-Item -LiteralPath $stagingRoot -ErrorAction SilentlyContinue
+  if ($stagingItem -and $stagingItem.LinkType -in @('Junction', 'SymbolicLink')) {
+    throw "Staging root must be a real directory, not a link: $stagingRoot"
+  }
   New-Item -ItemType Directory -Force -Path $stagingRoot | Out-Null
 
   $excluded = @(
@@ -115,6 +127,50 @@ try {
     if (Test-Path -LiteralPath $cachePath) {
       Remove-Item -LiteralPath $cachePath -Recurse -Force -ErrorAction SilentlyContinue
     }
+  }
+
+  # react-native-webrtc's media-projection foreground service requires an
+  # ic_notification drawable. Prebuild recreates res/, so copy it every time.
+  $notificationSource = Join-Path $projectRoot 'assets\images\android-icon-monochrome.png'
+  $notificationDrawable = Join-Path $projectRoot 'android\app\src\main\res\drawable'
+  if ((Test-Path -LiteralPath $notificationSource) -and (Test-Path -LiteralPath $notificationDrawable)) {
+    Copy-Item -LiteralPath $notificationSource -Destination (Join-Path $notificationDrawable 'ic_notification.png') -Force
+  }
+
+  # A release build must not use the public debug key. Pass a keystore via
+  # MESSENGER_ANDROID_KEYSTORE + MESSENGER_ANDROID_KEYSTORE_PASSWORD +
+  # MESSENGER_ANDROID_KEY_ALIAS + MESSENGER_ANDROID_KEY_PASSWORD. Without them
+  # the local build remains debug-signed and is for sideload QA only.
+  $releaseKeystore = $env:MESSENGER_ANDROID_KEYSTORE
+  if ($releaseKeystore -and (Test-Path -LiteralPath $releaseKeystore)) {
+    $storePassword = $env:MESSENGER_ANDROID_KEYSTORE_PASSWORD
+    $keyAlias = $env:MESSENGER_ANDROID_KEY_ALIAS
+    $keyPassword = $env:MESSENGER_ANDROID_KEY_PASSWORD
+    if (-not $storePassword -or -not $keyAlias) {
+      throw 'MESSENGER_ANDROID_KEYSTORE is set but password/alias are missing.'
+    }
+    if (-not $keyPassword) { $keyPassword = $storePassword }
+
+    $buildGradlePath = Join-Path $projectRoot 'android\app\build.gradle'
+    $buildGradle = Get-Content -LiteralPath $buildGradlePath -Raw
+    $storePath = $releaseKeystore.Replace('\', '/').Replace("'", "\'")
+    $storePassword = $storePassword.Replace("'", "\'")
+    $keyAlias = $keyAlias.Replace("'", "\'")
+    $keyPassword = $keyPassword.Replace("'", "\'")
+    $releaseSigning = @"
+        release {
+            storeFile file('$storePath')
+            storePassword '$storePassword'
+            keyAlias '$keyAlias'
+            keyPassword '$keyPassword'
+        }
+"@
+    $buildGradle = $buildGradle -replace '(?s)(signingConfigs \{\s*debug \{.*?)(\r?\n    \})', ('$1' + "`r`n" + $releaseSigning + '$2')
+    $buildGradle = $buildGradle -replace '(?s)(release \{\s*// Caution!.*?\r?\n\s*)signingConfig signingConfigs\.debug', '${1}signingConfig signingConfigs.release'
+    Set-Content -LiteralPath $buildGradlePath -Value $buildGradle
+    Write-Host 'Release signing configuration applied.'
+  } else {
+    Write-Warning 'No MESSENGER_ANDROID_KEYSTORE provided; APK will be debug-signed (QA only).'
   }
 
   # Keep the project, SDK and JDK arguments ASCII when native tools invoke
