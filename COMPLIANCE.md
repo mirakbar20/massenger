@@ -146,6 +146,7 @@ The pg_cron job `retention-cleanup` in
 | Closed reports (`user_reports`) | status `resolved`/`dismissed`, `legal_hold = false`, and `COALESCE(reviewed_at, created_at)` older than 365 days | open/reviewing and held reports are never deleted |
 | Workspace audit log (`workspace_audit_log`) | `created_at` older than 365 days and `legal_hold = false` | 1 year of membership/role/rename history retained |
 | Scheduled channel posts (`scheduled_channel_posts`) | status `sent`/`canceled`, `legal_hold = false`, and `COALESCE(updated_at, created_at)` older than 90 days | pending and held posts are never deleted |
+| Stripe webhook event IDs (`billing_webhook_events`) | `received_at` older than 90 days | only needed for Stripe retry dedupe; no user content |
 
 Notes:
 

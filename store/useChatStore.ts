@@ -323,7 +323,8 @@ async function distributeGroupKey(
   groupKey: string,
   participants: { id: string; key: string | null }[],
   senderPrivateKey: string,
-): Promise<void> {
+): Promise<boolean> {
+  let distributed = true;
   for (const entry of participants) {
     try {
       const wrapped = await encryptGroupKeyForUser(groupKey, entry.key as string, senderPrivateKey);
@@ -333,9 +334,11 @@ async function distributeGroupKey(
         JSON.stringify({ ...wrapped, senderId }),
       );
     } catch (error) {
+      distributed = false;
       if (__DEV__) console.warn('[GroupE2EE] Failed to distribute key:', entry.id, error);
     }
   }
+  return distributed;
 }
 
 async function ensureGroupSessionKey(chat: Chat, senderId: string, forceRotation = false): Promise<string | null> {
@@ -347,12 +350,9 @@ async function ensureGroupSessionKey(chat: Chat, senderId: string, forceRotation
   const meta = await getSessionKeyMeta(chat.id, senderId);
   const membershipUnchanged = Boolean(meta) && meta!.join('|') === memberIds.join('|');
 
-  // Legacy keys predate membership metadata: keep them, only record the set.
-  if (existing && !meta) {
-    await saveSessionKeyMeta(chat.id, senderId, memberIds);
-    return existing;
-  }
-  if (existing && membershipUnchanged && !forceRotation) {
+  // A legacy key has no member snapshot. Rotate once instead of trusting it:
+  // otherwise a member removed before metadata existed could keep decrypting.
+  if (existing && meta && membershipUnchanged && !forceRotation) {
     return existing;
   }
 
@@ -369,7 +369,8 @@ async function ensureGroupSessionKey(chat: Chat, senderId: string, forceRotation
 
   const groupKey = generateGroupKey();
   await addSessionKey(chat.id, senderId, groupKey);
-  await distributeGroupKey(chat, senderId, groupKey, publicKeys, senderPrivateKey);
+  const distributed = await distributeGroupKey(chat, senderId, groupKey, publicKeys, senderPrivateKey);
+  if (!distributed) return null;
   await saveSessionKeyMeta(chat.id, senderId, memberIds);
   return groupKey;
 }

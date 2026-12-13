@@ -142,19 +142,25 @@ export async function deriveSharedSecret(
   privateKey: string,
   publicKey: string
 ): Promise<string> {
+  let privateKeyJwk: JsonWebKey;
+  let publicKeyJwk: JsonWebKey;
   try {
-    const privateKeyJwk = JSON.parse(privateKey);
-    const publicKeyJwk = JSON.parse(publicKey);
-
-    const sharedBits = await deriveEcdhSharedSecret(privateKeyJwk, publicKeyJwk);
-    return arrayBufferToHex(sharedBits);
-  } catch (error) {
-    // Fallback for legacy keys (SHA-256 based)
-    const combined = privateKey + publicKey;
+    privateKeyJwk = JSON.parse(privateKey);
+    publicKeyJwk = JSON.parse(publicKey);
+  } catch {
+    // Legacy keys were stored as plain strings, not JWK. Keep read
+    // compatibility for those only; malformed JWK must fail closed.
     return Crypto.digestStringAsync(
       Crypto.CryptoDigestAlgorithm.SHA256,
-      combined
+      privateKey + publicKey
     );
+  }
+
+  try {
+    const sharedBits = await deriveEcdhSharedSecret(privateKeyJwk, publicKeyJwk);
+    return arrayBufferToHex(sharedBits);
+  } catch {
+    throw new Error('Invalid E2EE key material');
   }
 }
 
