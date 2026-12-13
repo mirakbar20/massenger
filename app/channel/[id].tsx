@@ -24,6 +24,7 @@ import { Avatar, GlobalSidebar } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useChatStore } from '@/store/useChatStore';
+import { useOrgStore } from '@/store/useOrgStore';
 import { platformAlert } from '@/lib/platformAlert';
 
 const USERNAME_PATTERN = /^[a-z0-9_]{3,32}$/;
@@ -100,6 +101,7 @@ interface ChannelRecord {
   description: string | null;
   avatar_url: string | null;
   is_private: boolean | null;
+  workspace_id: string | null;
   created_at: string;
 }
 
@@ -206,6 +208,9 @@ export default function ChannelSettingsScreen() {
   const insets = useSafeAreaInsets();
   const user = useAuthStore((state) => state.user);
   const fetchChats = useChatStore((state) => state.fetchChats);
+  const workspaces = useOrgStore((state) => state.workspaces);
+  const activeWorkspaceId = useOrgStore((state) => state.activeWorkspaceId);
+  const fetchWorkspaces = useOrgStore((state) => state.fetchWorkspaces);
 
   const [channel, setChannel] = useState<ChannelRecord | null>(null);
   const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
@@ -216,6 +221,7 @@ export default function ChannelSettingsScreen() {
   const [saving, setSaving] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
   const [privacySaving, setPrivacySaving] = useState(false);
+  const [workspaceSaving, setWorkspaceSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [analytics, setAnalytics] = useState<ChannelAnalytics | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
@@ -336,7 +342,7 @@ export default function ChannelSettingsScreen() {
       try {
         const channelResult = await supabase
           .from('chats')
-          .select('id, type, name, username, description, avatar_url, is_private, created_at')
+          .select('id, type, name, username, description, avatar_url, is_private, workspace_id, created_at')
           .eq('id', chatId)
           .eq('type', 'channel')
           .maybeSingle();
@@ -411,7 +417,8 @@ export default function ChannelSettingsScreen() {
   useFocusEffect(
     useCallback(() => {
       void loadChannel('initial');
-    }, [loadChannel]),
+      void fetchWorkspaces();
+    }, [fetchWorkspaces, loadChannel]),
   );
 
   const currentSubscriber = subscribers.find((item) => item.id === user?.id);
@@ -419,6 +426,11 @@ export default function ChannelSettingsScreen() {
   const isAdmin = isAdminRole(currentSubscriber?.role);
   const channelTitle = channel?.name || (channel?.username ? `@${channel.username}` : 'Канал');
   const inviteLink = chatId ? Linking.createURL(`/channel/join/${chatId}`) : null;
+  const activeWorkspace = workspaces.find((workspace) => workspace.id === activeWorkspaceId) || null;
+  const boundWorkspace = workspaces.find((workspace) => workspace.id === channel?.workspace_id) || null;
+  const canBindWorkspace =
+    Boolean(activeWorkspace) &&
+    (activeWorkspace?.role === 'owner' || activeWorkspace?.role === 'admin');
 
   const handleUsernameChange = (value: string) => {
     const clean = value
@@ -518,6 +530,52 @@ export default function ChannelSettingsScreen() {
     } finally {
       setPrivacySaving(false);
     }
+  };
+
+  const performBindWorkspace = async () => {
+    if (!chatId || !activeWorkspaceId || workspaceSaving) return;
+
+    setWorkspaceSaving(true);
+    setFormError(null);
+    try {
+      const { error: workspaceError } = await supabase.rpc('set_chat_workspace', {
+        p_chat_id: chatId,
+        p_workspace_id: activeWorkspaceId,
+      });
+      if (workspaceError) throw workspaceError;
+
+      setChannel((previous) =>
+        previous ? { ...previous, workspace_id: activeWorkspaceId } : previous,
+      );
+      platformAlert(
+        'Workspace привязан',
+        'Новые вложения канала будут учитываться в лимите хранилища этого workspace.',
+      );
+    } catch (workspaceError) {
+      setFormError(
+        describeError(workspaceError, 'Не удалось привязать канал к workspace.'),
+      );
+    } finally {
+      setWorkspaceSaving(false);
+    }
+  };
+
+  const handleBindWorkspace = () => {
+    if (!activeWorkspace || !canBindWorkspace || workspaceSaving) return;
+    const bindingText = channel?.workspace_id
+      ? `Канал будет учитываться в хранилище «${activeWorkspace.name}» вместо «${boundWorkspace?.name || 'другого workspace'}».`
+      : `Вложения канала начнут учитываться в хранилище «${activeWorkspace.name}».`;
+    platformAlert(
+      'Привязать канал к workspace?',
+      `${bindingText} Это влияет только на учёт лимита вложений.`,
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Привязать',
+          onPress: () => { void performBindWorkspace(); },
+        },
+      ],
+    );
   };
 
   const handleCopyInviteLink = async () => {
@@ -1007,6 +1065,48 @@ export default function ChannelSettingsScreen() {
                 trackColor={{ false: colors.border, true: colors.primary + '80' }}
                 thumbColor={isPrivate ? colors.primary : colors.surface}
               />
+            </View>
+
+            <View
+              style={[
+                styles.workspaceRow,
+                { backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.workspaceInfo}>
+                <Text style={[styles.workspaceTitle, { color: colors.text }]}>
+                  Workspace и оплата
+                </Text>
+                <Text style={[styles.workspaceHint, { color: colors.textSecondary }]}>
+                  {channel.workspace_id
+                    ? `Вложения учитываются в «${boundWorkspace?.name || 'привязанном workspace'}».`
+                    : 'Канал не привязан. Для вложений действует общий лимит пользователя.'}
+                </Text>
+              </View>
+              {isAdmin && canBindWorkspace && channel.workspace_id !== activeWorkspaceId ? (
+                <Pressable
+                  onPress={handleBindWorkspace}
+                  disabled={workspaceSaving || saving || privacySaving}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Привязать канал к workspace ${activeWorkspace?.name || ''}`}
+                  accessibilityState={{ disabled: workspaceSaving || saving || privacySaving, busy: workspaceSaving }}
+                  style={({ pressed }) => [
+                    styles.workspaceButton,
+                    {
+                      borderColor: colors.primary,
+                      opacity: pressed || workspaceSaving ? 0.6 : 1,
+                    },
+                  ]}
+                >
+                  {workspaceSaving ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <Text style={[styles.workspaceButtonText, { color: colors.primary }]}>
+                      Привязать
+                    </Text>
+                  )}
+                </Pressable>
+              ) : null}
             </View>
 
             <Pressable
@@ -1826,6 +1926,41 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     marginTop: 2,
+  },
+  workspaceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Layout.spacing.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Layout.radius.md,
+    padding: Layout.spacing.md,
+    marginTop: Layout.spacing.sm,
+  },
+  workspaceInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  workspaceTitle: {
+    fontSize: 14,
+    fontWeight: Layout.fontWeight.semibold,
+  },
+  workspaceHint: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 2,
+  },
+  workspaceButton: {
+    minWidth: 84,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Layout.radius.button,
+    paddingHorizontal: Layout.spacing.sm,
+  },
+  workspaceButtonText: {
+    fontSize: 13,
+    fontWeight: Layout.fontWeight.semibold,
   },
   inviteButton: {
     flexDirection: 'row',
