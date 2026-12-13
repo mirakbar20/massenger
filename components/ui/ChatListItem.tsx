@@ -143,7 +143,7 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, on
 
   const chatAccessibilityLabel = [
     name,
-    chat.isChannel ? 'канал' : chat.isGroup ? 'группа' : null,
+    chat.isChannel ? 'канал' : chat.isGroup ? 'группа' : isOnline ? 'в сети' : null,
     chat.isSecret ? 'секретный чат' : null,
     chat.isPinned ? 'закреплён' : null,
     chat.isMuted ? 'без звука' : null,

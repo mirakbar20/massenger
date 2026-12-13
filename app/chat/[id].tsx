@@ -284,14 +284,16 @@ export default function ChatRoomScreen() {
                   : 'Был(а) недавно'
     : '';
 
+  const headerDisplayName = contactName || name || 'чат';
+
   const headerInfoLabel = chat
     ? isSavedChat
       ? `Личные заметки. ${headerStatusText}`
       : chat.isChannel
-        ? `Канал ${contactName || name || ''}. ${headerStatusText}. Открыть канал`
+        ? `Канал ${headerDisplayName}. ${headerStatusText}. Открыть канал`
         : chat.isGroup
-          ? `Группа ${contactName || name || ''}. ${headerStatusText}. Открыть настройки группы`
-          : `Профиль ${contactName || name || ''}. ${headerStatusText}`
+          ? `Группа ${headerDisplayName}. ${headerStatusText}. Открыть настройки группы`
+          : `Профиль ${headerDisplayName}. ${headerStatusText}`
     : 'Информация о чате';
 
   // Selection mode is not visible to screen readers on its own: announce the
@@ -1282,6 +1284,9 @@ export default function ChatRoomScreen() {
             accessibilityRole="button"
             accessibilityLabel={headerInfoLabel}
             accessibilityHint={isSavedChat ? undefined : chat.isChannel ? 'Открывает канал' : chat.isGroup ? 'Открывает настройки группы' : 'Открывает профиль собеседника'}
+            accessibilityState={{ disabled: isSavedChat }}
+            accessibilityLiveRegion="polite"
+            disabled={isSavedChat}
           >
             <Avatar uri={avatar} name={name || ''} size="sm" />
             <View style={styles.headerTextContainer}>
@@ -1302,7 +1307,6 @@ export default function ChatRoomScreen() {
                 <Text
                   style={[styles.headerStatus, { color: othersTyping || isOnline ? colors.primary : colors.textSecondary }]}
                   numberOfLines={1}
-                  accessibilityLiveRegion="polite"
                 >
                   {headerStatusText}
                 </Text>
@@ -1468,7 +1472,7 @@ export default function ChatRoomScreen() {
                 }
               }}
               accessibilityRole="button"
-              accessibilityLabel={`Закреплённое сообщение: ${pinned.text}. Перейти к сообщению`}
+              accessibilityLabel={`Закреплённое сообщение: ${pinned.text || 'вложение'}. Перейти к сообщению`}
               accessibilityActions={[{ name: 'unpin', label: 'Открепить сообщение' }]}
               onAccessibilityAction={(event) => {
                 if (event.nativeEvent.actionName === 'unpin') {

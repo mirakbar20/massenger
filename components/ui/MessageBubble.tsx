@@ -202,11 +202,11 @@ export const MessageBubble = React.memo(function MessageBubble({
   const speakerLabel = isOwn ? 'Вы' : isGroup ? (senderName || 'Участник') : null;
   let contentLabel: string;
   if (message.type === 'image') {
-    contentLabel = 'Фото';
+    contentLabel = isMediaHidden ? 'Фото не загружено' : 'Фото';
   } else if (message.type === 'gif') {
-    contentLabel = 'GIF';
+    contentLabel = isMediaHidden ? 'GIF не загружен' : 'GIF';
   } else if (message.type === 'sticker') {
-    contentLabel = 'Стикер';
+    contentLabel = isMediaHidden ? 'Стикер не загружен' : 'Стикер';
   } else if (message.type === 'voice') {
     contentLabel = 'Голосовое сообщение';
   } else if (message.type === 'video') {
@@ -257,6 +257,9 @@ export const MessageBubble = React.memo(function MessageBubble({
     ...(isOwn && message.status === 'failed' && onRetry && message.metadata?.__retryInput
       ? [{ name: 'retry', label: 'Повторить отправку' }]
       : []),
+    ...(isMediaHidden && (message.type === 'image' || message.type === 'gif' || message.type === 'sticker')
+      ? [{ name: 'revealMedia', label: message.type === 'sticker' ? 'Загрузить стикер' : 'Загрузить изображение' }]
+      : []),
     ...(message.type === 'file' ? [{ name: 'openFile', label: 'Открыть файл' }] : []),
   ];
 
@@ -279,6 +282,9 @@ export const MessageBubble = React.memo(function MessageBubble({
         break;
       case 'retry':
         onRetry?.(message);
+        break;
+      case 'revealMedia':
+        setIsMediaRevealed(true);
         break;
       case 'openFile': {
         const fileUri = signedMediaUri || message.text;
@@ -335,7 +341,9 @@ export const MessageBubble = React.memo(function MessageBubble({
                 ? isSelected
                   ? 'Нажмите, чтобы снять выбор'
                   : 'Нажмите, чтобы выбрать сообщение'
-                : 'Действия с сообщением доступны в меню действий'
+                : bubbleAccessibilityActions.length > 0
+                  ? 'Дополнительные действия доступны в меню действий'
+                  : undefined
               : undefined}
             accessibilityState={bubbleAccessible && isSelected !== undefined ? { selected: isSelected } : undefined}
             accessibilityActions={bubbleAccessible ? bubbleAccessibilityActions : undefined}
@@ -403,10 +411,10 @@ export const MessageBubble = React.memo(function MessageBubble({
                       <ActivityIndicator size="small" color={colors.primary} />
                     ) : message.translatedText ? (
                       <Pressable
-                      onPress={() => setShowOriginal(!showOriginal)}
-                      accessibilityRole="button"
-                      accessibilityLabel={showOriginal ? 'Показать перевод' : 'Показать оригинал'}
-                    >
+                        onPress={() => setShowOriginal(!showOriginal)}
+                        accessibilityRole="button"
+                        accessibilityLabel={showOriginal ? 'Показать перевод' : 'Показать оригинал'}
+                      >
                         <Text style={[styles.translateBtnText, { color: colors.primary }]}>
                           {showOriginal ? 'Показать перевод' : 'Показать оригинал'}
                         </Text>

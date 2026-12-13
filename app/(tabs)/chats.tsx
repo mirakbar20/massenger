@@ -641,6 +641,7 @@ export default function ChatsScreen() {
           disabled={isOpeningSaved}
           accessibilityRole="button"
           accessibilityLabel="Открыть Избранное"
+          accessibilityState={{ disabled: isOpeningSaved, busy: isOpeningSaved }}
         >
           <View style={[styles.savedIcon, { backgroundColor: colors.primary }]}>
             <Ionicons name="bookmark" size={20} color={colors.onPrimary} />
