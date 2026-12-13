@@ -53,7 +53,8 @@
 8. **Age assurance.** The checkbox is a self-declaration. If minors are a real
    audience or local law requires stronger age assurance, implement it and a
    parental-consent flow.
-9. **Breach and rights-request runbook.** Define who investigates, the 72-hour
+9. **Privacy Policy refresh.** Add Stories/view data, channel comments/scheduled posts, encrypted key-backup ciphertext, GIPHY/Stripe subprocessors and the retention windows before launch.
+10. **Breach and rights-request runbook.** Define who investigates, the 72-hour
    GDPR notification path, user notification templates, and the export/delete
    SLA.
 

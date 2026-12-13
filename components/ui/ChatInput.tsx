@@ -374,32 +374,70 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
       {!isOnline && (
         <View style={[styles.offlineBanner, { backgroundColor: colors.warning + '20', borderColor: colors.warning + '55' }]}>
           <Ionicons name="cloud-offline-outline" size={16} color={colors.warning} />
-          <Text style={[styles.offlineText, { color: colors.warning }]}>Нет сети — сообщения сохранятся и отправятся позже</Text>
+          <Text style={[styles.offlineText, { color: colors.warning }]} accessibilityLiveRegion="polite">
+            Нет сети — сообщения сохранятся и отправятся позже
+          </Text>
         </View>
       )}
       {showAttachmentMenu && (
         <View style={[styles.attachmentMenu, compactMenu && styles.attachmentMenuCompact, { borderColor: colors.border }]}>
-          <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={handlePickImage}>
+          <TouchableOpacity
+            style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]}
+            onPress={handlePickImage}
+            accessibilityRole="button"
+            accessibilityLabel="Фото"
+            hitSlop={6}
+          >
             <Ionicons name="images-outline" size={21} color={colors.primary} />
             <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Фото</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={handleTakePhoto}>
+          <TouchableOpacity
+            style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]}
+            onPress={handleTakePhoto}
+            accessibilityRole="button"
+            accessibilityLabel="Камера"
+            hitSlop={6}
+          >
             <Ionicons name="camera-outline" size={21} color={colors.primary} />
             <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Камера</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={handlePickFile}>
+          <TouchableOpacity
+            style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]}
+            onPress={handlePickFile}
+            accessibilityRole="button"
+            accessibilityLabel="Файл"
+            hitSlop={6}
+          >
             <Ionicons name="document-attach-outline" size={21} color={colors.primary} />
             <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Файл</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={openGifPicker}>
+          <TouchableOpacity
+            style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]}
+            onPress={openGifPicker}
+            accessibilityRole="button"
+            accessibilityLabel="GIF"
+            hitSlop={6}
+          >
             <Ionicons name="film-outline" size={21} color={colors.primary} />
             <Text style={[styles.attachmentMenuText, { color: colors.text }]}>GIF</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={openStickerMaker}>
+          <TouchableOpacity
+            style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]}
+            onPress={openStickerMaker}
+            accessibilityRole="button"
+            accessibilityLabel="Стикер"
+            hitSlop={6}
+          >
             <Ionicons name="happy-outline" size={21} color={colors.primary} />
             <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Стикер</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]} onPress={() => { setShowAttachmentMenu(false); onOpenVideoNote?.(); }}>
+          <TouchableOpacity
+            style={[styles.attachmentMenuItem, compactMenu && styles.attachmentMenuItemCompact]}
+            onPress={() => { setShowAttachmentMenu(false); onOpenVideoNote?.(); }}
+            accessibilityRole="button"
+            accessibilityLabel="Видеосообщение"
+            hitSlop={6}
+          >
             <Ionicons name="radio-button-on-outline" size={21} color={colors.primary} />
             <Text style={[styles.attachmentMenuText, { color: colors.text }]}>Кружок</Text>
           </TouchableOpacity>
@@ -427,7 +465,13 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
               {editingMessage.text}
             </Text>
           </View>
-          <TouchableOpacity onPress={onCancelEdit} style={styles.cancelReplyButton}>
+          <TouchableOpacity
+            onPress={onCancelEdit}
+            style={styles.cancelReplyButton}
+            accessibilityRole="button"
+            accessibilityLabel="Отменить редактирование сообщения"
+            hitSlop={10}
+          >
             <Ionicons name="close-circle" size={20} color={colors.textTertiary} />
           </TouchableOpacity>
         </View>
@@ -444,7 +488,13 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
               {replyingToMessage.text || 'Вложение'}
             </Text>
           </View>
-          <TouchableOpacity onPress={onCancelReply} style={styles.cancelReplyButton}>
+          <TouchableOpacity
+            onPress={onCancelReply}
+            style={styles.cancelReplyButton}
+            accessibilityRole="button"
+            accessibilityLabel="Отменить ответ на сообщение"
+            hitSlop={10}
+          >
             <Ionicons name="close-circle" size={20} color={colors.textTertiary} />
           </TouchableOpacity>
         </View>
@@ -457,6 +507,9 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
         onPress={handleAttachPress}
         accessibilityRole="button"
         accessibilityLabel="Вложения"
+        accessibilityHint="Открывает меню вложений"
+        accessibilityState={{ expanded: showAttachmentMenu }}
+        hitSlop={4}
       >
         <Ionicons name="attach" size={25} color={colors.primary} />
       </TouchableOpacity>
@@ -490,6 +543,7 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
               onPress={cancelRecording}
               accessibilityRole="button"
               accessibilityLabel="Отменить запись голосового сообщения"
+              hitSlop={10}
             >
               <Ionicons name="close-circle" size={22} color={colors.error} />
             </TouchableOpacity>
@@ -531,6 +585,7 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
             accessibilityRole="button"
             accessibilityLabel={showExtrasPanel ? 'Скрыть эмодзи и стикеры' : 'Открыть эмодзи и стикеры'}
             accessibilityState={{ expanded: showExtrasPanel }}
+            hitSlop={6}
           >
             <Ionicons
               name={showExtrasPanel ? 'close' : 'happy-outline'}
@@ -555,6 +610,7 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
             onPressOut={() => animateSendPress(false)}
             accessibilityRole="button"
             accessibilityLabel={editingMessage ? 'Сохранить изменения' : 'Отправить сообщение'}
+            accessibilityHint={onLongPressSend ? 'Долгое нажатие — отправить капсулу времени' : undefined}
           >
             <Ionicons name={editingMessage ? "checkmark" : "arrow-up"} size={20} color="#FFFFFF" />
           </TouchableOpacity>
@@ -571,6 +627,8 @@ export function ChatInput({ chatId, onSend, onSendFile, onSendSticker, onLongPre
             onPressOut={handleMicPressOut}
             accessibilityRole="button"
             accessibilityLabel={isRecording ? 'Закончить запись' : 'Записать голосовое сообщение'}
+            accessibilityHint="Удерживайте кнопку, чтобы записать, отпустите, чтобы отправить"
+            accessibilityState={{ disabled: !onSendAudio }}
           >
             <Ionicons name="mic-outline" size={24} color={isRecording ? "#FFF" : colors.primary} />
           </TouchableOpacity>

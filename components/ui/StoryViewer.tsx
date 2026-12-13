@@ -227,6 +227,11 @@ export function StoryViewer({
   const backgroundColor = currentStory.background_color || '#10141C';
   const textColor = getStoryTextColor(backgroundColor);
   const showImage = Boolean(currentStory.image_url) && !imageFailed;
+  const storyTimeText = formatStoryTime(currentStory.created_at);
+  const storyPositionLabel = `Статус ${safeIndex + 1} из ${stories.length}`;
+  const storyContentLabel = currentStory.content.trim()
+    || (showImage ? 'Фото статуса' : 'Статус без текста');
+  const authorLabel = `${currentStory.author_name}. ${storyTimeText}${isOwnStory ? '. Ваш статус' : ''}`;
   // Chrome (progress, author, buttons) adapts to light text-only backgrounds
   // instead of always assuming a dark media layer.
   const chromeTextColor = showImage ? '#FFFFFF' : textColor;
@@ -244,7 +249,11 @@ export function StoryViewer({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <View style={[styles.container, { backgroundColor }]}>
+      <View
+        style={[styles.container, { backgroundColor }]}
+        accessibilityViewIsModal
+        onAccessibilityEscape={onClose}
+      >
         {showImage ? (
           <>
             <Image
@@ -253,17 +262,28 @@ export function StoryViewer({
               contentFit="cover"
               cachePolicy="memory-disk"
               onError={() => setImageFailed(true)}
+              accessible={false}
             />
             <View style={[StyleSheet.absoluteFill, styles.imageScrim]} />
           </>
         ) : null}
 
         {showImage ? (
-          <View style={[styles.captionWrap, { paddingBottom: insets.bottom + 28 }]}>
+          <View
+            style={[styles.captionWrap, { paddingBottom: insets.bottom + 28 }]}
+            accessible
+            accessibilityRole="text"
+            accessibilityLabel={storyContentLabel}
+          >
             <Text style={styles.captionText}>{currentStory.content}</Text>
           </View>
         ) : (
-          <View style={styles.textBody}>
+          <View
+            style={styles.textBody}
+            accessible
+            accessibilityRole="text"
+            accessibilityLabel={storyContentLabel}
+          >
             <Text style={[styles.storyText, { color: textColor }]}>
               {currentStory.content}
             </Text>
@@ -276,12 +296,16 @@ export function StoryViewer({
             onPress={goPrevious}
             accessibilityRole="button"
             accessibilityLabel="Предыдущий статус"
+            accessibilityHint="Показывает предыдущий статус"
           />
           <Pressable
             style={styles.tapRight}
             onPress={goNext}
             accessibilityRole="button"
-            accessibilityLabel="Следующий статус"
+            accessibilityLabel={safeIndex < stories.length - 1 ? 'Следующий статус' : 'Закрыть статусы'}
+            accessibilityHint={safeIndex < stories.length - 1
+              ? 'Показывает следующий статус'
+              : 'Закрывает просмотр статусов'}
           />
         </View>
 
@@ -294,7 +318,19 @@ export function StoryViewer({
             },
           ]}
         >
-          <View style={styles.progressRow}>
+          <View
+            style={styles.progressRow}
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel={storyPositionLabel}
+            accessibilityValue={{
+              min: 1,
+              max: Math.max(stories.length, 1),
+              now: safeIndex + 1,
+              text: storyPositionLabel,
+            }}
+            accessibilityLiveRegion="polite"
+          >
             {stories.map((story, storyIndex) => (
               <View
                 key={story.id}
@@ -327,7 +363,7 @@ export function StoryViewer({
           </View>
 
           <View style={styles.header}>
-            <View style={styles.authorRow}>
+            <View style={styles.authorRow} accessible accessibilityRole="text" accessibilityLabel={authorLabel}>
               <Avatar
                 uri={currentStory.author_avatar || undefined}
                 name={currentStory.author_name}
@@ -341,7 +377,7 @@ export function StoryViewer({
                   {currentStory.author_name}
                 </Text>
                 <Text style={[styles.storyTime, { color: chromeTextColor }]}>
-                  {formatStoryTime(currentStory.created_at)}
+                  {storyTimeText}
                   {isOwnStory ? ' · ваш статус' : ''}
                 </Text>
               </View>
@@ -354,7 +390,9 @@ export function StoryViewer({
                     styles.viewCount,
                     { backgroundColor: chromeButtonBackground },
                   ]}
-                  accessibilityLabel="Просмотры статуса"
+                  accessible
+                  accessibilityRole="text"
+                  accessibilityLabel={`Просмотров: ${currentStory.view_count}`}
                 >
                   <Ionicons name="eye-outline" size={16} color={chromeTextColor} />
                   <Text style={[styles.viewCountText, { color: chromeTextColor }]}>
@@ -369,6 +407,7 @@ export function StoryViewer({
                   style={[styles.headerButton, { backgroundColor: chromeButtonBackground }]}
                   accessibilityRole="button"
                   accessibilityLabel="Удалить статус"
+                  accessibilityHint="Удаляет статус для всех"
                 >
                   <Ionicons name="trash-outline" size={20} color={chromeTextColor} />
                 </Pressable>
@@ -379,6 +418,7 @@ export function StoryViewer({
                 style={[styles.headerButton, { backgroundColor: chromeButtonBackground }]}
                 accessibilityRole="button"
                 accessibilityLabel="Закрыть статусы"
+                accessibilityHint="Закрывает просмотр статусов"
               >
                 <Ionicons name="close" size={24} color={chromeTextColor} />
               </Pressable>

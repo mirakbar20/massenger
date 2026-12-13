@@ -115,3 +115,7 @@
 3. Групповой E2EE и мультиустройство.
 4. Каналы + модерация/апелляции.
 5. Фото-альбомы, видео-миниатюры, поиск FTS.
+| Stories/статусы 24ч | ✅ | текст/фон/remote image, просмотры, счётчик и cron-очистка |
+| E2EE key backup | ✅ | PBKDF2 200k + AES-GCM, owner-only RLS, восстановление; passphrase не хранится |
+| Отложенные посты каналов | ✅ | админский планировщик + pg_cron публикация раз в минуту |
+| Copyright takedown | ✅ | причина «Авторские права», policy/counter-notice/repeat-infringer шаблон, license guard |

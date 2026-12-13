@@ -17,6 +17,7 @@ import {
   ActivityIndicator,
   AppState,
   useWindowDimensions,
+  AccessibilityInfo,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -264,6 +265,56 @@ export default function ChatRoomScreen() {
   const filteredMessages = searchText.trim()
     ? messages.filter(m => m.text?.toLowerCase().includes(searchText.toLowerCase()))
     : messages;
+
+  const headerStatusText = chat
+    ? othersTyping
+      ? 'печатает…'
+      : isSavedChat
+        ? 'Личные заметки'
+        : chat.isEncrypted
+          ? '🔒 E2E Зашифровано'
+          : chat.isChannel
+            ? `${chat.participants.length} подписчиков`
+            : chat.isGroup
+              ? `${chat.participants.length} участников`
+              : !canSeePresence
+                ? 'активность скрыта'
+                : isOnline
+                  ? 'В сети'
+                  : 'Был(а) недавно'
+    : '';
+
+  const headerInfoLabel = chat
+    ? isSavedChat
+      ? `Личные заметки. ${headerStatusText}`
+      : chat.isChannel
+        ? `Канал ${contactName || name || ''}. ${headerStatusText}. Открыть канал`
+        : chat.isGroup
+          ? `Группа ${contactName || name || ''}. ${headerStatusText}. Открыть настройки группы`
+          : `Профиль ${contactName || name || ''}. ${headerStatusText}`
+    : 'Информация о чате';
+
+  // Selection mode is not visible to screen readers on its own: announce the
+  // mode once and then each change of the selected count, without narrating
+  // unrelated updates.
+  const selectionAnnouncementRef = useRef({ active: false, count: 0 });
+  useEffect(() => {
+    const previous = selectionAnnouncementRef.current;
+    if (!isSelectionMode) {
+      if (previous.active) {
+        AccessibilityInfo.announceForAccessibility('Режим выбора закрыт');
+      }
+      selectionAnnouncementRef.current = { active: false, count: 0 };
+      return;
+    }
+    const count = selectedMessageIds.size;
+    if (!previous.active) {
+      AccessibilityInfo.announceForAccessibility(`Режим выбора сообщений. Выбрано: ${count}`);
+    } else if (previous.count !== count) {
+      AccessibilityInfo.announceForAccessibility(`Выбрано сообщений: ${count}`);
+    }
+    selectionAnnouncementRef.current = { active: true, count };
+  }, [isSelectionMode, selectedMessageIds]);
 
   // One grouped RPC round-trip for every commented post in this channel.
   // Non-commented posts default to 0 so the link can always show "(N)".
@@ -1111,7 +1162,13 @@ export default function ChatRoomScreen() {
         <View style={[styles.container, { backgroundColor: isDark ? '#000000' : '#F5F5F5' }]}>
           <SafeAreaView style={{ flex: 1 }}>
             <View style={styles.header}>
-              <Pressable onPress={() => router.back()} style={styles.backButton}>
+              <Pressable
+                onPress={() => router.back()}
+                style={styles.backButton}
+                accessibilityRole="button"
+                accessibilityLabel="Назад"
+                hitSlop={8}
+              >
                 <Ionicons name="chevron-back" size={28} color={colors.primary} />
               </Pressable>
             </View>
@@ -1129,7 +1186,13 @@ export default function ChatRoomScreen() {
         <View style={[styles.container, { backgroundColor: isDark ? '#000000' : '#F5F5F5' }]}>
           <SafeAreaView style={{ flex: 1 }}>
             <View style={styles.header}>
-              <Pressable onPress={() => router.back()} style={styles.backButton}>
+              <Pressable
+                onPress={() => router.back()}
+                style={styles.backButton}
+                accessibilityRole="button"
+                accessibilityLabel="Назад"
+                hitSlop={8}
+              >
                 <Ionicons name="chevron-back" size={28} color={colors.primary} />
               </Pressable>
             </View>
@@ -1138,6 +1201,8 @@ export default function ChatRoomScreen() {
               <Pressable
                 onPress={() => fetchChats()}
                 style={{ marginTop: 16, backgroundColor: colors.primary, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel="Повторить загрузку чатов"
               >
                 <Text style={{ color: colors.onPrimary, fontWeight: '600' }}>Повторить</Text>
               </Pressable>
@@ -1150,7 +1215,7 @@ export default function ChatRoomScreen() {
       <View style={[styles.container, { backgroundColor: isDark ? '#000000' : '#F5F5F5' }]}>
         <SafeAreaView style={{ flex: 1 }}>
           <View style={styles.header}>
-            <Pressable onPress={() => router.back()} style={styles.backButton}>
+            <Pressable onPress={() => router.back()} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Назад" hitSlop={8}>
               <Ionicons name="chevron-back" size={28} color={colors.primary} />
             </Pressable>
           </View>
@@ -1194,18 +1259,30 @@ export default function ChatRoomScreen() {
           { borderBottomColor: colors.border },
           chat.isSecret ? { backgroundColor: '#1A1A1A' } : { backgroundColor: colors.surface }
         ]} intensity={20}>
-          <Pressable onPress={() => router.back()} style={styles.backButton} hitSlop={12}>
+          <Pressable
+            onPress={() => router.back()}
+            style={styles.backButton}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Назад"
+          >
             <Ionicons name="chevron-back" size={26} color={chat.isSecret ? '#FF3B30' : colors.primary} />
           </Pressable>
           
-          <Pressable style={styles.headerInfo} onPress={() => {
-            if (isSavedChat) return;
-            if (chat.isChannel) {
-              router.push(`/channel/${chat.id}` as any);
-              return;
-            }
-            chat.isGroup ? setIsGroupSettingsVisible(true) : setIsProfileVisible(true);
-          }}>
+          <Pressable
+            style={styles.headerInfo}
+            onPress={() => {
+              if (isSavedChat) return;
+              if (chat.isChannel) {
+                router.push(`/channel/${chat.id}` as any);
+                return;
+              }
+              chat.isGroup ? setIsGroupSettingsVisible(true) : setIsProfileVisible(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={headerInfoLabel}
+            accessibilityHint={isSavedChat ? undefined : chat.isChannel ? 'Открывает канал' : chat.isGroup ? 'Открывает настройки группы' : 'Открывает профиль собеседника'}
+          >
             <Avatar uri={avatar} name={name || ''} size="sm" />
             <View style={styles.headerTextContainer}>
               <View style={styles.headerNameRow}>
@@ -1222,22 +1299,12 @@ export default function ChatRoomScreen() {
                 {!chat.isGroup && !chat.isEncrypted && !isSavedChat && (
                   <View style={[styles.onlineDot, { backgroundColor: isOnline ? colors.success : colors.textTertiary }]} />
                 )}
-                <Text style={[styles.headerStatus, { color: othersTyping || isOnline ? colors.primary : colors.textSecondary }]} numberOfLines={1}>
-                  {othersTyping
-                    ? 'печатает…'
-                    : isSavedChat
-                      ? 'Личные заметки'
-                      : chat.isEncrypted
-                        ? '🔒 E2E Зашифровано'
-                        : chat.isChannel
-                          ? `${chat.participants.length} подписчиков`
-                          : chat.isGroup
-                            ? `${chat.participants.length} участников`
-                            : !canSeePresence
-                              ? 'активность скрыта'
-                              : isOnline
-                                ? 'В сети'
-                                : 'Был(а) недавно'}
+                <Text
+                  style={[styles.headerStatus, { color: othersTyping || isOnline ? colors.primary : colors.textSecondary }]}
+                  numberOfLines={1}
+                  accessibilityLiveRegion="polite"
+                >
+                  {headerStatusText}
                 </Text>
               </View>
             </View>
@@ -1247,31 +1314,67 @@ export default function ChatRoomScreen() {
             {chat.isEncrypted && (
               <Pressable
                 style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]}
-                hitSlop={6}
+                hitSlop={8}
                 onPress={() => setShowEncryptionInfo(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Информация о шифровании"
               >
                 <Ionicons name="shield-checkmark-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
               </Pressable>
             )}
-            <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => setIsSearchOpen(!isSearchOpen)}>
+            <Pressable
+              style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]}
+              hitSlop={8}
+              onPress={() => setIsSearchOpen(!isSearchOpen)}
+              accessibilityRole="button"
+              accessibilityLabel={isSearchOpen ? 'Закрыть поиск по сообщениям' : 'Поиск по сообщениям'}
+              accessibilityState={{ expanded: isSearchOpen }}
+            >
               <Ionicons name="search-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
             </Pressable>
             {chat.isSecret && (
-              <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => setIsMaskingEnabled(!isMaskingEnabled)}>
+              <Pressable
+                style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]}
+                hitSlop={8}
+                onPress={() => setIsMaskingEnabled(!isMaskingEnabled)}
+                accessibilityRole="switch"
+                accessibilityLabel="Скрывать содержимое сообщений"
+                accessibilityState={{ checked: isMaskingEnabled }}
+              >
                 <Ionicons name={isMaskingEnabled ? "eye-off" : "eye"} size={isCompactHeader ? 19 : 21} color={isMaskingEnabled ? "#FF3B30" : colors.primary} />
               </Pressable>
             )}
             {!isCompactHeader && (
-              <Pressable style={styles.headerActionButton} hitSlop={6} onPress={handlePresentModalPress}>
+              <Pressable
+                style={styles.headerActionButton}
+                hitSlop={8}
+                onPress={handlePresentModalPress}
+                accessibilityRole="button"
+                accessibilityLabel="AI-ассистент чата"
+              >
                 <Ionicons name="sparkles" size={21} color="#A855F7" />
               </Pressable>
             )}
             {!isSavedChat && !chat.isChannel && (
               <>
-                <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => handleStartCall('voice')}>
+                <Pressable
+                  style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]}
+                  hitSlop={8}
+                  onPress={() => handleStartCall('voice')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Позвонить"
+                  accessibilityHint="Начинает голосовой звонок"
+                >
                   <Ionicons name="call-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
                 </Pressable>
-                <Pressable style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]} hitSlop={6} onPress={() => handleStartCall('video')}>
+                <Pressable
+                  style={[styles.headerActionButton, isCompactHeader && styles.headerActionButtonCompact]}
+                  hitSlop={8}
+                  onPress={() => handleStartCall('video')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Видеозвонок"
+                  accessibilityHint="Начинает видеозвонок"
+                >
                   <Ionicons name="videocam-outline" size={isCompactHeader ? 19 : 21} color={colors.primary} />
                 </Pressable>
               </>
@@ -1290,6 +1393,7 @@ export default function ChatRoomScreen() {
               value={searchText}
               onChangeText={setSearchText}
               autoFocus
+              accessibilityLabel="Поиск по сообщениям"
             />
             <Pressable
               onPress={() => {
@@ -1299,7 +1403,9 @@ export default function ChatRoomScreen() {
                   setIsSearchOpen(false);
                 }
               }}
-              hitSlop={8}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel={searchText ? 'Очистить поиск' : 'Закрыть поиск'}
             >
               <Ionicons name="close" size={20} color={colors.textTertiary} />
             </Pressable>
@@ -1308,15 +1414,28 @@ export default function ChatRoomScreen() {
 
         {isSelectionMode && (
           <View style={[styles.selectionBar, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Pressable onPress={exitSelectionMode} hitSlop={8}>
+            <Pressable
+              onPress={exitSelectionMode}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Выйти из режима выбора"
+            >
               <Ionicons name="close" size={22} color={colors.textSecondary} />
             </Pressable>
-            <Text style={[styles.selectionCount, { color: colors.text }]}>{selectedMessageIds.size} выбрано</Text>
+            <Text
+              style={[styles.selectionCount, { color: colors.text }]}
+              accessibilityLabel={`Выбрано сообщений: ${selectedMessageIds.size}`}
+            >
+              {selectedMessageIds.size} выбрано
+            </Text>
             <View style={{ flex: 1 }} />
             <Pressable
               style={[styles.selectionAction, { opacity: selectedMessageIds.size ? 1 : 0.4 }]}
               onPress={handleForwardSelected}
               disabled={selectedMessageIds.size === 0}
+              accessibilityRole="button"
+              accessibilityLabel={`Переслать выбранные сообщения: ${selectedMessageIds.size}`}
+              accessibilityState={{ disabled: selectedMessageIds.size === 0 }}
             >
               <Ionicons name="arrow-redo-outline" size={18} color={colors.primary} />
               <Text style={[styles.selectionActionText, { color: colors.primary }]}>Переслать</Text>
@@ -1325,6 +1444,9 @@ export default function ChatRoomScreen() {
               style={[styles.selectionAction, { opacity: selectedMessageIds.size ? 1 : 0.4 }]}
               onPress={handleDeleteSelected}
               disabled={selectedMessageIds.size === 0}
+              accessibilityRole="button"
+              accessibilityLabel={`Удалить выбранные сообщения: ${selectedMessageIds.size}`}
+              accessibilityState={{ disabled: selectedMessageIds.size === 0 }}
             >
               <Ionicons name="trash-outline" size={18} color="#EF4444" />
               <Text style={[styles.selectionActionText, { color: '#EF4444' }]}>Удалить</Text>
@@ -1337,18 +1459,34 @@ export default function ChatRoomScreen() {
           const pinned = messages.find(m => m.id === pinnedMessageId);
           if (!pinned) return null;
           return (
-            <Pressable style={[styles.pinnedBar, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={() => {
-              const idx = filteredMessages.findIndex(m => m.id === pinnedMessageId);
-              if (idx >= 0 && idx < filteredMessages.length) {
-                flatListRef.current?.scrollToIndex({ index: idx, animated: true });
-              }
-            }}>
-              <Ionicons name="pin" size={16} color={colors.primary} />
+            <Pressable
+              style={[styles.pinnedBar, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              onPress={() => {
+                const idx = filteredMessages.findIndex(m => m.id === pinnedMessageId);
+                if (idx >= 0 && idx < filteredMessages.length) {
+                  flatListRef.current?.scrollToIndex({ index: idx, animated: true });
+                }
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Закреплённое сообщение: ${pinned.text}. Перейти к сообщению`}
+              accessibilityActions={[{ name: 'unpin', label: 'Открепить сообщение' }]}
+              onAccessibilityAction={(event) => {
+                if (event.nativeEvent.actionName === 'unpin') {
+                  void pinMessage(id as string, null);
+                }
+              }}
+            >
+              <Ionicons name="pin" size={16} color={colors.primary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
               <View style={{ flex: 1, marginLeft: 8 }}>
                 <Text style={{ color: colors.primary, fontSize: 11, fontWeight: '700' }}>Закреплённое сообщение</Text>
                 <Text style={{ color: colors.text, fontSize: 13 }} numberOfLines={1}>{pinned.text}</Text>
               </View>
-              <Pressable hitSlop={8} onPress={() => { void pinMessage(id as string, null); }}>
+              <Pressable
+                hitSlop={14}
+                onPress={() => { void pinMessage(id as string, null); }}
+                accessibilityRole="button"
+                accessibilityLabel="Открепить сообщение"
+              >
                 <Ionicons name="close" size={16} color={colors.textTertiary} />
               </Pressable>
             </Pressable>
@@ -1362,6 +1500,7 @@ export default function ChatRoomScreen() {
           data={filteredMessages}
           keyExtractor={(item) => item.id}
           style={{ flex: 1 }}
+          accessibilityLabel="Сообщения чата"
           scrollEventThrottle={16}
           onScroll={handleListScroll}
           onContentSizeChange={handleListContentChange}
@@ -1416,6 +1555,8 @@ export default function ChatRoomScreen() {
                 <Pressable
                   onPress={() => fetchMessages(id as string)}
                   style={{ marginTop: 16, backgroundColor: colors.primary, paddingHorizontal: 24, paddingVertical: 10, borderRadius: 10 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Повторить загрузку сообщений"
                 >
                   <Text style={{ color: colors.onPrimary, fontWeight: '600' }}>Повторить</Text>
                 </Pressable>
@@ -1460,7 +1601,7 @@ export default function ChatRoomScreen() {
                 {chat.isChannel && (
                   <Pressable
                     onPress={() => openChannelComments(item)}
-                    hitSlop={4}
+                    hitSlop={8}
                     accessibilityRole="button"
                     accessibilityLabel="Открыть комментарии к посту"
                     style={({ pressed }) => [
@@ -1543,6 +1684,7 @@ export default function ChatRoomScreen() {
             }}
             accessibilityRole="button"
             accessibilityLabel="Прокрутить к последним сообщениям"
+            hitSlop={4}
           >
             <Ionicons name="chevron-down" size={20} color={colors.primary} />
           </Pressable>
@@ -1622,15 +1764,15 @@ export default function ChatRoomScreen() {
             Выберите действие для этого чата:
           </Text>
           <View style={{ marginTop: 24, gap: 12 }}>
-            <Pressable style={styles.aiActionButton} onPress={handleChatSummary}>
+            <Pressable accessibilityRole="button" style={styles.aiActionButton} onPress={handleChatSummary}>
               <Ionicons name="document-text-outline" size={24} color="#FFFFFF" />
               <Text style={styles.aiActionText}>Сделать Summary чата</Text>
             </Pressable>
-            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={handleTranslateLatest}>
+            <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={handleTranslateLatest}>
               <Ionicons name="language-outline" size={24} color={colors.primary} />
               <Text style={[styles.aiActionText, { color: colors.primary }]}>Перевести на English</Text>
             </Pressable>
-            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={handleImproveLatest}>
+            <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={handleImproveLatest}>
               <Ionicons name="color-wand-outline" size={24} color={colors.primary} />
               <Text style={[styles.aiActionText, { color: colors.primary }]}>Улучшить текст</Text>
             </Pressable>
@@ -1653,15 +1795,15 @@ export default function ChatRoomScreen() {
             Когда получатель сможет открыть это сообщение?
           </Text>
           <View style={{ marginTop: 24, gap: 12 }}>
-            <Pressable style={styles.aiActionButton} onPress={() => handleSendChrono(1)}>
+            <Pressable accessibilityRole="button" style={styles.aiActionButton} onPress={() => handleSendChrono(1)}>
               <Ionicons name="timer-outline" size={24} color="#FFFFFF" />
               <Text style={styles.aiActionText}>Через 1 минуту (тест)</Text>
             </Pressable>
-            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => handleSendChrono(60 * 24)}>
+            <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => handleSendChrono(60 * 24)}>
               <Ionicons name="calendar-outline" size={24} color={colors.primary} />
               <Text style={[styles.aiActionText, { color: colors.primary }]}>Завтра в это же время</Text>
             </Pressable>
-            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => chronoSheetModalRef.current?.dismiss()}>
+            <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => chronoSheetModalRef.current?.dismiss()}>
               <Ionicons name="settings-outline" size={24} color={colors.primary} />
               <Text style={[styles.aiActionText, { color: colors.primary }]}>Кастомная дата</Text>
             </Pressable>
@@ -1683,7 +1825,7 @@ export default function ChatRoomScreen() {
           <Text style={[styles.summaryTitle, { color: colors.text }]}>Действия с сообщением</Text>
           <View style={{ marginTop: 16, gap: 10 }}>
             {/* React */}
-            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
+            <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
               setReactionPickerFor(selectedMessage);
               contextMenuModalRef.current?.dismiss();
             }}>
@@ -1691,12 +1833,12 @@ export default function ChatRoomScreen() {
               <Text style={[styles.aiActionText, { color: '#F59E0B' }]}>Поставить реакцию</Text>
             </Pressable>
             {/* Reply */}
-            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => { setReplyingToMessage(selectedMessage); contextMenuModalRef.current?.dismiss(); }}>
+            <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => { setReplyingToMessage(selectedMessage); contextMenuModalRef.current?.dismiss(); }}>
               <Ionicons name="arrow-undo-outline" size={22} color={colors.primary} />
               <Text style={[styles.aiActionText, { color: colors.primary }]}>Ответить</Text>
             </Pressable>
             {chat.isChannel && (
-              <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
+              <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
                 if (selectedMessage) openChannelComments(selectedMessage);
               }}>
                 <Ionicons name="chatbubble-ellipses-outline" size={22} color={colors.primary} />
@@ -1706,7 +1848,7 @@ export default function ChatRoomScreen() {
               </Pressable>
             )}
             {selectedMessage?.type === 'sticker' && !!selectedMessage.text && (
-              <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={async () => {
+              <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={async () => {
                 if (selectedMessage?.text) {
                   await addStickerToLibrary(selectedMessage.text);
                   platformAlert('Стикер добавлен', 'Он появился в панели стикеров.');
@@ -1718,7 +1860,7 @@ export default function ChatRoomScreen() {
               </Pressable>
             )}
             {/* Copy */}
-            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={async () => {
+            <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={async () => {
               if (selectedMessage?.text) {
                 await Clipboard.setStringAsync(selectedMessage.text);
               }
@@ -1729,7 +1871,7 @@ export default function ChatRoomScreen() {
             </Pressable>
             {/* Edit (own messages only) */}
             {selectedMessage?.senderId === user?.id && (
-              <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
+              <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
                 setEditingMessage(selectedMessage);
                 contextMenuModalRef.current?.dismiss();
               }}>
@@ -1738,14 +1880,14 @@ export default function ChatRoomScreen() {
               </Pressable>
             )}
             {/* Select multiple */}
-            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
+            <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
               if (selectedMessage) enterSelectionMode(selectedMessage);
             }}>
               <Ionicons name="checkmark-circle-outline" size={22} color={colors.primary} />
               <Text style={[styles.aiActionText, { color: colors.primary }]}>Выбрать</Text>
             </Pressable>
             {/* Forward */}
-            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
+            <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
               if (selectedMessage) openForwardModal([selectedMessage]);
               contextMenuModalRef.current?.dismiss();
             }}>
@@ -1753,7 +1895,7 @@ export default function ChatRoomScreen() {
               <Text style={[styles.aiActionText, { color: colors.primary }]}>Переслать</Text>
             </Pressable>
             {/* Create task from this message */}
-            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
+            <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
               if (selectedMessage) {
                 setTaskSourceMessage(selectedMessage);
               }
@@ -1763,7 +1905,7 @@ export default function ChatRoomScreen() {
               <Text style={[styles.aiActionText, { color: colors.primary }]}>Создать задачу</Text>
             </Pressable>
             {selectedMessage?.senderId !== user?.id && (
-              <Pressable style={[styles.aiActionButton, { backgroundColor: 'rgba(239,68,68,0.1)' }]} onPress={() => {
+              <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: 'rgba(239,68,68,0.1)' }]} onPress={() => {
                 if (selectedMessage) {
                   setReportSourceMessage(selectedMessage);
                 }
@@ -1774,7 +1916,7 @@ export default function ChatRoomScreen() {
               </Pressable>
             )}
             {/* Pin */}
-            <Pressable style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
+            <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
               if (selectedMessage) {
                 void pinMessage(
                   id as string,
@@ -1790,7 +1932,7 @@ export default function ChatRoomScreen() {
             </Pressable>
             {/* Delete — server policy permits deleting only own messages. */}
             {selectedMessage?.senderId === user?.id && (
-              <Pressable style={[styles.aiActionButton, { backgroundColor: 'rgba(255,59,48,0.1)' }]} onPress={async () => {
+              <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: 'rgba(255,59,48,0.1)' }]} onPress={async () => {
                   if (selectedMessage) {
                     const result = await deleteMessageForEveryone(id as string, selectedMessage.id);
                     if (!result.ok) {
@@ -1835,10 +1977,18 @@ export default function ChatRoomScreen() {
         }}
       >
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' }}>
-          <View style={[styles.forwardModal, { backgroundColor: colors.surface }]}>
+          <View style={[styles.forwardModal, { backgroundColor: colors.surface }]} accessibilityViewIsModal>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Layout.spacing.md }}>
-              <Text style={{ color: colors.text, fontSize: 18, fontWeight: Layout.fontWeight.bold }}>Переслать в...</Text>
-              <Text style={{ color: forwardSelectedChatIds.size > 0 ? colors.primary : colors.textSecondary, fontSize: 13, fontWeight: Layout.fontWeight.semibold }}>
+              <Text
+                style={{ color: colors.text, fontSize: 18, fontWeight: Layout.fontWeight.bold }}
+                accessibilityRole="header"
+              >
+                Переслать в...
+              </Text>
+              <Text
+                style={{ color: forwardSelectedChatIds.size > 0 ? colors.primary : colors.textSecondary, fontSize: 13, fontWeight: Layout.fontWeight.semibold }}
+                accessibilityLiveRegion="polite"
+              >
                 {forwardSelectedChatIds.size > 0 ? `Выбрано: ${forwardSelectedChatIds.size}` : 'Выберите чаты'}
               </Text>
             </View>

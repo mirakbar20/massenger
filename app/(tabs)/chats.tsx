@@ -416,7 +416,12 @@ export default function ChatsScreen() {
           </View>
           <Text style={[styles.emptyTitle, { color: colors.text }]}>Не удалось загрузить чаты</Text>
           <Text style={[styles.emptyText, { color: colors.textSecondary }]}>{chatLoadError}</Text>
-          <Pressable style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={() => fetchChats()}>
+          <Pressable
+            style={[styles.retryButton, { backgroundColor: colors.primary }]}
+            onPress={() => fetchChats()}
+            accessibilityRole="button"
+            accessibilityLabel="Повторить загрузку чатов"
+          >
             <Ionicons name="refresh" size={17} color={colors.onPrimary} />
             <Text style={styles.retryText}>Повторить</Text>
           </Pressable>
@@ -445,7 +450,12 @@ export default function ChatsScreen() {
           </View>
           <Text style={[styles.emptyTitle, { color: colors.text }]}>Здесь пока нет чатов</Text>
           <Text style={[styles.emptyText, { color: colors.textSecondary }]}>В этой вкладке нет диалогов. Выберите другую папку или начните новый разговор.</Text>
-          <Pressable style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={() => setFilter('all')}>
+          <Pressable
+            style={[styles.retryButton, { backgroundColor: colors.primary }]}
+            onPress={() => setFilter('all')}
+            accessibilityRole="button"
+            accessibilityLabel="Показать все чаты"
+          >
             <Ionicons name="apps-outline" size={17} color={colors.onPrimary} />
             <Text style={styles.retryText}>Показать все чаты</Text>
           </Pressable>
@@ -461,7 +471,12 @@ export default function ChatsScreen() {
           </View>
           <Text style={[styles.emptyTitle, { color: colors.text }]}>Все диалоги в архиве</Text>
           <Text style={[styles.emptyText, { color: colors.textSecondary }]}>Откройте архив, чтобы вернуть чат в основной список.</Text>
-          <Pressable style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={() => setFilter('archive')}>
+          <Pressable
+            style={[styles.retryButton, { backgroundColor: colors.primary }]}
+            onPress={() => setFilter('archive')}
+            accessibilityRole="button"
+            accessibilityLabel="Открыть архив чатов"
+          >
             <Ionicons name="archive-outline" size={17} color={colors.onPrimary} />
             <Text style={styles.retryText}>Открыть архив</Text>
           </Pressable>
@@ -476,7 +491,12 @@ export default function ChatsScreen() {
         </View>
         <Text style={[styles.emptyTitle, { color: colors.text }]}>Пока нет чатов</Text>
         <Text style={[styles.emptyText, { color: colors.textSecondary }]}>Найдите пользователя по @username или создайте группу</Text>
-        <Pressable style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={() => router.push('/create-group')}>
+        <Pressable
+          style={[styles.retryButton, { backgroundColor: colors.primary }]}
+          onPress={() => router.push('/create-group')}
+          accessibilityRole="button"
+          accessibilityLabel="Создать группу"
+        >
           <Ionicons name="create-outline" size={17} color={colors.onPrimary} />
           <Text style={styles.retryText}>Создать группу</Text>
         </Pressable>
@@ -508,6 +528,8 @@ export default function ChatsScreen() {
       <Pressable
         style={[styles.desktopWelcomeButton, { backgroundColor: colors.primary }]}
         onPress={() => router.push('/create-group')}
+        accessibilityRole="button"
+        accessibilityLabel="Новый чат"
       >
         <Ionicons name="add" size={18} color={colors.onPrimary} />
         <Text style={[styles.desktopWelcomeButtonText, { color: colors.onPrimary }]}>Новый чат</Text>
@@ -647,10 +669,14 @@ export default function ChatsScreen() {
           {isSearching ? (
             <View style={styles.searchingRow}>
               <ActivityIndicator size="small" color={colors.primary} />
-              <Text style={[styles.searchingText, { color: colors.textSecondary }]}>Ищем...</Text>
+              <Text style={[styles.searchingText, { color: colors.textSecondary }]} accessibilityLiveRegion="polite">
+                Ищем...
+              </Text>
             </View>
           ) : globalResults.length === 0 ? (
-            <Text style={[styles.noResultsText, { color: colors.textTertiary }]}>Ничего не найдено</Text>
+            <Text style={[styles.noResultsText, { color: colors.textTertiary }]} accessibilityLiveRegion="polite">
+              Ничего не найдено
+            </Text>
           ) : (
             globalResults.map((result) => (
               <Pressable 
@@ -660,6 +686,10 @@ export default function ChatsScreen() {
                   { backgroundColor: pressed ? colors.surfaceSecondary : 'transparent' }
                 ]}
                 onPress={() => handleSearchResultPress(result)}
+                accessibilityRole="button"
+                accessibilityLabel={`${result.name}${result.username ? `, @${result.username}` : ''}${result.snippet ? `, ${result.snippet}` : ''}. ${
+                  result.type === 'user' ? 'Пользователь' : result.type === 'message' ? 'Сообщение' : 'Группа'
+                }`}
               >
                 <Avatar name={result.name} uri={result.avatar} size="md" />
                 <View style={styles.searchResultInfo}>
@@ -741,12 +771,18 @@ export default function ChatsScreen() {
         animationType="fade"
         onRequestClose={() => setContextChat(null)}
       >
-        <Pressable style={styles.contextBackdrop} onPress={() => setContextChat(null)}>
+        <Pressable style={styles.contextBackdrop} onPress={() => setContextChat(null)} accessible={false}>
           <Pressable
             style={[styles.contextSheet, { backgroundColor: colors.surface, borderColor: colors.border }]}
             onPress={(event) => event.stopPropagation()}
+            accessibilityViewIsModal
+            onAccessibilityEscape={() => setContextChat(null)}
           >
-            <Text style={[styles.contextTitle, { color: colors.textSecondary }]} numberOfLines={1}>
+            <Text
+              style={[styles.contextTitle, { color: colors.textSecondary }]}
+              numberOfLines={1}
+              accessibilityRole="header"
+            >
               {contextChat?.displayName || contextChat?.groupName || 'Чат'}
             </Text>
             {contextChat && [

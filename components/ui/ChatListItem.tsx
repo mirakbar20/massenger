@@ -72,6 +72,7 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, on
         hitSlop={12}
         accessibilityRole="button"
         accessibilityLabel="Удалить чат"
+        accessibilityHint="Удаляет чат из вашего списка"
       >
         <Ionicons name="trash-outline" size={24} color="#FFF" />
       </Pressable>
@@ -140,6 +141,17 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, on
   const draftColor = isDark ? '#FF9E8A' : '#C2410C';
   const hasUnread = chat.unreadCount > 0;
 
+  const chatAccessibilityLabel = [
+    name,
+    chat.isChannel ? 'канал' : chat.isGroup ? 'группа' : null,
+    chat.isSecret ? 'секретный чат' : null,
+    chat.isPinned ? 'закреплён' : null,
+    chat.isMuted ? 'без звука' : null,
+    previewDraft ? `черновик: ${previewText}` : previewText,
+    timeText,
+    hasUnread ? `непрочитанных: ${chat.unreadCount}` : null,
+  ].filter(Boolean).join('. ');
+
   return (
     <Swipeable
       renderLeftActions={renderLeftActions}
@@ -172,7 +184,14 @@ export const ChatListItem = React.memo(function ChatListItem({ chat, onPress, on
         onHoverIn={Platform.OS === 'web' ? () => setHovered(true) : undefined}
         onHoverOut={Platform.OS === 'web' ? () => setHovered(false) : undefined}
         accessibilityRole="button"
-        accessibilityLabel={`${name}. ${previewText}`}
+        accessibilityLabel={chatAccessibilityLabel}
+        accessibilityHint={onLongPress ? 'Открывает чат. Доступны действия с чатом.' : 'Открывает чат.'}
+        accessibilityActions={onLongPress ? [{ name: 'chatActions', label: 'Действия с чатом' }] : undefined}
+        onAccessibilityAction={onLongPress ? (event) => {
+          if (event.nativeEvent.actionName !== 'chatActions') return;
+          trigger('medium');
+          onLongPress(chat);
+        } : undefined}
       >
         <View style={styles.avatarContainer}>
           <Avatar uri={avatar} name={name} size="md" showOnline isOnline={isOnline} />
