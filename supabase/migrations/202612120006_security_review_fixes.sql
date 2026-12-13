@@ -535,15 +535,27 @@ CREATE POLICY "Users can insert their own stories" ON public.stories
     AND legal_hold = FALSE
   );
 
+-- Legacy production policies were permissive (view all / manageable-by-owner
+-- ALL). Remove them or they OR with the block/expiry checks and defeat them.
+DROP POLICY IF EXISTS "Stories viewable by authenticated" ON public.stories;
+DROP POLICY IF EXISTS "Users can view all stories" ON public.stories;
+DROP POLICY IF EXISTS "Stories manageable by owner" ON public.stories;
+DROP POLICY IF EXISTS "Users can create their own stories" ON public.stories;
 DROP POLICY IF EXISTS "Active stories are visible to authenticated users" ON public.stories;
-CREATE POLICY "Active stories are visible to authenticated users" ON public.stories
+DROP POLICY IF EXISTS "stories_select" ON public.stories;
+
+CREATE POLICY "stories_select" ON public.stories
   FOR SELECT TO authenticated
   USING (
-    expires_at > NOW()
-    AND NOT EXISTS (
-      SELECT 1 FROM public.blocked_users b
-      WHERE (b.user_id = auth.uid() AND b.blocked_id = stories.user_id)
-         OR (b.user_id = stories.user_id AND b.blocked_id = auth.uid())
+    user_id = auth.uid()
+    OR (
+      expires_at > NOW()
+      AND public.shares_chat_with(user_id)
+      AND NOT EXISTS (
+        SELECT 1 FROM public.blocked_users b
+        WHERE (b.user_id = auth.uid() AND b.blocked_id = stories.user_id)
+           OR (b.user_id = stories.user_id AND b.blocked_id = auth.uid())
+      )
     )
   );
 
@@ -614,6 +626,7 @@ BEGIN
   FROM public.stories s
   JOIN public.profiles p ON p.id = s.user_id
   WHERE s.expires_at > NOW()
+    AND (s.user_id = auth.uid() OR public.shares_chat_with(s.user_id))
     AND NOT EXISTS (
       SELECT 1 FROM public.blocked_users b
       WHERE (b.user_id = auth.uid() AND b.blocked_id = s.user_id)
@@ -647,6 +660,7 @@ BEGIN
     FROM public.stories s
     WHERE s.id = p_story_id
       AND s.expires_at > NOW()
+      AND (s.user_id = v_viewer OR public.shares_chat_with(s.user_id))
       AND NOT EXISTS (
         SELECT 1 FROM public.blocked_users b
         WHERE (b.user_id = v_viewer AND b.blocked_id = s.user_id)

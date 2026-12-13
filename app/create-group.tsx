@@ -11,6 +11,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useChatStore } from '@/store/useChatStore';
+import { useOrgStore } from '@/store/useOrgStore';
 import { platformAlert } from '@/lib/platformAlert';
 import { uploadChatMedia } from '@/lib/chatMedia';
 import { registerChatMedia } from '@/lib/chatMediaUrl';
@@ -29,7 +30,8 @@ export default function CreateGroupScreen() {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const fetchChats = useChatStore((state) => state.fetchChats);
-  
+  const activeWorkspaceId = useOrgStore((state) => state.activeWorkspaceId);
+
   const [groupName, setGroupName] = useState('');
   const [groupUsername, setGroupUsername] = useState('');
   const [groupAvatar, setGroupAvatar] = useState<string | null>(null);
@@ -185,6 +187,16 @@ export default function CreateGroupScreen() {
         p_member_ids: Array.from(selectedContacts),
       });
       if (groupError) throw groupError;
+
+      if (activeWorkspaceId) {
+        const { error: workspaceError } = await supabase.rpc('set_chat_workspace', {
+          p_chat_id: groupId,
+          p_workspace_id: activeWorkspaceId,
+        });
+        if (workspaceError) {
+          console.warn('Group workspace binding failed:', workspaceError.message);
+        }
+      }
 
       if (groupAvatar) {
         const avatarUpload = await uploadChatMedia(

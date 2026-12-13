@@ -25,6 +25,7 @@ import { Layout } from '@/constants/Layout';
 import { Avatar, GlobalSidebar, SearchBar } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { useChatStore } from '@/store/useChatStore';
+import { useOrgStore } from '@/store/useOrgStore';
 import { useResponsive } from '@/hooks/useResponsive';
 import { platformAlert } from '@/lib/platformAlert';
 
@@ -65,6 +66,7 @@ export default function ChannelsScreen() {
   const { showGlobalSidebar } = useResponsive();
   const fetchChats = useChatStore((state) => state.fetchChats);
   const ensureChat = useChatStore((state) => state.ensureChat);
+  const activeWorkspaceId = useOrgStore((state) => state.activeWorkspaceId);
 
   const [channels, setChannels] = useState<PublicChannel[]>([]);
   const [query, setQuery] = useState('');
@@ -226,6 +228,16 @@ export default function ChannelsScreen() {
           p_private: true,
         });
         privacyFailed = Boolean(privacyError);
+      }
+
+      if (activeWorkspaceId) {
+        const { error: workspaceError } = await supabase.rpc('set_chat_workspace', {
+          p_chat_id: channelId,
+          p_workspace_id: activeWorkspaceId,
+        });
+        if (workspaceError) {
+          console.warn('Channel workspace binding failed:', workspaceError.message);
+        }
       }
 
       await fetchChats();
