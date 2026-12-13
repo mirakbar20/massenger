@@ -24,6 +24,7 @@ export function useResponsive() {
   const isDesktop = isWeb && width >= BREAKPOINTS.desktop;
   const isLargeDesktop = isWeb && width >= BREAKPOINTS.largeDesktop;
   const isUltraWide = isWeb && width >= BREAKPOINTS.ultraWide;
+  const isTabletSplit = width >= BREAKPOINTS.tablet && width < BREAKPOINTS.desktop;
 
   return {
     width,
@@ -35,14 +36,15 @@ export function useResponsive() {
     isDesktop,
     isLargeDesktop,
     isUltraWide,
+    isTabletSplit,
     /** Desktop app shell: persistent left navigation + no bottom tab bar. */
     showGlobalSidebar: isDesktop,
-    /** Chat route: persistent conversation list on the left. */
-    showChatListPane: isDesktop,
+    /** Tablet and desktop: persistent conversation list beside the chat. */
+    showChatListPane: width >= BREAKPOINTS.tablet,
+    /** Tablet/desktop inbox: keep the second pane useful instead of blank. */
+    showDesktopEmptyPane: width >= BREAKPOINTS.tablet,
     /** The workspace widgets panel is useful but only when there is room. */
     showWidgetsPanel: isWeb && width >= BREAKPOINTS.ultraWide,
-    /** The inbox gets a decorative empty state only on desktop. */
-    showDesktopEmptyPane: isDesktop,
     /** Width for the chat list column/pane, in px. */
     listPaneWidth: width >= BREAKPOINTS.largeDesktop ? 380 : 320,
     /** Width for the global navigation rail/sidebar, in px. */

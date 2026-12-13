@@ -48,7 +48,7 @@ export default function ChatsScreen() {
   const { trigger: haptic } = useHaptics();
   const {
     width,
-    isDesktop: showDesktopSplit,
+    showChatListPane: showDesktopSplit,
     listPaneWidth,
   } = useResponsive();
   const isWide = width >= 700;
