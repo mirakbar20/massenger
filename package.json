@@ -82,6 +82,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node scripts/run-tests.mjs",
     "verify": "npm run typecheck && npm test",
+    "license:check": "node scripts/check-licenses.mjs",
     "export:web": "expo export --platform web"
   },
   "private": true,

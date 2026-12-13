@@ -9,6 +9,9 @@ import {
   TextInput,
   Dimensions,
   Alert,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -50,6 +53,14 @@ interface UserData {
   } | null;
 }
 
+const REPORT_REASONS = [
+  { key: 'spam', label: 'Спам или реклама', icon: 'alert-circle-outline' as const },
+  { key: 'harassment', label: 'Травля или угрозы', icon: 'hand-left-outline' as const },
+  { key: 'illegal', label: 'Незаконный контент', icon: 'warning-outline' as const },
+  { key: 'copyright', label: 'Авторские права', icon: 'ribbon-outline' as const },
+  { key: 'other', label: 'Другое', icon: 'ellipsis-horizontal' as const },
+];
+
 export function UserProfileSheet({ visible, onClose, userId, userName, userAvatar, onStartCall, chatId }: UserProfileProps) {
   const { colors, isDark } = useAppTheme();
   // Нижний индикатор iPhone: контент шита не должен прижиматься к нему.
@@ -62,6 +73,9 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
   const [loading, setLoading] = useState(true);
   const [showMoreActions, setShowMoreActions] = useState(false);
   const [showReportReasons, setShowReportReasons] = useState(false);
+  const [reportReason, setReportReason] = useState<string | null>(null);
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportSubmitting, setReportSubmitting] = useState(false);
   const [mediaCounts, setMediaCounts] = useState<ChatMediaCounts | null>(null);
   const [mediaCountsLoading, setMediaCountsLoading] = useState(false);
 
@@ -277,21 +291,42 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
 
   const handleReport = () => {
     if (!currentUser) return;
+    setReportReason(null);
+    setReportDetails('');
     setShowReportReasons(true);
   };
 
-  const submitReport = async (reason: string) => {
+  const closeReportReasons = () => {
+    setShowReportReasons(false);
+    setReportReason(null);
+    setReportDetails('');
+  };
+
+  const submitReport = async () => {
+    if (!currentUser || !reportReason || reportSubmitting) return;
+    const trimmed = reportDetails.trim();
+    if (reportReason === 'copyright' && trimmed.length < 20) {
+      platformAlert(
+        'Добавьте сведения об авторских правах',
+        'Укажите, какое произведение защищается, где размещён нарушающий материал, на каком основании вы действуете и как с вами связаться.',
+      );
+      return;
+    }
+
+    setReportSubmitting(true);
     try {
       const { error } = await supabase.from('user_reports').insert({
-        reporter_id: currentUser?.id,
+        reporter_id: currentUser.id,
         reported_user_id: userId,
         chat_id: chatId || null,
         workspace_id: useOrgStore.getState().activeWorkspaceId,
-        reason,
+        reason: reportReason,
+        details: trimmed || null,
         status: 'open',
       });
       if (error) throw error;
       platformAlert('Жалоба отправлена', 'Спасибо. Мы проверим её и примем меры, если нарушение подтвердится.');
+      closeReportReasons();
     } catch (error: any) {
       const message = String(error?.message || '');
       platformAlert(
@@ -300,6 +335,8 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
           ? 'Слишком много жалоб за сутки. Попробуйте позже.'
           : message || 'Попробуйте позже.',
       );
+    } finally {
+      setReportSubmitting(false);
     }
   };
 
@@ -538,39 +575,136 @@ export function UserProfileSheet({ visible, onClose, userId, userName, userAvata
           </Modal>
 
           {/* Report reasons */}
-          <Modal visible={showReportReasons} transparent animationType="fade">
-            <Pressable style={styles.moreOverlay} onPress={() => setShowReportReasons(false)}>
-              <View style={[styles.moreMenu, { backgroundColor: colors.surface }]}>
-                <Text style={[styles.editTitle, { color: colors.text, marginBottom: 8, textAlign: 'left' }]}>
-                  Причина жалобы
-                </Text>
-                <MoreAction
-                  icon="alert-circle-outline"
-                  label="Спам или реклама"
-                  onPress={() => { setShowReportReasons(false); void submitReport('spam'); }}
-                  colors={colors}
-                />
-                <MoreAction
-                  icon="hand-left-outline"
-                  label="Травля или угрозы"
-                  onPress={() => { setShowReportReasons(false); void submitReport('harassment'); }}
-                  colors={colors}
-                />
-                <MoreAction
-                  icon="warning-outline"
-                  label="Незаконный контент"
-                  onPress={() => { setShowReportReasons(false); void submitReport('illegal'); }}
-                  colors={colors}
-                  danger
-                />
-                <MoreAction
-                  icon="ellipsis-horizontal"
-                  label="Другое"
-                  onPress={() => { setShowReportReasons(false); void submitReport('other'); }}
-                  colors={colors}
-                />
-              </View>
-            </Pressable>
+          <Modal
+            visible={showReportReasons}
+            transparent
+            animationType="fade"
+            onRequestClose={closeReportReasons}
+          >
+            <KeyboardAvoidingView
+              style={styles.reportKeyboard}
+              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            >
+              <Pressable style={styles.moreOverlay} onPress={closeReportReasons}>
+                <Pressable
+                  style={[styles.reportSheet, { backgroundColor: colors.surface }]}
+                  onPress={(event) => event.stopPropagation()}
+                >
+                  <ScrollView
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={styles.reportSheetContent}
+                  >
+                    <Text style={[styles.editTitle, { color: colors.text, textAlign: 'left', marginBottom: 10 }]}>
+                      Причина жалобы
+                    </Text>
+
+                    {REPORT_REASONS.map((item) => {
+                      const active = reportReason === item.key;
+                      return (
+                        <Pressable
+                          key={item.key}
+                          onPress={() => setReportReason(item.key)}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: active }}
+                          style={[
+                            styles.reportReasonRow,
+                            {
+                              borderColor: active ? colors.primary : colors.border,
+                              backgroundColor: active ? colors.primary + '14' : 'transparent',
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name={item.icon}
+                            size={20}
+                            color={active ? colors.primary : colors.textSecondary}
+                          />
+                          <Text
+                            style={[
+                              styles.reportReasonText,
+                              { color: active ? colors.primary : colors.text },
+                            ]}
+                          >
+                            {item.label}
+                          </Text>
+                          {active ? (
+                            <Ionicons name="checkmark-circle" size={18} color={colors.primary} />
+                          ) : null}
+                        </Pressable>
+                      );
+                    })}
+
+                    {reportReason === 'copyright' ? (
+                      <View
+                        style={[
+                          styles.reportHint,
+                          { backgroundColor: colors.warning + '18', borderColor: colors.warning },
+                        ]}
+                      >
+                        <Ionicons name="alert-circle-outline" size={16} color={colors.warning} />
+                        <Text style={[styles.reportHintText, { color: colors.text }]}>
+                          Для жалобы на авторские права укажите в комментарии произведение,
+                          нарушающий материал (ссылку, чат, дату), основание прав и контакты. Без
+                          этих сведений жалоба может быть возвращена.
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    <TextInput
+                      value={reportDetails}
+                      onChangeText={setReportDetails}
+                      placeholder={
+                        reportReason === 'copyright'
+                          ? 'Произведение, нарушающий материал, основание прав, контакты'
+                          : 'Комментарий (необязательно)'
+                      }
+                      placeholderTextColor={colors.textTertiary}
+                      multiline
+                      maxLength={reportReason === 'copyright' ? 1500 : 500}
+                      style={[
+                        styles.reportInput,
+                        {
+                          color: colors.text,
+                          borderColor: colors.border,
+                          backgroundColor: colors.surfaceSecondary,
+                        },
+                      ]}
+                    />
+
+                    <View style={styles.reportActions}>
+                      <Pressable
+                        style={[styles.reportBtn, { borderWidth: 1, borderColor: colors.border }]}
+                        onPress={closeReportReasons}
+                      >
+                        <Text style={[styles.reportBtnText, { color: colors.textSecondary }]}>
+                          Отмена
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        style={[
+                          styles.reportBtn,
+                          {
+                            backgroundColor: '#EF4444',
+                            opacity: !reportReason || reportSubmitting ? 0.5 : 1,
+                          },
+                        ]}
+                        onPress={() => void submitReport()}
+                        disabled={!reportReason || reportSubmitting}
+                      >
+                        {reportSubmitting ? (
+                          <ActivityIndicator color="#fff" />
+                        ) : (
+                          <Text style={[styles.reportBtnText, { color: '#fff' }]}>
+                            Отправить жалобу
+                          </Text>
+                        )}
+                      </Pressable>
+                    </View>
+                  </ScrollView>
+                </Pressable>
+              </Pressable>
+            </KeyboardAvoidingView>
           </Modal>
 
           {/* Edit Contact Modal */}
@@ -645,6 +779,55 @@ const styles = StyleSheet.create({
   moreMenu: { width: '90%', maxWidth: 280, borderRadius: Layout.radius.xl, overflow: 'hidden' },
   moreAction: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 14, borderBottomWidth: StyleSheet.hairlineWidth },
   moreActionText: { fontSize: 16 },
+  reportKeyboard: { flex: 1 },
+  reportSheet: {
+    width: '92%',
+    maxWidth: 400,
+    maxHeight: '86%',
+    borderRadius: Layout.radius.xl,
+    overflow: 'hidden',
+  },
+  reportSheetContent: { padding: 18 },
+  reportReasonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: Layout.radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 8,
+  },
+  reportReasonText: { flex: 1, fontSize: 14, fontWeight: '500' },
+  reportHint: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: Layout.radius.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  reportHintText: { flex: 1, fontSize: 12, lineHeight: 17 },
+  reportInput: {
+    borderWidth: 1,
+    borderRadius: Layout.radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 76,
+    fontSize: 14,
+    textAlignVertical: 'top',
+  },
+  reportActions: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  reportBtn: {
+    flex: 1,
+    borderRadius: Layout.radius.md,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reportBtnText: { fontSize: 14, fontWeight: '600' },
   editModal: { width: '92%', maxWidth: 360, borderRadius: 14, padding: 24 },
   editTitle: { fontSize: 18, fontWeight: '600', marginBottom: 16, textAlign: 'center' },
   editInput: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, padding: 14, fontSize: 16, marginBottom: 16 },

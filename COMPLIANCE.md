@@ -153,3 +153,19 @@ Notes:
   `service_role`/pg_cron, not by `anon` or `authenticated` clients.
 - If pg_cron is unavailable, the functions still exist but nothing is
   scheduled: enable pg_cron and re-run the migration.
+## 7. Copyright and open-source compliance
+
+- Project license replaced with a proprietary all-rights-reserved notice; the
+  copyright holder is a placeholder that counsel must complete before release.
+- Third-party notices and the Space Mono OFL text are bundled; GIPHY attribution
+  is visible in the GIF picker. Trademark/no-affiliation notices are in NOTICE.md.
+- Competitor-source references were removed from code comments; no competitor
+  logo/asset files are bundled. Ionicons brand glyphs identify integrations only.
+- Dependency licenses are currently permissive (MIT/ISC/Apache/BSD/OFL/MPL/CC-BY);
+  rerun 
+pm ls --all and a license scanner before every release. 
+ode-forge is
+  dual BSD/GPL — choose BSD for distribution.
+- The in-app copyright complaint, counter-notice and repeat-infringer policy are
+  being added; evidence retention and a designated agent contact must be set by
+  counsel. Do not launch until that flow and the Terms are reviewed.

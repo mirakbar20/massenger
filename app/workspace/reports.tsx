@@ -44,6 +44,7 @@ const REASON_LABELS: Record<string, string> = {
   spam: 'Спам или реклама',
   harassment: 'Травля или угрозы',
   illegal: 'Незаконный контент',
+  copyright: 'Авторские права',
   other: 'Другое',
 };
 

@@ -28,6 +28,7 @@ const REASONS = [
   { key: 'spam', label: 'Спам или реклама', icon: 'mail-unread-outline' as const },
   { key: 'harassment', label: 'Травля или угрозы', icon: 'hand-left-outline' as const },
   { key: 'illegal', label: 'Незаконный контент', icon: 'warning-outline' as const },
+  { key: 'copyright', label: 'Авторские права', icon: 'ribbon-outline' as const },
   { key: 'other', label: 'Другое', icon: 'ellipsis-horizontal' as const },
 ];
 
@@ -40,6 +41,13 @@ export function ReportMessageModal({ visible, message, chatId, onClose }: Props)
 
   const submit = async () => {
     if (!user || !message || !reason || isSubmitting) return;
+    if (reason === 'copyright' && details.trim().length < 20) {
+      platformAlert(
+        'Добавьте сведения об авторских правах',
+        'Укажите в комментарии, какое произведение защищается, где размещён нарушающий материал, на каком основании вы действуете и как с вами связаться.',
+      );
+      return;
+    }
     setIsSubmitting(true);
     try {
       const { error } = await supabase.from('user_reports').insert({
@@ -107,13 +115,33 @@ export function ReportMessageModal({ visible, message, chatId, onClose }: Props)
             );
           })}
 
+          {reason === 'copyright' && (
+            <View
+              style={[
+                styles.copyrightHint,
+                { backgroundColor: colors.warning + '18', borderColor: colors.warning },
+              ]}
+            >
+              <Ionicons name="alert-circle-outline" size={16} color={colors.warning} />
+              <Text style={[styles.copyrightHintText, { color: colors.text }]}>
+                Для жалобы на авторские права укажите в комментарии произведение, нарушающий материал
+                (ссылку, чат, дату), основание прав и контакты. Без этих сведений жалоба может быть
+                возвращена.
+              </Text>
+            </View>
+          )}
+
           <TextInput
             value={details}
             onChangeText={setDetails}
-            placeholder="Комментарий (необязательно)"
+            placeholder={
+              reason === 'copyright'
+                ? 'Произведение, нарушающий материал, основание прав, контакты'
+                : 'Комментарий (необязательно)'
+            }
             placeholderTextColor={colors.textTertiary}
             multiline
-            maxLength={500}
+            maxLength={reason === 'copyright' ? 1500 : 500}
             style={[
               styles.input,
               { color: colors.text, borderColor: colors.border, backgroundColor: colors.surfaceSecondary },
@@ -177,6 +205,17 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   reasonText: { flex: 1, fontSize: 14, fontWeight: Layout.fontWeight.medium },
+  copyrightHint: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: Layout.radius.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginTop: Layout.spacing.xs,
+  },
+  copyrightHintText: { flex: 1, fontSize: 12, lineHeight: 17 },
   input: {
     borderWidth: 1,
     borderRadius: Layout.radius.md,

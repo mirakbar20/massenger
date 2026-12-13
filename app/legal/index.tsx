@@ -20,6 +20,12 @@ const items = [
     subtitle: 'Какие данные обрабатываются и какие у вас права',
     route: '/legal/privacy',
   },
+  {
+    icon: 'document-lock-outline' as const,
+    title: 'Авторские права и жалобы',
+    subtitle: 'Жалобы правообладателей, встречные уведомления и повторные нарушения',
+    route: '/legal/copyright',
+  },
 ];
 
 export default function LegalHubScreen() {
