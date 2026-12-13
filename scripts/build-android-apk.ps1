@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
@@ -202,7 +202,7 @@ try {
   $gradleText = $gradleText -replace '(?m)^org\.gradle\.workers\.max=.*\r?\n?', ''
   $gradleText = $gradleText -replace '(?m)^org\.gradle\.parallel=.*\r?\n?', ''
   $javaPropertyPath = $gradleJavaHome.Replace('\', '/')
-  Set-Content -LiteralPath $gradleProperties -Value ($gradleText.TrimEnd() + "`r`norg.gradle.java.home=$javaPropertyPath`r`norg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=384m`r`norg.gradle.workers.max=2`r`norg.gradle.parallel=false`r`n# Kotlin caches store absolute paths; staging may move between drives.`r`nkotlin.incremental=false`r`n")
+  Set-Content -LiteralPath $gradleProperties -Value ($gradleText.TrimEnd() + "`r`norg.gradle.java.home=$javaPropertyPath`r`norg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=768m`r`norg.gradle.workers.max=2`r`norg.gradle.parallel=false`r`n# Kotlin caches store absolute paths; staging may move between drives.`r`nkotlin.incremental=false`r`n")
 
   $localProperties = Join-Path $projectRoot 'android\local.properties'
   Set-Content -LiteralPath $localProperties -Value ("sdk.dir={0}`r`n" -f $gradleSdkRoot.Replace('\', '/'))
@@ -230,3 +230,4 @@ try {
 } finally {
   Pop-Location
 }
+
