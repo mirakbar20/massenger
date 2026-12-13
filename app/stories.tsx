@@ -251,8 +251,8 @@ export default function StoriesScreen() {
       return;
     }
     const image = imageUrl.trim();
-    if (image && !HTTPS_URL_PATTERN.test(image)) {
-      setFormError('Ссылка должна начинаться с https:// и не содержать пробелов.');
+    if (image && (!HTTPS_URL_PATTERN.test(image) || image.length > 2048)) {
+      setFormError('Ссылка должна начинаться с https://, не содержать пробелов и быть не длиннее 2048 символов.');
       return;
     }
     if (!currentUserId) {
@@ -323,7 +323,8 @@ export default function StoriesScreen() {
     );
   };
 
-  const previewImage = HTTPS_URL_PATTERN.test(imageUrl.trim());
+  const previewImage =
+    HTTPS_URL_PATTERN.test(imageUrl.trim()) && imageUrl.trim().length <= 2048;
   const initialLoading = loading && stories.length === 0;
   const showErrorState = Boolean(error) && stories.length === 0;
 
@@ -639,7 +640,7 @@ export default function StoriesScreen() {
                 editable={!creating}
               />
               <Text style={[styles.fieldHint, { color: colors.textTertiary }]}>
-                Только HTTPS. Текст будет показан поверх изображения.
+                Только HTTPS, до 2048 символов. Изображение загружается с внешнего хоста — он получит IP-адрес зрителя.
               </Text>
 
               {formError ? (
