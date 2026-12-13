@@ -44,6 +44,7 @@ required tables/columns and private buckets.
 | `npm run export:web` | PASS — static web export |
 | `npm run license:check` | PASS — no strong-copyleft in `node_modules` |
 | `scripts/verify-supabase-chat-schema.ps1` | PASS — tables/columns and private buckets |
+| `npx expo-doctor` | PASS — 21/21 checks; Expo SDK 57 patch packages aligned |
 | Android release build / device QA | not run in this environment |
 
 ## 3. Fixed in this pass
