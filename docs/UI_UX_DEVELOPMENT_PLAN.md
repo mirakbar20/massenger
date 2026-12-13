@@ -281,9 +281,17 @@ Progress log (2026-12-13):
 
 ### Step 2 — Tablet navigation rail
 
-- [ ] Replace bottom tabs with a labeled navigation rail at 768–1023 px.
-- [ ] Keep bottom tabs under 768 px; keep desktop sidebar at 1024+.
-- [ ] Verify safe-area/landscape behavior and keyboard navigation.
+- [x] Replace bottom tabs with a labeled navigation rail at 768–1023 px.
+- [x] Keep bottom tabs under 768 px; keep desktop sidebar at 1024+.
+- [x] Verify safe-area padding on portrait tablet and phone regression.
+- [ ] Landscape hinge and keyboard-focus audit (deferred to Step 6).
+
+Progress log (2026-12-13):
+- Added `TabletNavigationRail` (84 px) with Chats, Rooms, Calls, Profile, active state, and 60 px targets.
+- Tablet tab bar is hidden at 768–1023 px; desktop sidebar remains at 1024+; phone bottom tabs remain under 768 px.
+- Verified 820 px portrait and 390 px phone; rail labels and active marker render correctly, phone layout unchanged.
+- Verified `npm run typecheck`, `npm run export:web`, `npm run smoke:web` (5/5).
+- Screenshots: `build-output/web-chats-tablet.png`, `build-output/true-mobile-chats.png`.
 
 ### Step 3 — Render isolation
 

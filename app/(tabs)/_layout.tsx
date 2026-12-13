@@ -9,7 +9,7 @@ import { StyleSheet, View, Text, Pressable } from 'react-native';
 import { useNetworkState } from 'expo-network';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { Layout } from '@/constants/Layout';
-import { GlobalSidebar } from '@/components/ui';
+import { GlobalSidebar, TabletNavigationRail } from '@/components/ui';
 import { GestureHandlerRootView, GestureDetector, Gesture, Directions } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -25,7 +25,7 @@ export default function TabLayout() {
   const networkState = useNetworkState();
   const isOffline = networkState.isConnected === false;
   const { t } = useTranslation();
-  const { isDesktop } = useResponsive();
+  const { isDesktop, isTabletSplit } = useResponsive();
   const insets = useSafeAreaInsets();
   
   const [isFakeMode, setIsFakeMode] = React.useState(false);
@@ -87,8 +87,9 @@ export default function TabLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <GestureDetector gesture={panicGesture}>
-        <View style={{ flex: 1, flexDirection: isDesktop ? 'row' : 'column' }}>
+        <View style={{ flex: 1, flexDirection: isDesktop || isTabletSplit ? 'row' : 'column' }}>
           {isDesktop && <GlobalSidebar />}
+          {isTabletSplit && <TabletNavigationRail />}
       <View style={{ flex: 1 }}>
         {isOffline && (
           /* Оверлей поверх «чёлки» вместо потока: экраны не съезжают вниз,
@@ -107,7 +108,7 @@ export default function TabLayout() {
           tabBarHideOnKeyboard: true,
           tabBarActiveTintColor: colors.tabIconSelected,
           tabBarInactiveTintColor: colors.tabIconDefault,
-          tabBarStyle: isDesktop ? { display: 'none' } : {
+          tabBarStyle: isDesktop || isTabletSplit ? { display: 'none' } : {
           backgroundColor: 'transparent',
           borderTopColor: colors.tabBarBorder,
           borderTopWidth: StyleSheet.hairlineWidth,

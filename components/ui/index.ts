@@ -18,6 +18,7 @@ export { SmartReplies } from './SmartReplies';
 export { AppLock } from './AppLock';
 export { WidgetsPanel } from './WidgetsPanel';
 export { GlobalSidebar } from './GlobalSidebar';
+export { TabletNavigationRail } from './TabletNavigationRail';
 export { ChatListColumn } from './ChatListColumn';
 export { StickerMakerModal } from './StickerMakerModal';
 export { StatusSelectorSheet } from './StatusSelectorSheet';
