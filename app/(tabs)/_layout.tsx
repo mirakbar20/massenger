@@ -19,6 +19,9 @@ import { BlurView } from 'expo-blur';
 import { useTranslation } from 'react-i18next';
 import { platformAlert } from '@/lib/platformAlert';
 import { useResponsive } from '@/hooks/useResponsive';
+import { useLowEndDevice } from '@/hooks/useLowEndDevice';
+import { useAnimationsDisabled } from '@/hooks/useReduceMotion';
+import { useReducedTransparency } from '@/hooks/useReducedTransparency';
 
 export default function TabLayout() {
   const { colors, isDark } = useAppTheme();
@@ -26,6 +29,10 @@ export default function TabLayout() {
   const isOffline = networkState.isConnected === false;
   const { t } = useTranslation();
   const { isDesktop, isTabletSplit } = useResponsive();
+  const lowEndDevice = useLowEndDevice();
+  const animationsDisabled = useAnimationsDisabled();
+  const reducedTransparency = useReducedTransparency();
+  const useBlurTabBar = !lowEndDevice && !animationsDisabled && !reducedTransparency;
   const insets = useSafeAreaInsets();
   
   const [isFakeMode, setIsFakeMode] = React.useState(false);
@@ -121,14 +128,24 @@ export default function TabLayout() {
           width: '100%',
         },
         tabBarBackground: () => (
-          <BlurView
-            tint={isDark ? 'dark' : 'light'}
-            intensity={42}
-            style={[
-              StyleSheet.absoluteFill,
-              { backgroundColor: isDark ? 'rgba(19, 19, 37, 0.78)' : 'rgba(255, 255, 255, 0.78)' },
-            ]}
-          />
+          useBlurTabBar ? (
+            <BlurView
+              tint={isDark ? 'dark' : 'light'}
+              intensity={42}
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: isDark ? 'rgba(19, 19, 37, 0.78)' : 'rgba(255, 255, 255, 0.78)' },
+              ]}
+            />
+          ) : (
+            <View
+              pointerEvents="none"
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: isDark ? 'rgba(19, 19, 37, 0.97)' : 'rgba(255, 255, 255, 0.97)' },
+              ]}
+            />
+          )
         ),
         tabBarLabelStyle: {
           fontSize: 12,

@@ -340,10 +340,16 @@ Progress log (2026-12-13, Step 4b):
 
 ### Step 5 — Low-end and release performance
 
-- [ ] Opaque fallback for blur/glass on low-end/reduced transparency.
+- [x] Opaque fallback for blur/glass on low-end/reduced transparency.
 - [ ] Enable R8/resource shrinking and AAB/ABI splits.
 - [ ] Cache first screen and defer non-critical startup work.
 - [ ] Add performance budgets/telemetry to release checks.
+
+Progress log (2026-12-13, Step 5a):
+- Added `useLowEndDevice` (Android ≤3 GB RAM) and `useReducedTransparency` hooks.
+- `GlassSurface` and the phone tab bar switch from `BlurView` to an opaque surface on low-end devices, reduced motion, or reduced transparency.
+- Chat input, chat cards, inbox glass and tab bar now share the same fallback behavior.
+- Verified `typecheck`, `export:web`, public smoke 5/5 and authenticated chat/media smoke.
 
 ### Step 6 — Accessibility and polish
 
