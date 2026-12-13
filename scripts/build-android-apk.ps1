@@ -108,24 +108,25 @@ try {
   & npx.cmd expo prebuild --platform android --no-install
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  # A previous build may have been staged at a different drive/path. Kotlin
-  # incremental caches store absolute source paths, and reusing them across
-  # roots fails with "this and base files have different roots". Purge native
-  # caches inside node_modules; Android project caches were just recreated.
-  Write-Host 'Clearing stale native build caches in node_modules...'
-  Get-ChildItem -LiteralPath (Join-Path $projectRoot 'node_modules') -Directory -ErrorAction SilentlyContinue |
-    ForEach-Object {
-      foreach ($relativeCache in @('android\build', 'android\.cxx')) {
-        $cachePath = Join-Path $_.FullName $relativeCache
-        if (Test-Path -LiteralPath $cachePath) {
-          Remove-Item -LiteralPath $cachePath -Recurse -Force -ErrorAction SilentlyContinue
+  # Only purge native caches when explicitly requested. They store absolute
+  # paths and must be cleared when the staging root changes, but deleting them
+  # on every build turns a two-minute incremental build into a full rebuild.
+  if ($env:MESSENGER_ANDROID_PURGE_NATIVE_CACHE -eq '1') {
+    Write-Host 'Clearing native build caches...'
+    Get-ChildItem -LiteralPath (Join-Path $projectRoot 'node_modules') -Directory -ErrorAction SilentlyContinue |
+      ForEach-Object {
+        foreach ($relativeCache in @('android\build', 'android\.cxx')) {
+          $cachePath = Join-Path $_.FullName $relativeCache
+          if (Test-Path -LiteralPath $cachePath) {
+            Remove-Item -LiteralPath $cachePath -Recurse -Force -ErrorAction SilentlyContinue
+          }
         }
       }
-    }
-  foreach ($projectCache in @('android\.gradle', 'android\app\build', 'android\.cxx')) {
-    $cachePath = Join-Path $projectRoot $projectCache
-    if (Test-Path -LiteralPath $cachePath) {
-      Remove-Item -LiteralPath $cachePath -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($projectCache in @('android\.gradle', 'android\app\build', 'android\.cxx')) {
+      $cachePath = Join-Path $projectRoot $projectCache
+      if (Test-Path -LiteralPath $cachePath) {
+        Remove-Item -LiteralPath $cachePath -Recurse -Force -ErrorAction SilentlyContinue
+      }
     }
   }
 
