@@ -297,7 +297,7 @@ Progress log (2026-12-13):
 
 - [x] Stabilize inbox callbacks and memoized rows.
 - [x] Memoize message filters with `useDeferredValue`.
-- [ ] Extract `MessageRow` and remove inline message `renderItem` closures.
+- [x] Extract `MessageRow` and remove inline message `renderItem` closures.
 - [x] Add `FlashList`/`FlatList` batching/windowing settings.
 - [ ] Measure before/after with React Profiler.
 
@@ -307,7 +307,13 @@ Progress log (2026-12-13, Step 3a):
 - Chat search uses `useDeferredValue` + `useMemo` for `filteredMessages`.
 - Message `FlatList` now uses `initialNumToRender=15`, `maxToRenderPerBatch=10`, `windowSize=7`, `updateCellsBatchingPeriod=50`, Android `removeClippedSubviews`, and `scrollEventThrottle=32`.
 - Verified `typecheck`, `export:web`, public smoke 5/5, authenticated mobile smoke.
-- Remaining for Step 3b: extract memoized `MessageRow`, stabilize message callbacks, and capture profiler before/after.
+- Remaining for Step 3b: capture profiler before/after.
+
+Progress log (2026-12-13, Step 3b):
+- Added memoized `MessageRow` outside the screen; it owns grouping/day separators, comment links, chrono bubbles and `MessageBubble`.
+- Replaced the inline message `renderItem` with `renderMessageItem`; `MessageRow` compares message, neighbors, selection, masking, sender and comment count.
+- Stabilized `toggleSelectedMessage`, long-press, swipe-to-reply, retry, channel-comments and chrono-unlock callbacks.
+- Authenticated chat smoke passed after refreshing the QA session; message bubble and composer render correctly at 390 px.
 
 ### Step 4 — Media and decryption
 

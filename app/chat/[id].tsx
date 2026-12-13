@@ -105,6 +105,120 @@ function DayDivider({ iso, colors }: { iso: string; colors: { textTertiary: stri
   );
 }
 
+interface MessageRowProps {
+  message: Message;
+  previousMessage?: Message;
+  nextMessage?: Message;
+  isOwn: boolean;
+  isGroup: boolean;
+  isChannel: boolean;
+  senderName?: string;
+  senderAvatar?: string;
+  isMasked: boolean;
+  isSelectionMode: boolean;
+  isSelected: boolean;
+  repliedMessage?: Message;
+  commentCount: number;
+  onPress?: (message: Message) => void;
+  onLongPress: (message: Message) => void;
+  onSwipeToReply?: (message: Message) => void;
+  onRetry: (message: Message) => void;
+  onOpenComments: (message: Message) => void;
+  onUnlock: (messageId: string) => void;
+}
+
+/**
+ * A single virtualized message cell. Kept outside the screen component so
+ * FlatList can reuse it and React.memo can skip messages whose data, neighbors,
+ * selection state and comment count did not change.
+ */
+const MessageRow = React.memo(function MessageRow({
+  message,
+  previousMessage,
+  nextMessage,
+  isOwn,
+  isGroup,
+  isChannel,
+  senderName,
+  senderAvatar,
+  isMasked,
+  isSelectionMode,
+  isSelected,
+  repliedMessage,
+  commentCount,
+  onPress,
+  onLongPress,
+  onSwipeToReply,
+  onRetry,
+  onOpenComments,
+  onUnlock,
+}: MessageRowProps) {
+  const { colors } = useAppTheme();
+  const isGroupEnd = !nextMessage
+    || nextMessage.senderId !== message.senderId
+    || !isSameDay(message.createdAt, nextMessage.createdAt);
+  const showTail = isGroupEnd;
+  const showDayDivider = !previousMessage || !isSameDay(previousMessage.createdAt, message.createdAt);
+
+  const wrapGroup = (node: React.ReactNode) => (
+    <View style={isGroupEnd && styles.messageGroupEnd}>
+      {showDayDivider && <DayDivider iso={message.createdAt} colors={colors} />}
+      {node}
+      {isChannel && (
+        <Pressable
+          onPress={() => onOpenComments(message)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Открыть комментарии к посту"
+          style={({ pressed }) => [
+            styles.channelCommentsLink,
+            {
+              alignSelf: isOwn ? 'flex-end' : 'flex-start',
+              backgroundColor: colors.surfaceSecondary,
+              opacity: pressed ? 0.7 : 1,
+            },
+          ]}
+        >
+          <Ionicons name="chatbubble-outline" size={12} color={colors.primary} />
+          <Text style={[styles.channelCommentsLinkText, { color: colors.primary }]}>
+            {`Комментарии (${commentCount})`}
+          </Text>
+        </Pressable>
+      )}
+    </View>
+  );
+
+  if (message.isLocked || message.unlockAt) {
+    return wrapGroup(
+      <ChronoMessageBubble
+        message={message}
+        isOwn={isOwn}
+        senderName={senderName}
+        senderAvatar={senderAvatar}
+        onUnlock={onUnlock}
+      />,
+    );
+  }
+
+  return wrapGroup(
+    <MessageBubble
+      message={message}
+      isOwn={isOwn}
+      showTail={showTail}
+      isGroup={isGroup}
+      senderName={senderName}
+      senderAvatar={senderAvatar}
+      isMasked={isMasked}
+      repliedMessage={repliedMessage}
+      isSelected={isSelected}
+      onPress={isSelectionMode ? onPress : undefined}
+      onLongPress={onLongPress}
+      onSwipeToReply={isSelectionMode ? undefined : onSwipeToReply}
+      onRetry={onRetry}
+    />,
+  );
+});
+
 export default function ChatRoomScreen() {
   const { id, messageId } = useLocalSearchParams();
   const { colors, isDark } = useAppTheme();
@@ -578,14 +692,14 @@ export default function ChatRoomScreen() {
     setSelectedMessageIds(new Set());
   };
 
-  const toggleSelectedMessage = (message: Message) => {
+  const toggleSelectedMessage = useCallback((message: Message) => {
     setSelectedMessageIds((previous) => {
       const next = new Set(previous);
       if (next.has(message.id)) next.delete(message.id);
       else next.add(message.id);
       return next;
     });
-  };
+  }, []);
 
   const openForwardModal = (messagesToSend: Message[]) => {
     if (messagesToSend.length === 0) return;
@@ -897,14 +1011,14 @@ export default function ChatRoomScreen() {
     }, 100);
   };
 
-  const handleRetryMessage = async (message: Message) => {
+  const handleRetryMessage = useCallback(async (message: Message) => {
     const result = await retryMessage(id as string, message.id);
     if (result.status === 'failed') {
       platformAlert('Повторная отправка не удалась', result.error || 'Данные для повтора больше недоступны.');
     } else if (result.status === 'queued') {
       platformAlert('Ожидает сети', 'Сообщение снова добавлено в очередь и отправится после восстановления соединения.');
     }
-  };
+  }, [id, retryMessage]);
 
   const forwardMessageToChat = async (
     targetChatId: string,
@@ -1151,14 +1265,87 @@ export default function ChatRoomScreen() {
     router.push(`/chat/media/${id}` as any);
   };
 
-  const openChannelComments = (message: Message) => {
-    if (!chat?.isChannel) return;
+  const openChannelComments = useCallback((message: Message) => {
+    if (!chat?.isChannel || !chat.id) return;
     contextMenuModalRef.current?.dismiss();
     router.push({
       pathname: '/channel/comments/[messageId]' as any,
       params: { messageId: message.id, chatId: chat.id },
     });
-  };
+  }, [chat?.id, chat?.isChannel]);
+
+  const handleMessageLongPress = useCallback((message: Message) => {
+    if (isSelectionMode) {
+      toggleSelectedMessage(message);
+      return;
+    }
+    setSelectedMessage(message);
+    contextMenuModalRef.current?.present();
+  }, [isSelectionMode, toggleSelectedMessage]);
+
+  const handleSwipeToReply = useCallback((message: Message) => {
+    setReplyingToMessage(message);
+  }, []);
+
+  const handleUnlockChronoMessage = useCallback((messageId: string) => {
+    const currentMessages = useChatStore.getState().messagesByChat[id as string] || [];
+    setStoreMessages(
+      id as string,
+      currentMessages.map((message) => message.id === messageId ? { ...message, isLocked: false } : message),
+    );
+    if (messageId.startsWith('temp-')) return;
+    void supabase
+      .from('messages')
+      .update({ is_locked: false })
+      .eq('id', messageId)
+      .then(({ error }) => {
+        if (error && __DEV__) console.warn('Failed to persist chrono unlock:', error);
+      });
+  }, [id, setStoreMessages]);
+
+  const renderMessageItem = useCallback(({ item, index }: { item: Message; index: number }) => {
+    const senderUser = chat?.participants.find((participant) => participant.id === item.senderId);
+    return (
+      <MessageRow
+        message={item}
+        previousMessage={filteredMessages[index - 1]}
+        nextMessage={filteredMessages[index + 1]}
+        isOwn={item.senderId === user?.id}
+        isGroup={Boolean(chat?.isGroup)}
+        isChannel={Boolean(chat?.isChannel)}
+        senderName={senderUser?.name}
+        senderAvatar={senderUser?.avatar}
+        isMasked={isMaskingEnabled}
+        isSelectionMode={isSelectionMode}
+        isSelected={selectedMessageIds.has(item.id)}
+        repliedMessage={item.replyTo ? messages.find((message) => message.id === item.replyTo) : undefined}
+        commentCount={channelCommentCounts[item.id] ?? 0}
+        onPress={isSelectionMode ? toggleSelectedMessage : undefined}
+        onLongPress={handleMessageLongPress}
+        onSwipeToReply={isSelectionMode ? undefined : handleSwipeToReply}
+        onRetry={handleRetryMessage}
+        onOpenComments={openChannelComments}
+        onUnlock={handleUnlockChronoMessage}
+      />
+    );
+  }, [
+    channelCommentCounts,
+    chat?.isChannel,
+    chat?.isGroup,
+    chat?.participants,
+    filteredMessages,
+    handleMessageLongPress,
+    handleRetryMessage,
+    handleSwipeToReply,
+    handleUnlockChronoMessage,
+    isMaskingEnabled,
+    isSelectionMode,
+    messages,
+    openChannelComments,
+    selectedMessageIds,
+    toggleSelectedMessage,
+    user?.id,
+  ]);
 
   if (!chat) {
     // Список чатов ещё грузится (или чат догружается по deep link) —
@@ -1590,98 +1777,7 @@ export default function ChatRoomScreen() {
             </GlassSurface>
             )
           }
-          renderItem={({ item, index }) => {
-            const isOwn = item.senderId === user?.id;
-            
-            // Данные идут от старых к новым (compareMessages старше→новее),
-            // поэтому index+1 — НОВЕЕ сообщение: пузырь с хвостом — последний
-            // в визуальной группе отправителя.
-            const nextMessage = filteredMessages[index + 1];
-            const previousMessage = filteredMessages[index - 1];
-            const isGroupEnd = !nextMessage
-              || nextMessage.senderId !== item.senderId
-              || !isSameDay(item.createdAt, nextMessage.createdAt);
-            const showTail = isGroupEnd;
-            // Заголовок дня рисуется над первым пузырём нового дня.
-            const showDayDivider = !previousMessage || !isSameDay(previousMessage.createdAt, item.createdAt);
-            
-            const senderUser = chat.participants.find(p => p.id === item.senderId);
-
-            const wrapGroup = (node: React.ReactNode) => (
-              <View style={isGroupEnd && styles.messageGroupEnd}>
-                {showDayDivider && <DayDivider iso={item.createdAt} colors={colors} />}
-                {node}
-                {chat.isChannel && (
-                  <Pressable
-                    onPress={() => openChannelComments(item)}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Открыть комментарии к посту"
-                    style={({ pressed }) => [
-                      styles.channelCommentsLink,
-                      {
-                        alignSelf: isOwn ? 'flex-end' : 'flex-start',
-                        backgroundColor: colors.surfaceSecondary,
-                        opacity: pressed ? 0.7 : 1,
-                      },
-                    ]}
-                  >
-                    <Ionicons name="chatbubble-outline" size={12} color={colors.primary} />
-                    <Text style={[styles.channelCommentsLinkText, { color: colors.primary }]}>
-                      {`Комментарии (${channelCommentCounts[item.id] ?? 0})`}
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
-            );
-
-            if (item.isLocked || item.unlockAt) {
-              return wrapGroup(
-                <ChronoMessageBubble
-                  message={item}
-                  isOwn={isOwn}
-                  senderName={senderUser?.name}
-                  senderAvatar={senderUser?.avatar}
-                  onUnlock={(msgId) => {
-                  if (__DEV__) console.log('Unlocked msg:', msgId);
-                  const updatedMessages = messages.map(m => m.id === msgId ? { ...m, isLocked: false } : m);
-                  setStoreMessages(id as string, updatedMessages);
-                  if (msgId.startsWith('temp-')) return;
-                  supabase.from('messages').update({ is_locked: false }).eq('id', msgId).then(({ error }) => {
-                    if (error && __DEV__) console.warn('Failed to persist chrono unlock:', error);
-                  });
-                }}
-                />
-              );
-            }
-
-            return wrapGroup(
-              <MessageBubble
-                message={item}
-                isOwn={isOwn}
-                showTail={showTail}
-                isGroup={chat.isGroup}
-                senderName={senderUser?.name}
-                senderAvatar={senderUser?.avatar}
-                isMasked={isMaskingEnabled}
-                repliedMessage={item.replyTo ? messages.find(m => m.id === item.replyTo) : undefined}
-                isSelected={selectedMessageIds.has(item.id)}
-                onPress={isSelectionMode ? (msg) => toggleSelectedMessage(msg) : undefined}
-                onLongPress={(msg) => {
-                  if (isSelectionMode) {
-                    toggleSelectedMessage(msg);
-                    return;
-                  }
-                  setSelectedMessage(msg);
-                  contextMenuModalRef.current?.present();
-                }}
-                onSwipeToReply={isSelectionMode ? undefined : (msg) => {
-                  setReplyingToMessage(msg);
-                }}
-                onRetry={handleRetryMessage}
-              />
-            );
-          }}
+          renderItem={renderMessageItem}
         />
 
         {!isAtBottom && (
