@@ -5,7 +5,7 @@ Supabase + LiveKit). Evidence was collected from source code, the applied
 migrations, the read-only Supabase PostgREST schema probe (anon/publishable key),
 `npm run typecheck`, `npm test`, `npm run license:check`, and
 `scripts/verify-supabase-chat-schema.ps1`. No destructive command was run. The
-2026-12-12/13 schema changes were applied as forward migrations 006–009.
+2026-12-12/13 schema changes were applied as forward migrations 006–011.
 
 ## 1. Verified architecture
 
@@ -236,7 +236,7 @@ Production schema check:
 `powershell -ExecutionPolicy Bypass -File scripts/verify-supabase-chat-schema.ps1`
 
 Applied SQL: `supabase/migrations/202612080001_production_hardening.sql` and
-`202612120006`–`202612120010` (already applied).
+`202612120006`–`202612120011` (already applied).
 
 Deploy functions (with Supabase CLI linked):
 ```bash
