@@ -77,6 +77,12 @@ export function usePushNotifications() {
           if (handledNotificationIds.has(identifier)) return;
           handledNotificationIds.add(identifier);
           const data = response.notification.request.content.data as Record<string, any>;
+          const clearLastResponse = () => {
+            const clear = (Notifications as any).clearLastNotificationResponseAsync;
+            if (typeof clear === 'function') {
+              void clear().catch(() => {});
+            }
+          };
           if (data?.type === 'call' && data?.callId) {
             router.push({
               pathname: '/call/incoming',
@@ -87,6 +93,12 @@ export function usePushNotifications() {
                 roomName: data.roomName ? String(data.roomName) : '',
               },
             });
+            clearLastResponse();
+            return;
+          }
+          if (data?.type === 'workflow') {
+            router.push('/projects' as any);
+            clearLastResponse();
             return;
           }
           if (data?.chatId) {
@@ -100,6 +112,12 @@ export function usePushNotifications() {
               ? `?messageId=${encodeURIComponent(String(data.messageId))}`
               : '';
             router.push(`/chat/${chatId}${messageId}`);
+            clearLastResponse();
+            return;
+          }
+          if (data?.type) {
+            router.push('/notifications' as any);
+            clearLastResponse();
           }
         };
 

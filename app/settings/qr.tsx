@@ -12,6 +12,7 @@ import {
 import { Stack, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
+import * as Linking from 'expo-linking';
 import QRCode from 'react-native-qrcode-svg';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -80,7 +81,7 @@ export default function QrCodeScreen() {
   const username = profile.username;
   const name = profile.name || 'User';
   const avatar = profile.avatar || `https://ui-avatars.com/api/?name=${name}`;
-  const deepLink = `messengerapp://user/${encodeURIComponent(username)}`;
+  const deepLink = Linking.createURL(`/user/${encodeURIComponent(username)}`);
 
   const handleCopyLink = async () => {
     await Clipboard.setStringAsync(deepLink);

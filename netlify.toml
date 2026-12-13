@@ -1,2 +1,53 @@
+[build]
+  command = "npm run export:web"
+  publish = "dist"
+
 [build.environment]
   SECRETS_SCAN_OMIT_KEYS = "EXPO_PUBLIC_SUPABASE_ANON_KEY,EXPO_PUBLIC_GOOGLE_API_KEY,EXPO_PUBLIC_GIPHY_API_KEY,EXPO_PUBLIC_LIVEKIT_URL,EXPO_PUBLIC_EAS_PROJECT_ID"
+
+# Expo static export writes dynamic routes as literal [param].html files.
+# Cold visits to shared links must rewrite to those files before the SPA boots.
+[[redirects]]
+  from = "/chat/media/*"
+  to = "/chat/media/[id].html"
+  status = 200
+
+[[redirects]]
+  from = "/chat/*"
+  to = "/chat/[id].html"
+  status = 200
+
+[[redirects]]
+  from = "/channel/join/*"
+  to = "/channel/join/[id].html"
+  status = 200
+
+[[redirects]]
+  from = "/channel/*"
+  to = "/channel/[id].html"
+  status = 200
+
+[[redirects]]
+  from = "/workspace/join/*"
+  to = "/workspace/join/[token].html"
+  status = 200
+
+[[redirects]]
+  from = "/workspace/*"
+  to = "/workspace/[id].html"
+  status = 200
+
+[[redirects]]
+  from = "/user/*"
+  to = "/user/[username].html"
+  status = 200
+
+[[redirects]]
+  from = "/call/*"
+  to = "/call/[id].html"
+  status = 200
+
+[[redirects]]
+  from = "/join/*"
+  to = "/join/[id].html"
+  status = 200

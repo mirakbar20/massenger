@@ -311,6 +311,9 @@ export default function RootLayout() {
     const isPasswordResetRoute = currentSegment === 'settings' && (segments[1] as string | undefined) === 'reset-password';
     const isMfaRoute = currentSegment === '(auth)' && (segments[1] as string | undefined) === 'mfa';
     const isJoinRoute = currentSegment === 'join';
+    const isChannelJoinRoute = currentSegment === 'channel' && (segments[1] as string | undefined) === 'join';
+    const isWorkspaceJoinRoute = currentSegment === 'workspace' && (segments[1] as string | undefined) === 'join';
+    const isPublicProfileRoute = currentSegment === 'user';
     // Store listings and pre-signup readers must be able to open the
     // privacy/terms/copyright pages without a session.
     const isPublicLegalRoute = currentSegment === 'legal';
@@ -325,7 +328,17 @@ export default function RootLayout() {
     if (session && inAuthGroup && !isMfaRoute) {
       // Redirect away from auth screens if signed in
       router.replace('/(tabs)/chats');
-    } else if (!session && !inAuthGroup && !isPasswordResetRoute && !isJoinRoute && !isPublicLegalRoute && currentSegment !== 'index') {
+    } else if (
+      !session
+      && !inAuthGroup
+      && !isPasswordResetRoute
+      && !isJoinRoute
+      && !isChannelJoinRoute
+      && !isWorkspaceJoinRoute
+      && !isPublicProfileRoute
+      && !isPublicLegalRoute
+      && currentSegment !== 'index'
+    ) {
       // Redirect to auth screens if not signed in
       router.replace('/(auth)/onboarding');
     }
