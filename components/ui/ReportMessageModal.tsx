@@ -41,6 +41,12 @@ export function ReportMessageModal({ visible, message, chatId, onClose }: Props)
   const [details, setDetails] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const handleClose = () => {
+    setReason(null);
+    setDetails('');
+    onClose();
+  };
+
   const submit = async () => {
     if (!user || !message || !reason || isSubmitting) return;
     if (reason === 'copyright' && details.trim().length < 20) {
@@ -64,9 +70,7 @@ export function ReportMessageModal({ visible, message, chatId, onClose }: Props)
       });
       if (error) throw error;
       platformAlert('Жалоба отправлена', 'Мы проверим сообщение и примем меры, если нарушение подтвердится.');
-      setReason(null);
-      setDetails('');
-      onClose();
+      handleClose();
     } catch (error: any) {
       const text = String(error?.message || '');
       platformAlert(
@@ -81,19 +85,19 @@ export function ReportMessageModal({ visible, message, chatId, onClose }: Props)
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
       <KeyboardAvoidingView
         style={styles.keyboardAvoider}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Pressable style={styles.overlay} onPress={onClose}>
+        <Pressable style={styles.overlay} onPress={handleClose}>
         <Pressable
           style={[styles.sheet, { backgroundColor: colors.surface }]}
           onPress={(event) => event.stopPropagation()}
         >
           <View style={styles.header}>
             <Text style={[styles.title, { color: colors.text }]}>Пожаловаться на сообщение</Text>
-            <Pressable onPress={onClose} hitSlop={10}>
+            <Pressable onPress={handleClose} hitSlop={10}>
               <Ionicons name="close" size={22} color={colors.textSecondary} />
             </Pressable>
           </View>
@@ -155,7 +159,7 @@ export function ReportMessageModal({ visible, message, chatId, onClose }: Props)
           />
 
           <View style={styles.footer}>
-            <Pressable style={[styles.cancelButton, { borderColor: colors.border }]} onPress={onClose}>
+            <Pressable style={[styles.cancelButton, { borderColor: colors.border }]} onPress={handleClose}>
               <Text style={[styles.cancelText, { color: colors.textSecondary }]}>Отмена</Text>
             </Pressable>
             <Pressable

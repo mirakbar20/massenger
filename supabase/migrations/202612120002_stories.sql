@@ -144,11 +144,14 @@ BEGIN
       WHERE v.story_id = s.id
         AND v.viewer_id = auth.uid()
     ) AS viewed,
-    (
-      SELECT count(*)::INTEGER
-      FROM public.story_views v
-      WHERE v.story_id = s.id
-    ) AS view_count
+    CASE
+      WHEN s.user_id = auth.uid() THEN (
+        SELECT count(*)::INTEGER
+        FROM public.story_views v
+        WHERE v.story_id = s.id
+      )
+      ELSE 0
+    END AS view_count
   FROM public.stories s
   JOIN public.profiles p ON p.id = s.user_id
   WHERE s.expires_at > NOW()
