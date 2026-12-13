@@ -13,6 +13,9 @@ interface UploadState {
   url: string | null;
 }
 
+// avatars/covers buckets have a 10 MB server-side limit.
+const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024;
+
 export function useImageUpload() {
   const [state, setState] = useState<UploadState>({
     isUploading: false,
@@ -45,6 +48,9 @@ export function useImageUpload() {
               ? 'heic'
               : 'jpg';
       const payload = await prepareUploadBody(uri, mimeType);
+      if (payload.size > MAX_IMAGE_UPLOAD_BYTES) {
+        throw new Error('Изображение больше 10 МБ.');
+      }
 
       const fileName = `${userId}/${Date.now()}.${extension}`;
 

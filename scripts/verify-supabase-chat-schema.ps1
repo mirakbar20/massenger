@@ -143,9 +143,12 @@ if (-not (Test-RestTable -Table 'messages' `
     -Hint $repairHint)) { $failures++ }
 
 Write-Host '--- storage buckets ---' -ForegroundColor Cyan
-foreach ($bucket in @('chat-media', 'avatars', 'covers')) {
+foreach ($bucket in @('avatars', 'covers')) {
   if (-not (Test-StorageBucket -Bucket $bucket)) { $failures++ }
 }
+# chat-media and project-files are private: anonymous endpoints cannot
+# distinguish a private bucket from a missing one.
+if (-not (Test-StorageBucket -Bucket 'chat-media' -IsPrivate $true)) { $failures++ }
 if (-not (Test-StorageBucket -Bucket 'project-files' -IsPrivate $true)) { $failures++ }
 
 Write-Host '--- tables required by the client ---' -ForegroundColor Cyan

@@ -16,9 +16,11 @@
 - Blocking plus user reports (`user_reports`, reasons: spam/harassment/illegal)
   with a manual review queue in Supabase.
 - Server-side rate limits: messages 60/minute and 1,000/day; reports 20/day; channel comments 30/minute and 500/day.
-- Workspace storage is metered per upload and checked against the plan before upload.
+- Storage is metered server-side per object; the workspace is derived from the chat, not trusted from the client. A per-user 5 GB safety cap applies to chats not bound to a workspace.
 - Privacy enforcement: who can message, add to groups, or call is stored and checked server-side.
-- Public channels with admin-only posting and channel management (comments still absent).
+- Public/private channels with admin-only posting, comments, scheduled posts, analytics and channel management.
+- Stories (24h), workspace/project features, E2EE key backup and server-side Stripe billing foundations.
+- Privacy Policy refreshed 2026-12-13 for Stories, channels, workspaces, billing, key backup, retention, GIPHY, AI and subprocessors; operator placeholders and counsel review remain mandatory.
 - TLS transport, Supabase RLS, MFA support, session revocation, chunked
   SecureStore session persistence, audit-relevant triggers.
 - Inactive-account deletion function (must be configured with `CRON_SECRET`).
@@ -53,7 +55,7 @@
 8. **Age assurance.** The checkbox is a self-declaration. If minors are a real
    audience or local law requires stronger age assurance, implement it and a
    parental-consent flow.
-9. **Privacy Policy refresh.** Add Stories/view data, channel comments/scheduled posts, encrypted key-backup ciphertext, GIPHY/Stripe subprocessors and the retention windows before launch.
+9. **Privacy Policy review.** The 2026-12-13 text now covers Stories/view data, channel comments/scheduled posts, encrypted key-backup ciphertext, GIPHY/Stripe/AI/push subprocessors and the retention windows. Counsel must still verify it against the final operator, markets and signed DPAs.
 10. **Breach and rights-request runbook.** Define who investigates, the 72-hour
    GDPR notification path, user notification templates, and the export/delete
    SLA.
@@ -131,18 +133,19 @@
 > These windows are policy defaults, not legal requirements. Counsel must
 > review them for every launch market, and they must match the published
 > Privacy Policy / Data Retention Schedule. Legal holds and law-enforcement
-> preservation requests override them: pause the `retention-cleanup` job (or
-> exclude affected rows) while a hold applies.
+> preservation requests override them: set `legal_hold = true` on affected
+> rows (only service_role/admin tooling can do this) instead of disabling the
+> whole cleanup job.
 
 The pg_cron job `retention-cleanup` in
 `supabase/migrations/202612120005_retention_jobs.sql` runs daily at 03:30 UTC:
 
 | Data | Deleted when | Preserved |
 | --- | --- | --- |
-| Stories (`stories`) | `expires_at` more than 7 days in the past | `story_views` cascade with the story |
-| Closed reports (`user_reports`) | status `resolved`/`dismissed` and `created_at` older than 365 days | open/reviewing reports are never deleted |
-| Workspace audit log (`workspace_audit_log`) | `created_at` older than 365 days | 1 year of membership/role/rename history retained |
-| Scheduled channel posts (`scheduled_channel_posts`) | status `sent`/`canceled` and `created_at` older than 90 days | pending posts are never deleted |
+| Stories (`stories`) | `expires_at` more than 7 days in the past and `legal_hold = false` | `story_views` cascade with the story |
+| Closed reports (`user_reports`) | status `resolved`/`dismissed`, `legal_hold = false`, and `COALESCE(reviewed_at, created_at)` older than 365 days | open/reviewing and held reports are never deleted |
+| Workspace audit log (`workspace_audit_log`) | `created_at` older than 365 days and `legal_hold = false` | 1 year of membership/role/rename history retained |
+| Scheduled channel posts (`scheduled_channel_posts`) | status `sent`/`canceled`, `legal_hold = false`, and `COALESCE(updated_at, created_at)` older than 90 days | pending and held posts are never deleted |
 
 Notes:
 
