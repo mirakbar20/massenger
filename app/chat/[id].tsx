@@ -1759,7 +1759,7 @@ export default function ChatRoomScreen() {
         handleIndicatorStyle={{ backgroundColor: colors.border }}
       >
         <BottomSheetView style={styles.bottomSheetContent}>
-          <Text style={[styles.summaryTitle, { color: colors.text }]}>✨ AI Ассистент</Text>
+          <Text style={[styles.summaryTitle, { color: colors.text }]} accessibilityRole="header">✨ AI Ассистент</Text>
           <Text style={[styles.summaryText, { color: colors.textSecondary }]}>
             Выберите действие для этого чата:
           </Text>
@@ -1790,7 +1790,7 @@ export default function ChatRoomScreen() {
         handleIndicatorStyle={{ backgroundColor: colors.border }}
       >
         <BottomSheetView style={styles.bottomSheetContent}>
-          <Text style={[styles.summaryTitle, { color: colors.text }]}>⏳ Отправить капсулу времени</Text>
+          <Text style={[styles.summaryTitle, { color: colors.text }]} accessibilityRole="header">⏳ Отправить капсулу времени</Text>
           <Text style={[styles.summaryText, { color: colors.textSecondary }]}>
             Когда получатель сможет открыть это сообщение?
           </Text>
@@ -1822,7 +1822,7 @@ export default function ChatRoomScreen() {
         handleIndicatorStyle={{ backgroundColor: colors.border }}
       >
         <BottomSheetView style={styles.bottomSheetContent}>
-          <Text style={[styles.summaryTitle, { color: colors.text }]}>Действия с сообщением</Text>
+          <Text style={[styles.summaryTitle, { color: colors.text }]} accessibilityRole="header">Действия с сообщением</Text>
           <View style={{ marginTop: 16, gap: 10 }}>
             {/* React */}
             <Pressable accessibilityRole="button" style={[styles.aiActionButton, { backgroundColor: colors.surfaceSecondary }]} onPress={() => {
@@ -2002,6 +2002,7 @@ export default function ChatRoomScreen() {
                   <Pressable
                     key={c.id}
                     accessibilityRole="checkbox"
+                    accessibilityLabel={chatName || 'Чат'}
                     accessibilityState={{ checked: isTargetSelected, disabled: isForwarding }}
                     disabled={isForwarding}
                     style={{
@@ -2037,7 +2038,7 @@ export default function ChatRoomScreen() {
             {isForwarding && (
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Layout.spacing.sm, marginTop: Layout.spacing.md }}>
                 <ActivityIndicator size="small" color={colors.primary} />
-                <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
+                <Text style={{ color: colors.textSecondary, fontSize: 13 }} accessibilityLiveRegion="polite">
                   {forwardProgress ? `Пересылаем… ${forwardProgress.done} из ${forwardProgress.total}` : 'Пересылаем…'}
                 </Text>
               </View>
@@ -2050,6 +2051,9 @@ export default function ChatRoomScreen() {
               ]}
               onPress={handleForwardToSelectedChats}
               disabled={forwardSelectedChatIds.size === 0 || isForwarding}
+              accessibilityRole="button"
+              accessibilityLabel={isForwarding ? 'Пересылаем сообщения' : `Переслать в ${forwardSelectedChatIds.size} ${pluralizeChats(forwardSelectedChatIds.size)}`}
+              accessibilityState={{ disabled: forwardSelectedChatIds.size === 0 || isForwarding, busy: isForwarding }}
             >
               {isForwarding && <ActivityIndicator size="small" color={colors.onPrimary} />}
               <Text style={[styles.forwardPrimaryText, { color: colors.onPrimary }]}>
@@ -2062,6 +2066,9 @@ export default function ChatRoomScreen() {
               style={{ marginTop: Layout.spacing.md, alignItems: 'center', opacity: isForwarding ? 0.5 : 1 }}
               onPress={closeForwardModal}
               disabled={isForwarding}
+              accessibilityRole="button"
+              accessibilityLabel="Отменить пересылку"
+              accessibilityState={{ disabled: isForwarding }}
             >
               <Text style={{ color: colors.primary, fontWeight: Layout.fontWeight.bold }}>Отмена</Text>
             </Pressable>
