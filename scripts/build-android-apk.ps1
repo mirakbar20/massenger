@@ -96,6 +96,27 @@ try {
   & npx.cmd expo prebuild --platform android --no-install
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+  # A previous build may have been staged at a different drive/path. Kotlin
+  # incremental caches store absolute source paths, and reusing them across
+  # roots fails with "this and base files have different roots". Purge native
+  # caches inside node_modules; Android project caches were just recreated.
+  Write-Host 'Clearing stale native build caches in node_modules...'
+  Get-ChildItem -LiteralPath (Join-Path $projectRoot 'node_modules') -Directory -ErrorAction SilentlyContinue |
+    ForEach-Object {
+      foreach ($relativeCache in @('android\build', 'android\.cxx')) {
+        $cachePath = Join-Path $_.FullName $relativeCache
+        if (Test-Path -LiteralPath $cachePath) {
+          Remove-Item -LiteralPath $cachePath -Recurse -Force -ErrorAction SilentlyContinue
+        }
+      }
+    }
+  foreach ($projectCache in @('android\.gradle', 'android\app\build', 'android\.cxx')) {
+    $cachePath = Join-Path $projectRoot $projectCache
+    if (Test-Path -LiteralPath $cachePath) {
+      Remove-Item -LiteralPath $cachePath -Recurse -Force -ErrorAction SilentlyContinue
+    }
+  }
+
   # Keep the project, SDK and JDK arguments ASCII when native tools invoke
   # cmd.exe. Windows 8.3 aliases work for Gradle without a persistent drive.
   $gradleProjectRoot = (& cmd.exe /d /c ('for %I in ("{0}") do @echo %~sI' -f $projectRoot) | Select-Object -Last 1).Trim()
@@ -124,7 +145,7 @@ try {
   $gradleText = $gradleText -replace '(?m)^org\.gradle\.workers\.max=.*\r?\n?', ''
   $gradleText = $gradleText -replace '(?m)^org\.gradle\.parallel=.*\r?\n?', ''
   $javaPropertyPath = $gradleJavaHome.Replace('\', '/')
-  Set-Content -LiteralPath $gradleProperties -Value ($gradleText.TrimEnd() + "`r`norg.gradle.java.home=$javaPropertyPath`r`norg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=384m`r`norg.gradle.workers.max=2`r`norg.gradle.parallel=false`r`n")
+  Set-Content -LiteralPath $gradleProperties -Value ($gradleText.TrimEnd() + "`r`norg.gradle.java.home=$javaPropertyPath`r`norg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=384m`r`norg.gradle.workers.max=2`r`norg.gradle.parallel=false`r`n# Kotlin caches store absolute paths; staging may move between drives.`r`nkotlin.incremental=false`r`n")
 
   $localProperties = Join-Path $projectRoot 'android\local.properties'
   Set-Content -LiteralPath $localProperties -Value ("sdk.dir={0}`r`n" -f $gradleSdkRoot.Replace('\', '/'))

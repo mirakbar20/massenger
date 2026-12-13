@@ -83,7 +83,8 @@
     "test": "node scripts/run-tests.mjs",
     "verify": "npm run typecheck && npm test",
     "license:check": "node scripts/check-licenses.mjs",
-    "export:web": "expo export --platform web"
+    "export:web": "expo export --platform web",
+    "smoke:web": "node scripts/smoke-web.mjs"
   },
   "private": true,
   "expo": {
