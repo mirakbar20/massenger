@@ -444,11 +444,15 @@ async function formatMessageRecord(
   record: any,
   currentUserId: string,
   context?: DecryptionContext,
+  options?: { decrypt?: boolean },
 ): Promise<Message> {
   const parsedMessage = parseMessageRecord(record);
   let text = parsedMessage.text;
+  const encrypted = Boolean(record.is_encrypted || looksEncrypted(record.content || record.text || ''));
 
-  if (record.is_encrypted || looksEncrypted(record.content || record.text || '')) {
+  if (encrypted && options?.decrypt === false) {
+    text = '🔒 Зашифровано';
+  } else if (encrypted) {
     try {
       const encryptedData: EncryptedData = JSON.parse(record.content || record.text);
       const privateKey = context?.privateKey !== undefined
@@ -535,8 +539,55 @@ async function formatMessageRecord(
     unlockAt: record.unlock_at || undefined,
     editedAt: record.edited_at || undefined,
     clientMessageId: record.client_message_id || undefined,
-    isEncrypted: Boolean(record.is_encrypted || looksEncrypted(record.content || record.text || '')),
+    isEncrypted: encrypted,
+    decryptionPending: encrypted && options?.decrypt === false ? true : undefined,
   };
+}
+
+async function decryptEncryptedRows(
+  rows: any[],
+  currentUserId: string,
+  context?: DecryptionContext,
+): Promise<Message[]> {
+  const encryptedRows = rows.filter(
+    (record) => record.is_encrypted || looksEncrypted(record.content || record.text || ''),
+  );
+  if (encryptedRows.length === 0) return [];
+  return mapWithConcurrency(
+    encryptedRows,
+    MESSAGE_FORMAT_CONCURRENCY,
+    (record) => formatMessageRecord(record, currentUserId, context),
+  );
+}
+
+/**
+ * Paint encrypted placeholders first, then replace only their text as the
+ * background decryptor finishes. New messages that arrive meanwhile are kept.
+ */
+function decryptRowsInBackground(
+  chatId: string,
+  rows: any[],
+  currentUserId: string,
+  context: DecryptionContext | undefined,
+  set: (updater: (state: any) => any) => void,
+): void {
+  void decryptEncryptedRows(rows, currentUserId, context)
+    .then((decrypted) => {
+      if (decrypted.length === 0) return;
+      const byId = new Map(decrypted.map((message) => [message.id, message]));
+      set((state) => {
+        const current = state.messagesByChat[chatId] || [];
+        return {
+          messagesByChat: {
+            ...state.messagesByChat,
+            [chatId]: current.map((message: Message) => byId.get(message.id) ?? message),
+          },
+        };
+      });
+    })
+    .catch((error) => {
+      if (__DEV__) console.warn('[Supabase] Background message decryption failed:', error);
+    });
 }
 
 /**
@@ -1358,7 +1409,7 @@ export const useChatStore = create<ChatState>()(
           const formatted = await mapWithConcurrency(
             rows,
             MESSAGE_FORMAT_CONCURRENCY,
-            (m: any) => formatMessageRecord(m, userId, decryptionContext),
+            (m: any) => formatMessageRecord(m, userId, decryptionContext, { decrypt: false }),
           );
           // Не затираем локальные сообщения, которых ещё нет на сервере
           // (pending/failed + уже подгруженные старые страницы истории).
@@ -1388,6 +1439,7 @@ export const useChatStore = create<ChatState>()(
           set((state) => ({
             hasMoreByChat: { ...state.hasMoreByChat, [chatId]: rows.length === MESSAGE_PAGE_SIZE },
           }));
+          decryptRowsInBackground(chatId, rows, userId, decryptionContext, set);
         } catch (error) {
           if (__DEV__) console.warn(`[Supabase] Failed to fetch messages for ${chatId}:`, error);
           set((state) => ({
@@ -1423,7 +1475,7 @@ export const useChatStore = create<ChatState>()(
           const formatted = await mapWithConcurrency(
             rows,
             MESSAGE_FORMAT_CONCURRENCY,
-            (m: any) => formatMessageRecord(m, userId, decryptionContext),
+            (m: any) => formatMessageRecord(m, userId, decryptionContext, { decrypt: false }),
           );
           set((state) => {
             const existing = state.messagesByChat[chatId] || [];
@@ -1436,6 +1488,7 @@ export const useChatStore = create<ChatState>()(
               },
             };
           });
+          decryptRowsInBackground(chatId, rows, userId, decryptionContext, set);
           return formatted;
         } catch (error) {
           if (__DEV__) console.warn('[ChatStore] Failed to load message context:', error);
@@ -1492,7 +1545,7 @@ export const useChatStore = create<ChatState>()(
           const formatted = await mapWithConcurrency(
             rows,
             MESSAGE_FORMAT_CONCURRENCY,
-            (m: any) => formatMessageRecord(m, userId, decryptionContext),
+            (m: any) => formatMessageRecord(m, userId, decryptionContext, { decrypt: false }),
           );
 
           set((state) => {
@@ -1504,6 +1557,7 @@ export const useChatStore = create<ChatState>()(
               hasMoreByChat: { ...state.hasMoreByChat, [chatId]: rows.length === MESSAGE_PAGE_SIZE },
             };
           });
+          decryptRowsInBackground(chatId, rows, userId, decryptionContext, set);
         } catch (error) {
           if (__DEV__) console.warn(`[Supabase] Failed to load older messages for ${chatId}:`, error);
         } finally {

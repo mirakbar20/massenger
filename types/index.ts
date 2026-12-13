@@ -73,6 +73,8 @@ export interface Message {
   editedAt?: string;
   /** Серверный флаг messages.is_encrypted для текущего пузыря. */
   isEncrypted?: boolean;
+  /** Текст ещё не расшифрован; UI показывает безопасный placeholder. */
+  decryptionPending?: boolean;
 }
 
 // --- Bots & AI ---
