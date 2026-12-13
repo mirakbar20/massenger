@@ -1,4 +1,4 @@
-# Feature Matrix (2026-12-10)
+# Feature Matrix (2026-12-13)
 
 Статусы честные: ✅ — есть код и проверенный сценарий; 🟡 — работает частично
 или требует внешних настроек; 🔴 — заглушка/отсутствует. Доказательство —
@@ -28,12 +28,16 @@
 | «Избранное» | ✅ | `create_saved_messages` + self-chat |
 | Поиск по чату/глобальный | ✅ | серверный FTS + контекст ±20 сообщений вокруг найденного |
 | Жалоба на пользователя/сообщение | ✅ | `user_reports` |
-| Rate limits | ✅ | 60/мин, 1000/день, 20 жалоб/день |
+| Rate limits | ✅ | 60/мин, 1000/день, 20 жалоб/день; комментарии каналов 30/мин, 500/день |
 | E2EE личный текст | 🟡 | ECDH + AES; нет проверки ключей/мультиустройства |
-| E2EE группы | 🟡 | создание, ключи, ротация, история, safety number, QR-сканер; доверенные устройства позже |
-| Мультиустройство/история на новом устройстве | 🔴 | нет синхронизации ключей/истории |
+| E2EE группы | 🟡 | распределение/ротация ключей, история, safety number, QR; trusted-device sync позже |
+| E2EE key backup | ✅ | PBKDF2 600k + AES-GCM, owner-only RLS, восстановление; passphrase не хранится |
+| E2EE вложения/медиа | 🔴 | шифруется только текст; файлы — серверные объекты в private bucket |
+| Мультиустройство/история на новом устройстве | 🟡 | ключ восстанавливается из key backup; синхронизации истории/доверенных устройств нет |
 | Исчезающие сообщения | 🟡 | chrono/капсулы, не полноценный TTL |
-| Каналы | 🟡 | MVP: discovery, создание, подписка, admin-only посты, управление/выход/удаление; комментариев нет |
+| Каналы | ✅ | discovery, создание, подписка/private invite, admin-only посты, комментарии, отложенные посты, аналитика, управление |
+| Stories/статусы 24ч | ✅ | текст/фон/HTTPS image, просмотры и счётчик, cron-очистка, block/shared-chat RLS; произвольный хост изображения не проксируется |
+| Отложенные посты каналов | ✅ | админский планировщик + pg_cron публикация раз в минуту; редактирует только автор |
 | Боты/runtime | 🔴 | BotFather пишет команды, исполнения нет |
 
 ## Calls / voice
@@ -82,12 +86,12 @@
 
 | Feature | Status | Gap |
 |---|---|---|
-| Workspace + роли | 🟡 | workspaces/members/invites + switcher + settings + audit + moderation queue; SSO/SCIM позже |
-| Биллинг/подписки/entitlements | 🟡 | plans/subscriptions/usage + Stripe checkout/webhook/portal; нужны ключи; storage metering позже |
-| Админ-панель/аудит | 🟡 | audit-триггеры есть, UI нет |
-| Каналы/сообщества | 🔴 | нет |
-| Маркетплейс/боты | 🔴 | нет |
-| AI billing/лимиты | 🔴 | нет |
+| Workspace + роли | 🟡 | workspaces/members/invites + switcher + settings + audit + moderation queue + analytics; SSO/SCIM позже |
+| Биллинг/подписки/entitlements | 🟡 | plans/subscriptions/usage + Stripe checkout/webhook/portal; storage metering серверный (одна строка на объект, 5 ГБ cap, bucket limits); ключи и webhook не настроены; старые чаты без workspace |
+| Админ-панель/аудит | 🟡 | workspace audit log/analytics/report queue есть, глобальной админ-панели нет |
+| Каналы | ✅ | публичные/приватные, посты, комментарии, планировщик, аналитика |
+| Сообщества/маркетплейс | 🔴 | нет |
+| AI billing/лимиты | 🟡 | `usage_counters` + план-лимиты AI; оплаты нет |
 | SSO/SCIM/DLP | 🔴 | нет |
 | Публичный API | 🔴 | нет |
 
@@ -96,26 +100,24 @@
 | Control | Status | Gap |
 |---|---|---|
 | RLS по чатам | ✅ | проверено, self-join закрыт |
-| Приватные медиа | ✅ | private bucket + signed URL |
+| Приватные медиа | ✅ | private bucket + signed URL; серверные лимиты 50 МБ / 10 МБ |
 | Телефон/ДР скрыты | ✅ | `get_my_private_profile()` |
-| Consent/документы | 🟡 | шаблоны, нужен юрист и `LEGAL_DOCS_READY` |
+| Consent/документы | 🟡 | Privacy обновлён 2026-12-13; нужен юрист, юрлицо и `LEGAL_DOCS_READY = true` |
+| Copyright takedown | ✅ | причина «Авторские права», policy/counter-notice/repeat-infringer шаблон, `/legal/copyright`, license guard; agent contact — placeholder |
 | DPA/регион хранения | 🔴 | Сингапур; решение по рынкам не принято |
-| Модерация/CSAM/апелляции | 🔴 | только ручная очередь `user_reports` |
-| MFA | ✅ | TOTP + AAL gate |
+| Модерация/CSAM/апелляции | 🔴 | только ручная очередь `user_reports`; staffing/SLA/CSAM-процесса нет |
+| MFA | ✅ | TOTP + AAL gate в приложении; серверного `aal`-чека нет |
 | Сессии/отзыв | ✅ | `user_sessions`, chunked SecureStore |
 | Экспорт/удаление | ✅ | настройки + удаление storage |
-| Rate limits | ✅ | сообщения/жалобы |
+| Rate limits | ✅ | сообщения/жалобы/комментарии |
+| A11y | ✅ | labels/роли/touch targets/анонсы; формального WCAG/скринридер-аудита не было |
 | Пентест/баг-баунти | 🔴 | не проводились |
-| Тесты/CI | ✅ | 13 unit + typecheck + web export |
+| Тесты/CI | ✅ | 18/18 unit + typecheck + web export + license check; schema check pass |
 
 ## Следующие приоритеты
 
-1. Workspace/RBAC + биллинг (без этого нет Business-тарифа).
-2. Feeds/Calendars виджеты и GitHub read-only.
-3. Групповой E2EE и мультиустройство.
-4. Каналы + модерация/апелляции.
-5. Фото-альбомы, видео-миниатюры, поиск FTS.
-| Stories/статусы 24ч | ✅ | текст/фон/remote image, просмотры, счётчик и cron-очистка |
-| E2EE key backup | ✅ | PBKDF2 200k + AES-GCM, owner-only RLS, восстановление; passphrase не хранится |
-| Отложенные посты каналов | ✅ | админский планировщик + pg_cron публикация раз в минуту |
-| Copyright takedown | ✅ | причина «Авторские права», policy/counter-notice/repeat-infringer шаблон, license guard |
+1. Физическое device QA и подписанный release build; ключи/webhook Stripe.
+2. Bots runtime (команды, ответы, callback).
+3. Мультиустройство E2EE и шифрование медиа.
+4. Модерация/CSAM, data residency и юридические документы.
+5. Фото-альбомы, видео-миниатюры, allowlist/proxy для story-изображений.

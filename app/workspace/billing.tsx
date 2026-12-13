@@ -34,7 +34,9 @@ export default function WorkspaceBillingScreen() {
   const workspaces = useOrgStore((state) => state.workspaces);
   const workspaceId = typeof params.id === 'string' ? params.id : activeWorkspaceId || '';
   const activeWorkspace = workspaces.find((workspace) => workspace.id === workspaceId);
-  const canManageBilling = !activeWorkspace || activeWorkspace.role === 'owner' || activeWorkspace.role === 'admin';
+  const canManageBilling =
+    Boolean(activeWorkspace) &&
+    (activeWorkspace?.role === 'owner' || activeWorkspace?.role === 'admin');
   const { billing, isLoading, error, fetchBilling, startCheckout, openBillingPortal } = useBillingStore();
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [plansLoading, setPlansLoading] = useState(true);
@@ -88,11 +90,17 @@ export default function WorkspaceBillingScreen() {
   useEffect(() => {
     if (params.checkout !== 'success' || checkoutNoticeShown.current) return;
     checkoutNoticeShown.current = true;
-    if (workspaceId) void fetchBilling(workspaceId);
-    platformAlert(
-      'Оплата',
-      'Платёж принят. Подписка обновится после подтверждения платёжного провайдера — это может занять несколько секунд.',
-    );
+
+    void (async () => {
+      const refreshed = workspaceId ? await fetchBilling(workspaceId) : null;
+      const confirmed = refreshed?.status === 'active' || refreshed?.status === 'trialing';
+      platformAlert(
+        'Оплата',
+        confirmed
+          ? `Подписка подтверждена: ${refreshed?.planName || 'платный план'}.`
+          : 'Вернулись со страницы оплаты. Ждём подтверждение платёжного провайдера — обновите экран через несколько секунд.',
+      );
+    })();
   }, [params.checkout, workspaceId, fetchBilling]);
 
   useEffect(() => {
@@ -219,8 +227,8 @@ export default function WorkspaceBillingScreen() {
   };
   const canOpenPortal =
     canManageBilling &&
-    (billing?.planId || 'free') !== 'free' &&
-    ['active', 'trialing', 'past_due'].includes(billing?.status || '');
+    Boolean(billing) &&
+    ((billing?.planId || 'free') !== 'free' || (billing?.status || 'active') !== 'active');
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
@@ -250,7 +258,7 @@ export default function WorkspaceBillingScreen() {
                 </View>
               </View>
               <Text style={[styles.currentPrice, { color: colors.textSecondary }]}>
-                {billing?.priceMonthly ? `$${billing.priceMonthly} / участник / мес` : 'Бесплатно'}
+                {billing?.priceMonthly ? `$${billing.priceMonthly} / workspace / мес` : 'Бесплатно'}
               </Text>
               {billing?.currentPeriodEnd && (
                 <Text style={[styles.period, { color: colors.textTertiary }]}>
@@ -337,7 +345,7 @@ export default function WorkspaceBillingScreen() {
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.planName, { color: colors.text }]}>{plan.name}</Text>
                       <Text style={[styles.planPrice, { color: colors.textSecondary }]}>
-                        {plan.price_monthly ? `$${plan.price_monthly} / участник / мес` : 'Бесплатно'}
+                        {plan.price_monthly ? `$${plan.price_monthly} / workspace / мес` : 'Бесплатно'}
                       </Text>
                     </View>
                     {isCurrent ? (

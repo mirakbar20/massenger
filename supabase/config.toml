@@ -384,6 +384,10 @@ deno_version = 2
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
+# Stripe signs webhook deliveries itself; a Supabase JWT is not present.
+[functions.billing-webhook]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

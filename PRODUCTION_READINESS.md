@@ -1,20 +1,20 @@
-# Production Readiness Audit & Roadmap — 2026-12-08
+# Production Readiness Audit & Roadmap — 2026-12-13
 
 Scope: `messenger-app` (Expo SDK 57 / React Native 0.86 / Expo Router / Zustand /
-Supabase + LiveKit). Evidence was collected from source code, a read-only probe
-of the live Supabase PostgREST schema (anon/publishable key), `npm run
-typecheck`, and the new unit suite. No destructive command was run against
-production, and no DDL was applied: this workspace has no Supabase management
-token or service-role credential.
+Supabase + LiveKit). Evidence was collected from source code, the applied
+migrations, the read-only Supabase PostgREST schema probe (anon/publishable key),
+`npm run typecheck`, `npm test`, `npm run license:check`, and
+`scripts/verify-supabase-chat-schema.ps1`. No destructive command was run. The
+2026-12-12/13 schema changes were applied as forward migrations 006–009.
 
 ## 1. Verified architecture
 
 ```text
-Expo Router screens (47 routes)
-  → UI components (38)
-  → Zustand stores (11; useChatStore is the messaging core)
+Expo Router screens (~60 route modules)
+  → UI components (44)
+  → Zustand stores (13; useChatStore is the messaging core)
   → Supabase Auth / Postgres+RLS / Realtime / Storage
-  → Edge Functions (8) + LiveKit
+  → Edge Functions (11) + LiveKit
 ```
 
 Message flow: optimistic message → persistent outbox (`pendingMutations`) →
@@ -29,16 +29,74 @@ and `call_participants` exist (the probe used the wrong PK column `id`; both are
 composite-key tables). `profiles` columns exist but direct SELECT is denied to
 `anon`, which is expected after the presence-hardening migration.
 
+The 2026-12-12/13 security migrations add `storage_object_metering`,
+`chats.workspace_id`, Stories policy/length constraints and the key-backup KDF
+bound; earlier channel migrations added comments, private channels, scheduled
+posts and analytics. The 2026-12-13 read-only schema check passes for the
+required tables/columns and private buckets.
+
 ## 2. Baseline checks
 
 | Check | Result |
 |---|---|
-| `npm run typecheck` | PASS (after this pass) |
-| `npm test` | PASS — 13 tests |
-| `npm run export:web` | PASS — 51 static routes bundled |
-| Android release build | not re-run in this environment |
+| `npm run typecheck` | PASS |
+| `npm test` | PASS — 18/18 tests |
+| `npm run export:web` | PASS — static web export |
+| `npm run license:check` | PASS — no strong-copyleft in `node_modules` |
+| `scripts/verify-supabase-chat-schema.ps1` | PASS — tables/columns and private buckets |
+| Android release build / device QA | not run in this environment |
 
 ## 3. Fixed in this pass
+
+### Security pass (2026-12-12/13, applied)
+- **Storage metering is server-derived**: `storage_object_metering` keeps one row
+  per object path, so forwarding one upload into several chats does not multiply
+  usage. A Storage trigger derives the chat and workspace from the upload path,
+  verifies membership, deduplicates and enforces quota under a transaction-scoped
+  advisory lock. Chats not bound to a workspace fall under a per-user 5 GB safety
+  cap. `check_chat_storage_quota`, `check_storage_quota` and
+  `get_workspace_storage_usage` expose the reads; the billing screen shows the
+  meter.
+- **Bucket size limits are enforced by the server**: `chat-media` and
+  `project-files` 50 MB, `avatars`/`covers` 10 MB. A direct Storage API call
+  cannot bypass the client cap.
+- **Chats bind to workspaces explicitly**: `chats.workspace_id` plus
+  `set_chat_workspace()`, which requires both chat-admin and workspace-admin
+  rights. New channels and groups bind the active workspace, so uploads are
+  attributed server-side. Legacy chats remain unbound.
+- **Stories hardened**: insert requires an HTTPS image URL (≤2048), 1–500
+  content and expiry within 24h; select is limited to self, shared-chat authors
+  and excludes either-direction blocks; view counts are owner-only. Legacy
+  permissive story policies were removed so they cannot OR with the new checks.
+- **Scheduled channel posts**: only the author may edit content/time; other
+  admins may only cancel; identity fields and legal holds are immutable; the
+  publisher skips held posts.
+- **Retention with legal holds**: stories, reports, workspace audit log and
+  scheduled posts carry `legal_hold`; daily cleanup uses closure/update time and
+  never deletes held rows.
+- **Key backup**: PBKDF2-SHA256 600k for new backups (200k–2M accepted for old
+  ones) + AES-256-GCM with a fresh salt/IV; encrypt/decrypt is round-trip
+  verified; restore never overwrites a local key or replaces a different server
+  public key without explicit confirmation.
+- **Product work shipped**: Stories (24h), channel comments, scheduled posts,
+  private channels, channel analytics, workspace/RBAC/billing foundations,
+  copyright takedown flow, license guard, and accessibility labels/touch
+  targets/announcements.
+
+### Billing audit fixes (2026-12-13)
+- Checkout reuses the stored Stripe customer and refuses to create a second
+  subscription for a workspace that already has a live one; the client is sent
+  to the Billing Portal instead.
+- `get_workspace_billing` now displays the same effective plan as
+  `get_workspace_plan_limit`: past_due/unpaid/paused shows Free limits, while the
+  portal remains reachable.
+- The mock standalone Premium screen was removed and redirects to workspace
+  billing; per-seat copy was corrected to per-workspace.
+- The webhook derives the plan from the configured price first, matches async
+  failures to the stored subscription, handles `checkout.session.expired`, and
+  the durable `verify_jwt = false` setting is in `supabase/config.toml`.
+- `workspace_subscriptions` provider IDs are admin-only; `billing-checkout`,
+  `billing-portal` and `billing-webhook` were redeployed.
 
 ### Core messaging
 - **2026-12-09 follow-up:** chat-list compatibility fallback covers all three
@@ -85,7 +143,8 @@ composite-key tables). `profiles` columns exist but direct SELECT is denied to
 - **LiveKit namespace confusion closed**: call tokens are only issued for
   `call-…` rooms, voice rooms only for `room-…` rooms.
 - **Uploads**: avatar/cover upload uses the same native-safe reader as chat
-  media (fixes Android `content://`/`file://` failures) and enforces a 50 MB cap.
+  media (fixes Android `content://`/`file://` failures) and enforces a 10 MB cap,
+  matching the server bucket limit.
 - **Session persistence**: Supabase sessions are chunked across SecureStore
   entries, avoiding Android's ~2 KB per-value limit.
 - **Edge functions**: `auto-delete-inactive` fails closed without `CRON_SECRET`,
@@ -100,22 +159,28 @@ composite-key tables). `profiles` columns exist but direct SELECT is denied to
 ### Engineering quality
 - Pure message helpers extracted to `lib/messageUtils.ts`.
 - SecureStore chunk helpers in `lib/secureStoreChunks.ts`.
-- Node test suite (`tests/`) + `scripts/run-tests.mjs`; `npm test` / `npm run verify`.
-- GitHub Actions workflow `.github/workflows/ci.yml` (typecheck + tests).
+- Node test suite (`tests/`) + `scripts/run-tests.mjs`; `npm test` /
+  `npm run verify` — 18 tests passing.
+- GitHub Actions workflow `.github/workflows/ci.yml` (typecheck + tests + license
+  check).
 - `scripts/verify-supabase-chat-schema.ps1` now checks the new preference columns
-  and that `voice_rooms.access_code` is not readable by the anon key.
+  and that `voice_rooms.access_code` and private profile fields are not readable
+  by the anon key.
 - Idempotent hardening migration
   `supabase/migrations/202612080001_production_hardening.sql`.
 
 ## 4. Server steps
 
-1. **`202612080001_production_hardening.sql` is applied (2026-12-09).**
-   Verified in production: `chat_participants_protect_identity` and
-   `chat_participants_insert_guard` exist, only the admin INSERT policy remains,
-   `messages/calls` identity triggers exist, `voice_rooms.access_code` is not
-   readable by `authenticated`, and premium/bot profile updates are revoked.
+1. **Migrations applied**: `202612080001_production_hardening.sql` on
+   2026-12-09; `202612120006_security_review_fixes.sql`,
+   `202612120007_story_policy_fix.sql`,
+   `202612120008_chat_workspace_binding.sql`,
+   `202612120009_storage_bucket_limits.sql` and
+   `202612120010_billing_effective_plan.sql` on 2026-12-13. Verified with the
+   read-only schema check.
 2. **Deploy the changed Edge Functions**:
-   `auto-delete-inactive`, `ai-chat`, `jira-webhook`, `livekit-token`.
+   `auto-delete-inactive`, `ai-chat`, `jira-webhook`, `livekit-token` (and the
+   `billing-*` functions once Stripe credentials exist).
 3. **Configure `CRON_SECRET`** before invoking auto-delete; the function now
    returns 503 when the secret is missing.
 4. **Apply the client build** and run device QA (two accounts, Android + web).
@@ -123,8 +188,6 @@ composite-key tables). `profiles` columns exist but direct SELECT is denied to
 ## 5. Remaining roadmap
 
 ### Phase 0 — release gate (blocking)
-- Apply the SQL migration and deploy functions; verify with the queries at the
-  bottom of the migration.
 - Android/web two-account smoke: text, image, voice, file, GIF, forward,
   offline queue, reconnect, read badges, pin/archive, mute.
 - Push delivery with FCM/APNs credentials on a physical device.
@@ -132,34 +195,29 @@ composite-key tables). `profiles` columns exist but direct SELECT is denied to
 - Build a signed release APK/AAB and record the version.
 
 ### Phase 1 — product completion (highest user value)
-- Saved Messages: implemented 2026-12-09 on top of the existing
-  `create_saved_messages` RPC; the mobile chat list has an “Избранное” cell and
-  the self-only chat hides calls/profile actions.
-- Group invites toggle + “who can message me” enforcement in RPC/RLS.
-- Channels: create, post, subscribe (only a `ChannelCard` shell exists today).
 - Bots runtime: command dispatch, replies and callback queries (BotFather only
   writes rows; nothing executes them).
-- Per-chat notification exceptions and mute already support `is_muted`; add
-  server filtering for muted chats in `send-notification`.
 - Photo editor / multi-photo albums and video thumbnails.
+- Story audience controls are limited to shared-chat + block filtering; add
+  explicit lists/close-friends if product needs them.
 
 ### Phase 2 — hardening and scale
 - `chat-media` privacy: resolved 2026-12-10 (private bucket, membership-scoped
   access, signed URLs in all render paths).
-- Remove `phone` from ordinary profile SELECT (currently visible to every
-  authenticated user) and expose it through an owner-only RPC.
 - Per-user/IP rate limits for `ai-chat`, `send-notification`, `livekit-token`;
   restrict CORS to known origins.
-- Multi-device E2EE key recovery/verification (the current model is a useful
-  foundation, not a complete Signal-style protocol).
-- Group E2EE key distribution is not implemented: encrypted group sends fail
-  closed instead of storing plaintext keys. Wire wrapped-key import/export
-  before exposing encrypted groups in the UI.
-- Message search server-side and unread/read-receipt semantics for groups.
+- Multi-device E2EE: key backup exists, but there is no trusted-device sync or
+  full Signal-style key verification/recovery.
+- E2EE media is not encrypted: attachments remain server-side objects in the
+  private bucket. Either encrypt before upload or state the limit in product
+  copy.
+- Story images can point at any HTTPS host; add a proxy/allowlist or upload them
+  into our storage to stop third-party hosts learning viewer IP/referrer.
+- Group read-receipt and unread-counter semantics.
 
 ### Phase 3 — cleanup
-- Projects/Integrations/Vault placeholders: either wire real data or remove the
-  screens (`app/projects.tsx`, `app/integrations.tsx`, profile vault tab).
+- Figma inspector and Vault are still placeholders: either wire real data or
+  remove the screens.
 - Split `useChatStore` into message/outbox/realtime modules; add integration
   tests against a local Supabase instance.
 
@@ -170,11 +228,15 @@ npm run typecheck     # TypeScript
 npm test              # pure unit tests (no device/Supabase required)
 npm run verify        # typecheck + tests
 npm run export:web    # web bundle check
+npm run license:check # dependency license guard
 npm run android:apk   # local release APK
 ```
 
-Apply SQL:
-`supabase/migrations/202612080001_production_hardening.sql`
+Production schema check:
+`powershell -ExecutionPolicy Bypass -File scripts/verify-supabase-chat-schema.ps1`
+
+Applied SQL: `supabase/migrations/202612080001_production_hardening.sql` and
+`202612120006`–`202612120010` (already applied).
 
 Deploy functions (with Supabase CLI linked):
 ```bash
@@ -186,13 +248,30 @@ supabase functions deploy livekit-token
 
 ## 7. Residual risks not fixable in this workspace
 
-- **Compliance:** see `COMPLIANCE.md`. Legal documents/operator details are
-  templates, production registration is gated by `LEGAL_DOCS_READY`, and
-  data-residency/moderation/DPA work is required before launch.
-
-- The hardening migration is applied and a project-scoped PAT is stored locally
-  for the Supabase MCP server (not in git/config). No service-role credential is
-  available; server-side work still goes through SQL migrations.
+- **Compliance:** see `COMPLIANCE.md`. Legal documents are still templates, the
+  legal entity and counsel review are missing, and `LEGAL_DOCS_READY = false`
+  keeps production registration blocked. Data-residency, DPA and moderation
+  work is required before launch.
+- **Stripe:** checkout/webhook/portal code exists, but the keys and webhook
+  endpoint are not configured; paid plans must stay disabled until a test-mode
+  purchase, webhook and portal are verified.
+- **Workspace binding:** only new channels/groups bind to a workspace. Old chats
+  have `workspace_id = NULL` and count against the uploader's 5 GB personal
+  cap; bind them with `set_chat_workspace()` when an admin is available.
+- **Story image hosts:** the Stories check accepts any HTTPS URL (≤2048), so a
+  remote image can leak viewer IP/referrer to an arbitrary third party. No
+  allowlist or media proxy exists yet.
+- **E2EE scope:** text in personal secret chats and encrypted groups is
+  end-to-end encrypted; attachments and other media are private-bucket
+  server-side objects and are not E2EE.
+- **No device QA or release build:** push delivery, calls, media and offline
+  behavior have not been verified on physical devices in this environment.
+- **Moderation and CSAM:** only a manual `user_reports` queue exists; staffing,
+  SLA, appeals, evidence retention, law-enforcement path and CSAM escalation
+  are still open. Data residency (Supabase `ap-southeast-1`) is undecided.
+- The hardening migrations are applied and a project-scoped PAT is stored
+  locally for the Supabase MCP server (not in git/config). No service-role
+  credential is available; server-side work still goes through SQL migrations.
 - MFA is enforced by the app shell; PostgREST/Realtime policies do not check
   `auth.jwt()->>'aal'`. A stolen AAL1 access token can still call the API
   directly. Add AAL checks to sensitive RPC/edge-function paths (and consider
@@ -200,12 +279,9 @@ supabase functions deploy livekit-token
   server-side security boundary.
 - Media access mappings exist for attachments; run the media audit when adding
   new upload paths so every object is registered to a chat.
-- Push delivery and bidirectional audio/video require physical devices and
-  FCM/APNs credentials.
-- `npm audit --omit=dev` reports 27 advisories (11 moderate, 14 high,
-  2 critical), almost all transitive Expo/CLI/build-tool packages (zod,
-  xml-dom, ws, node-forge, cross-spawn). No `npm audit fix --force` was applied
-  because it would jump outside the pinned Expo 57 / RN 0.86 matrix; schedule an
-  Expo SDK upgrade and re-audit instead.
+- `npm audit --omit=dev` (2026-12-13) reports 29 advisories (13 moderate,
+  14 high, 2 critical), almost all transitive Expo/CLI/build-tool packages. No
+  `npm audit fix --force` was applied because it would jump outside the pinned
+  Expo 57 / RN 0.86 matrix; schedule an Expo SDK upgrade and re-audit instead.
 - Migration history in production is incomplete (older files were applied
   manually); do not run `supabase db push` blindly.

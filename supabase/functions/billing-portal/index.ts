@@ -34,7 +34,10 @@ serve(async (req) => {
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   const authorization = req.headers.get('Authorization');
 
-  if (!supabaseUrl || !anonKey || !serviceRoleKey || !authorization) {
+  if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+    return json({ error: 'Server configuration is incomplete' }, 503);
+  }
+  if (!authorization) {
     return json({ error: 'Unauthorized' }, 401);
   }
 

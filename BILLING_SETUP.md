@@ -4,12 +4,20 @@ The app ships a provider-agnostic billing foundation with Stripe as the first
 provider. Nothing charges users until the secrets below are configured and the
 Stripe webhook is registered.
 
-## 1. Apply the migration
+## 1. Apply the migrations
 
-`supabase/migrations/202612110009_billing_checkout.sql`
+Apply all migrations in order, or at minimum:
 
-It creates `billing_checkout_sessions` with admin-only read RLS. The plan,
-subscription and usage tables come from `202612090010_billing.sql`.
+- `202612090010_billing.sql` — plans, subscriptions, usage.
+- `202612110009_billing_checkout.sql` — checkout sessions with admin-only RLS.
+- `202612110016_security_hardening_followup2.sql` — `last_event_created`,
+  `billing_webhook_events` and active/trialing-only plan limits.
+- `202612120010_billing_effective_plan.sql` — billing display uses the same
+  effective-plan rule as enforcement; provider IDs are admin-only.
+
+The webhook inserts into `billing_webhook_events` and reads
+`workspace_subscriptions.last_event_created`, so applying only the checkout
+migration makes every webhook 500 after payment.
 
 ## 2. Deploy the functions
 
@@ -21,7 +29,13 @@ supabase functions deploy billing-webhook --no-verify-jwt
 
 `billing-checkout` keeps Supabase JWT verification (only signed-in users).
 `billing-webhook` must have JWT verification disabled because Stripe
-authenticates with its signature header, not a Supabase JWT.
+authenticates with its signature header, not a Supabase JWT. The durable
+setting is now in `supabase/config.toml`:
+
+```toml
+[functions.billing-webhook]
+verify_jwt = false
+```
 
 ## 3. Configure secrets
 
@@ -70,9 +84,17 @@ is idempotent, and upserts `workspace_subscriptions` via the service role.
 
 ## Known limitations
 
-- Downgrade to Free is done through the Stripe Billing Portal (illing-portal); plan changes land via webhooks.
-- One subscription row per workspace; event IDs are deduped and `last_event_created` prevents stale/out-of-order events from overwriting newer state.
-- `current_period_end` is set by subscription events, not checkout completion.
+- A workspace with an existing live subscription is sent to the Billing Portal;
+  checkout refuses to create a second subscription. This prevents orphaned
+  Stripe customers/subscriptions.
+- The webhook derives the plan from the configured `STRIPE_PRICE_*` price first,
+  then falls back to metadata. Plan changes made directly in Stripe still need
+  price IDs configured for the target plan.
+- One subscription row per workspace; event IDs are deduped and
+  `last_event_created` prevents stale events from overwriting newer state.
+  `current_period_end` is set by subscription events, not checkout completion.
+- Checkout return URLs use `APP_URL`, currently a web URL. Mobile deep-link
+  returns require universal links/app-link configuration.
 - No Stripe sandbox test has been run from this workspace.
-- The non-admin billing screen shows “Только админ”; the server also enforces
-  admin-only checkout.
+- The non-admin billing screen shows «Только админ»; the server also enforces
+  admin-only checkout. Provider customer/subscription IDs are admin-only.

@@ -91,6 +91,19 @@ const planExists = async (admin: AdminClient, planId: string): Promise<boolean> 
   return Boolean(data);
 };
 
+const planIdFromPrice = (subscription: StripeObject): string | null => {
+  const items = Array.isArray(subscription.items?.data) ? subscription.items.data : [];
+  const priceId = asId(items[0]?.price);
+  if (!priceId) return null;
+
+  const entries: Array<[string, string]> = [
+    ['pro', Deno.env.get('STRIPE_PRICE_PRO') || ''],
+    ['business', Deno.env.get('STRIPE_PRICE_BUSINESS') || ''],
+  ];
+  const match = entries.find(([, configured]) => configured && configured === priceId);
+  return match?.[0] ?? null;
+};
+
 const findSubscriptionByProviderId = async (admin: AdminClient, providerSubscriptionId: string) => {
   const { data, error } = await admin
     .from('workspace_subscriptions')
@@ -175,13 +188,33 @@ const handleCheckoutFailed = async (
     asUuid(session.client_reference_id) ?? asUuid(metadata.workspace_id);
   if (!workspaceId) return;
 
+  const sessionSubscriptionId = asId(session.subscription);
   const { data: existing, error: lookupError } = await admin
     .from('workspace_subscriptions')
-    .select('workspace_id, last_event_created')
+    .select('workspace_id, provider_subscription_id, last_event_created')
     .eq('workspace_id', workspaceId)
     .maybeSingle();
   if (lookupError) throw lookupError;
-  if (!existing) return;
+
+  if (typeof session.id === 'string' && session.id) {
+    const { error: checkoutError } = await admin
+      .from('billing_checkout_sessions')
+      .update({ status: 'failed' })
+      .eq('provider_session_id', session.id);
+    if (checkoutError) {
+      console.error('[billing-webhook] checkout failure update failed:', checkoutError.code ?? 'unknown');
+    }
+  }
+
+  // A failed upgrade checkout must not downgrade an unrelated active
+  // subscription. Only the currently stored subscription may be marked past due.
+  if (
+    !existing?.provider_subscription_id ||
+    !sessionSubscriptionId ||
+    existing.provider_subscription_id !== sessionSubscriptionId
+  ) {
+    return;
+  }
   if (Number(existing.last_event_created || 0) > eventCreated) return;
 
   const { error } = await admin
@@ -193,6 +226,20 @@ const handleCheckoutFailed = async (
     })
     .eq('workspace_id', workspaceId);
   if (error) throw error;
+};
+
+const handleCheckoutExpired = async (admin: AdminClient, rawSession: unknown) => {
+  const session = asObject(rawSession);
+  if (typeof session.id !== 'string' || !session.id) return;
+
+  const { error } = await admin
+    .from('billing_checkout_sessions')
+    .update({ status: 'expired' })
+    .eq('provider_session_id', session.id)
+    .eq('status', 'pending');
+  if (error) {
+    console.error('[billing-webhook] checkout expiry update failed:', error.code ?? 'unknown');
+  }
 };
 
 const handleSubscriptionEvent = async (
@@ -223,7 +270,10 @@ const handleSubscriptionEvent = async (
 
   let planId: string | null = 'free';
   if (!canceled) {
-    const candidate = asPlanId(metadata.plan_id) ?? existingPlanId;
+    // The paid price is authoritative; metadata is only a fallback when the
+    // price map is not configured yet.
+    const candidate =
+      planIdFromPrice(subscription) ?? asPlanId(metadata.plan_id) ?? existingPlanId;
     planId = candidate && (candidate === 'free' || (await planExists(admin, candidate)))
       ? candidate
       : null;
@@ -322,6 +372,9 @@ serve(async (req) => {
         break;
       case 'checkout.session.async_payment_failed':
         await handleCheckoutFailed(admin, event.data.object, eventCreated);
+        break;
+      case 'checkout.session.expired':
+        await handleCheckoutExpired(admin, event.data.object);
         break;
       case 'customer.subscription.created':
       case 'customer.subscription.updated':

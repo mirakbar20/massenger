@@ -40,7 +40,10 @@ serve(async (req) => {
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   const authorization = req.headers.get('Authorization');
 
-  if (!supabaseUrl || !anonKey || !serviceRoleKey || !authorization) {
+  if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+    return json({ error: 'Server configuration is incomplete' }, 503);
+  }
+  if (!authorization) {
     return json({ error: 'Unauthorized' }, 401);
   }
 
@@ -85,6 +88,32 @@ serve(async (req) => {
     return json({ error: 'The free plan does not require checkout' }, 400);
   }
 
+  const { data: existing, error: subscriptionError } = await userClient
+    .from('workspace_subscriptions')
+    .select('provider_customer_id, provider_subscription_id, status, plan_id')
+    .eq('workspace_id', workspaceId)
+    .maybeSingle();
+  if (subscriptionError) {
+    console.error('[billing-checkout] subscription lookup failed:', subscriptionError.code ?? 'unknown');
+    return json({ error: 'Unable to start checkout' }, 500);
+  }
+
+  const existingSubscriptionId =
+    typeof existing?.provider_subscription_id === 'string' ? existing.provider_subscription_id : null;
+  const existingStatus = typeof existing?.status === 'string' ? existing.status : '';
+  const existingCustomerId =
+    typeof existing?.provider_customer_id === 'string' ? existing.provider_customer_id : null;
+  const hasLiveSubscription =
+    Boolean(existingSubscriptionId) &&
+    ['active', 'trialing', 'past_due', 'unpaid', 'paused', 'incomplete'].includes(existingStatus);
+
+  if (hasLiveSubscription) {
+    return json({
+      error: 'У workspace уже есть подписка. Измените или отмените её в разделе управления подпиской.',
+      code: 'subscription_exists',
+    }, 409);
+  }
+
   const stripeSecretKey = Deno.env.get('STRIPE_SECRET_KEY');
   const priceId = Deno.env.get(priceEnvName(planId));
   const appUrl = (Deno.env.get('APP_URL') || '').trim().replace(/\/+$/, '');
@@ -102,6 +131,11 @@ serve(async (req) => {
   params.set('line_items[0][quantity]', '1');
   params.set('success_url', successUrl);
   params.set('cancel_url', cancelUrl);
+  if (existingCustomerId) {
+    // Reuse the Stripe customer so upgrades/retries do not orphan an existing
+    // subscription or create a second billing profile.
+    params.set('customer', existingCustomerId);
+  }
   params.set('client_reference_id', workspaceId);
   params.set('metadata[workspace_id]', workspaceId);
   params.set('metadata[plan_id]', planId);
