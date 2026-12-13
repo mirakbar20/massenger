@@ -32,6 +32,7 @@ export default function WorkspaceBillingScreen() {
   const params = useLocalSearchParams<{ id?: string; checkout?: string }>();
   const activeWorkspaceId = useOrgStore((state) => state.activeWorkspaceId);
   const workspaces = useOrgStore((state) => state.workspaces);
+  const fetchWorkspaces = useOrgStore((state) => state.fetchWorkspaces);
   const workspaceId = typeof params.id === 'string' ? params.id : activeWorkspaceId || '';
   const activeWorkspace = workspaces.find((workspace) => workspace.id === workspaceId);
   const canManageBilling =
@@ -46,6 +47,10 @@ export default function WorkspaceBillingScreen() {
   const awaitingCheckoutReturn = useRef(false);
   const awaitingPortalReturn = useRef(false);
   const checkoutNoticeShown = useRef(false);
+
+  useEffect(() => {
+    void fetchWorkspaces();
+  }, [fetchWorkspaces]);
 
   useEffect(() => {
     if (!workspaceId) return;
