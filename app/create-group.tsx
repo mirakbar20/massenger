@@ -13,6 +13,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useChatStore } from '@/store/useChatStore';
 import { platformAlert } from '@/lib/platformAlert';
 import { uploadChatMedia } from '@/lib/chatMedia';
+import { registerChatMedia } from '@/lib/chatMediaUrl';
 import { canShowOnline, fetchPresence } from '@/lib/presence';
 
 interface Contact {
@@ -172,24 +173,41 @@ export default function CreateGroupScreen() {
       // Create the group chat with a client-generated id
       // (avoiding .select() — RLS blocks the SELECT until the creator is a participant)
       const groupId = randomUUID();
-      let avatarUrl: string | null = null;
-      if (groupAvatar) {
-        const avatarUpload = await uploadChatMedia(groupAvatar, `group_${groupId}.jpg`, 'image/jpeg');
-        if (!avatarUpload.success || !avatarUpload.url) {
-          throw new Error(avatarUpload.error || 'Не удалось загрузить аватар группы.');
-        }
-        avatarUrl = avatarUpload.url;
-      }
 
       // Create the chat and all participant rows atomically on the server.
+      // The avatar is uploaded afterwards because chat media is bound to a
+      // real chat id and the storage trigger verifies membership.
       const { error: groupError } = await supabase.rpc('create_group_chat', {
         p_chat_id: groupId,
         p_name: groupName.trim(),
         p_username: groupUsername && usernameStatus === 'available' ? groupUsername.toLowerCase() : null,
-        p_avatar_url: avatarUrl,
+        p_avatar_url: null,
         p_member_ids: Array.from(selectedContacts),
       });
       if (groupError) throw groupError;
+
+      if (groupAvatar) {
+        const avatarUpload = await uploadChatMedia(
+          groupAvatar,
+          `group_${groupId}.jpg`,
+          'image/jpeg',
+          groupId,
+        );
+        if (avatarUpload.success && avatarUpload.url) {
+          const registered = await registerChatMedia(avatarUpload.url, groupId);
+          if (registered) {
+            const { error: avatarError } = await supabase
+              .from('chats')
+              .update({ avatar_url: avatarUpload.url })
+              .eq('id', groupId);
+            if (avatarError) {
+              console.warn('Group avatar update failed:', avatarError.message);
+            }
+          }
+        } else {
+          console.warn('Group avatar upload failed:', avatarUpload.error);
+        }
+      }
 
       if (isSecret) {
         const { error: encryptionError } = await supabase.rpc('set_chat_encrypted', {

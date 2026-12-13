@@ -8,7 +8,8 @@
 // Security invariants:
 // - the passphrase is never persisted, transmitted or logged;
 // - a fresh random salt and IV are generated for every backup;
-// - restoring never replaces an existing local key unless explicitly allowed.
+// - restoring never replaces an existing local key or a different server
+//   public key unless the caller explicitly confirms it.
 // ============================================================
 
 import { getPrivateKey, savePrivateKey } from './keyStorage';
@@ -16,9 +17,11 @@ import { supabase } from './supabase';
 
 export const KEY_BACKUP_TABLE = 'key_backups';
 export const KEY_BACKUP_VERSION = 1;
-export const KEY_BACKUP_KDF_ITERATIONS = 200_000;
-export const MIN_KEY_BACKUP_PASSPHRASE_LENGTH = 8;
+export const KEY_BACKUP_KDF_ITERATIONS = 600_000;
+export const MIN_KEY_BACKUP_PASSPHRASE_LENGTH = 12;
+export const MIN_KEY_BACKUP_RESTORE_PASSPHRASE_LENGTH = 8;
 
+const MIN_READABLE_KDF_ITERATIONS = 200_000;
 const MAX_KEY_BACKUP_KDF_ITERATIONS = 2_000_000;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
@@ -30,6 +33,7 @@ export type KeyBackupErrorCode =
   | 'NO_LOCAL_KEY'
   | 'NOT_FOUND'
   | 'LOCAL_KEY_EXISTS'
+  | 'SERVER_KEY_CHANGED'
   | 'WRONG_PASSPHRASE'
   | 'INVALID_BACKUP'
   | 'UNSUPPORTED_VERSION'
@@ -115,6 +119,19 @@ function assertPassphrase(passphrase: string): void {
       `The backup passphrase must be at least ${MIN_KEY_BACKUP_PASSPHRASE_LENGTH} characters`,
     );
   }
+  if (/^(.)\1+$/.test(passphrase) || /^(?:password|passphrase|qwerty|123456)/i.test(passphrase)) {
+    throw new KeyBackupError('INVALID_PASSPHRASE', 'The backup passphrase is too predictable');
+  }
+}
+
+function assertRestorePassphrase(passphrase: string): void {
+  // Older backups may have been created with the previous 8-character policy.
+  if (typeof passphrase !== 'string' || passphrase.length < MIN_KEY_BACKUP_RESTORE_PASSPHRASE_LENGTH) {
+    throw new KeyBackupError(
+      'INVALID_PASSPHRASE',
+      `The backup passphrase must be at least ${MIN_KEY_BACKUP_RESTORE_PASSPHRASE_LENGTH} characters`,
+    );
+  }
 }
 
 async function deriveBackupKey(
@@ -127,7 +144,7 @@ async function deriveBackupKey(
   }
   if (
     !Number.isInteger(iterations) ||
-    iterations < KEY_BACKUP_KDF_ITERATIONS ||
+    iterations < MIN_READABLE_KDF_ITERATIONS ||
     iterations > MAX_KEY_BACKUP_KDF_ITERATIONS
   ) {
     throw new KeyBackupError('INVALID_BACKUP', 'Unsupported KDF iteration count');
@@ -246,34 +263,24 @@ function publicKeysMatch(serverKey: string | null, localKey: string): boolean {
   }
 }
 
-// After restoring, the server may already have a different public key (for
-// example the one auto-generated on this new device). Publishing the restored
-// public key is required for future messages to be decryptable here. A failure
-// is reported to the caller instead of silently leaving the account split-brain.
-async function syncPublicKey(userId: string, privateKey: string): Promise<PublicKeyStatus> {
-  const publicKey = derivePublicKeyJwk(privateKey);
-  if (!publicKey) return 'legacy';
-
-  try {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('public_key')
-      .eq('id', userId)
-      .maybeSingle();
-    if (error) return 'sync_failed';
-
-    const serverKey = typeof data?.public_key === 'string' ? data.public_key : null;
-    if (publicKeysMatch(serverKey, publicKey)) return 'unchanged';
-
-    const { error: updateError } = await supabase
-      .from('profiles')
-      .update({ public_key: publicKey })
-      .eq('id', userId);
-    if (updateError) return 'sync_failed';
-    return 'updated';
-  } catch {
-    return 'sync_failed';
+async function readServerPublicKey(userId: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('public_key')
+    .eq('id', userId)
+    .maybeSingle();
+  if (error) {
+    throw new KeyBackupError('STORAGE_ERROR', 'Unable to verify the server public key');
   }
+  return typeof data?.public_key === 'string' ? data.public_key : null;
+}
+
+async function publishPublicKey(userId: string, publicKey: string): Promise<boolean> {
+  const { error } = await supabase
+    .from('profiles')
+    .update({ public_key: publicKey })
+    .eq('id', userId);
+  return !error;
 }
 
 export function formatKeyBackupDate(isoDate: string): string {
@@ -350,10 +357,10 @@ export async function createKeyBackup(
 export async function restoreKeyBackup(
   userId: string,
   passphrase: string,
-  options: { overwrite?: boolean } = {},
+  options: { overwrite?: boolean; allowServerKeyReplacement?: boolean } = {},
 ): Promise<RestoreKeyBackupResult> {
   assertUserId(userId);
-  assertPassphrase(passphrase);
+  assertRestorePassphrase(passphrase);
   if (!isWebCryptoAvailable()) {
     throw new KeyBackupError('UNSUPPORTED', 'WebCrypto is not available on this device');
   }
@@ -384,7 +391,7 @@ export async function restoreKeyBackup(
   const iterations = Number(row.kdf_iterations);
   if (
     !Number.isInteger(iterations) ||
-    iterations < KEY_BACKUP_KDF_ITERATIONS ||
+    iterations < MIN_READABLE_KDF_ITERATIONS ||
     iterations > MAX_KEY_BACKUP_KDF_ITERATIONS
   ) {
     throw new KeyBackupError('INVALID_BACKUP', 'The key backup has an invalid KDF iteration count');
@@ -409,8 +416,30 @@ export async function restoreKeyBackup(
     throw new KeyBackupError('INVALID_BACKUP', 'The key backup is empty');
   }
 
+  const publicKey = derivePublicKeyJwk(privateKey);
+  let serverKey: string | null = null;
+  if (publicKey) {
+    serverKey = await readServerPublicKey(userId);
+    if (
+      serverKey &&
+      !publicKeysMatch(serverKey, publicKey) &&
+      !options.allowServerKeyReplacement
+    ) {
+      throw new KeyBackupError(
+        'SERVER_KEY_CHANGED',
+        'The server already publishes a different encryption key',
+      );
+    }
+  }
+
   await savePrivateKey(userId, privateKey);
-  const publicKeyStatus = await syncPublicKey(userId, privateKey);
+
+  let publicKeyStatus: PublicKeyStatus = 'unchanged';
+  if (!publicKey) {
+    publicKeyStatus = 'legacy';
+  } else if (!serverKey || !publicKeysMatch(serverKey, publicKey)) {
+    publicKeyStatus = (await publishPublicKey(userId, publicKey)) ? 'updated' : 'sync_failed';
+  }
 
   return { info: toInfo(row), publicKeyStatus };
 }

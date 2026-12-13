@@ -32,41 +32,40 @@ export interface UploadPayload {
  */
 export async function uploadChatMedia(
   localUri: string,
-  fileName?: string,
-  mimeType?: string,
-  workspaceId?: string
+  fileName: string | undefined,
+  mimeType: string | undefined,
+  chatId: string
 ): Promise<UploadResult> {
   try {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return { success: false, error: 'Not authenticated' };
+    if (!chatId) return { success: false, error: 'Не указан чат для вложения.' };
 
     const safeName = (fileName || 'attachment')
       .replace(/[^a-zA-Z0-9._-]/g, '_')
       .slice(-120) || 'attachment';
     const name = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeName}`;
-    const path = `${user.id}/${name}`;
+    const path = `${user.id}/${chatId}/${name}`;
 
     // `fetch(file://...)` is not reliable on Android. Supabase's React Native
     // adapter expects an ArrayBuffer, not a Blob constructed from bytes.
     const media = await readLocalMedia(localUri, mimeType);
 
-    if (workspaceId) {
-      const { data: quota, error: quotaError } = await supabase.rpc('check_storage_quota', {
-        p_workspace_id: workspaceId,
-        p_bytes: media.size,
-      });
-      if (quotaError) {
-        return { success: false, error: quotaError.message || 'Не удалось проверить лимит хранилища.' };
-      }
-      const quotaRow = Array.isArray(quota) ? quota[0] : quota;
-      if (quotaRow && quotaRow.allowed === false) {
-        const usedGb = (Number(quotaRow.used_bytes || 0) / (1024 ** 3)).toFixed(2);
-        const limitGb = Number(quotaRow.limit_bytes || 0) / (1024 ** 3);
-        return {
-          success: false,
-          error: `Хранилище workspace заполнено (${usedGb} из ${limitGb.toFixed(2)} ГБ). Обновите тариф.`,
-        };
-      }
+    const { data: quota, error: quotaError } = await supabase.rpc('check_chat_storage_quota', {
+      p_chat_id: chatId,
+      p_bytes: media.size,
+    });
+    if (quotaError) {
+      return { success: false, error: quotaError.message || 'Не удалось проверить лимит хранилища.' };
+    }
+    const quotaRow = Array.isArray(quota) ? quota[0] : quota;
+    if (quotaRow && quotaRow.allowed === false) {
+      const usedGb = (Number(quotaRow.used_bytes || 0) / (1024 ** 3)).toFixed(2);
+      const limitGb = Number(quotaRow.limit_bytes || 0) / (1024 ** 3);
+      return {
+        success: false,
+        error: `Хранилище заполнено (${usedGb} из ${limitGb.toFixed(2)} ГБ). Обновите тариф или освободите место.`,
+      };
     }
 
     const { data, error } = await supabase.storage

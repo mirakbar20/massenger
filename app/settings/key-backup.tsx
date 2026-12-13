@@ -19,6 +19,7 @@ import { getPrivateKey } from '@/lib/keyStorage';
 import {
   KeyBackupError,
   MIN_KEY_BACKUP_PASSPHRASE_LENGTH,
+  MIN_KEY_BACKUP_RESTORE_PASSPHRASE_LENGTH,
   createKeyBackup,
   deleteKeyBackup,
   formatKeyBackupDate,
@@ -42,7 +43,7 @@ function describeKeyBackupError(error: unknown, fallback: string): string {
   if (isKeyBackupError(error)) {
     switch (error.code) {
       case 'INVALID_PASSPHRASE':
-        return `Пароль должен содержать минимум ${MIN_KEY_BACKUP_PASSPHRASE_LENGTH} символов.`;
+        return 'Пароль слишком короткий или слишком простой.';
       case 'NO_LOCAL_KEY':
         return 'На этом устройстве ещё нет ключа шифрования. Откройте любой чат, чтобы приложение создало ключ, и повторите попытку.';
       case 'NOT_FOUND':
@@ -51,6 +52,8 @@ function describeKeyBackupError(error: unknown, fallback: string): string {
         return 'Неверный пароль или повреждённая резервная копия. Проверьте пароль и попробуйте ещё раз.';
       case 'LOCAL_KEY_EXISTS':
         return 'На устройстве уже есть ключ шифрования. Подтвердите замену, чтобы восстановить резервную копию.';
+      case 'SERVER_KEY_CHANGED':
+        return 'На сервере уже опубликован другой ключ. Восстановление остановлено, чтобы не откатить ключ безопасности.';
       case 'INVALID_BACKUP':
         return 'Резервная копия повреждена или имеет неизвестный формат.';
       case 'UNSUPPORTED_VERSION':
@@ -168,12 +171,15 @@ export default function KeyBackupScreen() {
     void performCreate();
   };
 
-  const performRestore = async (overwrite: boolean) => {
+  const performRestore = async (overwrite: boolean, allowServerKeyReplacement = false) => {
     if (!user?.id) return;
     setBusy('restore');
     setNotice(null);
     try {
-      const result = await restoreKeyBackup(user.id, restorePassphrase, { overwrite });
+      const result = await restoreKeyBackup(user.id, restorePassphrase, {
+        overwrite,
+        allowServerKeyReplacement,
+      });
       setRestorePassphrase('');
       await loadState();
       if (result.publicKeyStatus === 'sync_failed') {
@@ -201,6 +207,21 @@ export default function KeyBackupScreen() {
         );
         return;
       }
+      if (isKeyBackupError(error) && error.code === 'SERVER_KEY_CHANGED') {
+        platformAlert(
+          'Ключ на сервере отличается',
+          'Сервер уже публикует другой ключ шифрования. Если заменить его ключом из резервной копии, сообщения, отправленные после ротации ключа, могут стать нечитаемыми. Заменять серверный ключ?',
+          [
+            { text: 'Отмена', style: 'cancel' },
+            {
+              text: 'Заменить серверный ключ',
+              style: 'destructive',
+              onPress: () => { void performRestore(overwrite, true); },
+            },
+          ],
+        );
+        return;
+      }
       setNotice({
         kind: 'error',
         text: describeKeyBackupError(error, 'Не удалось восстановить ключ из резервной копии.'),
@@ -212,10 +233,10 @@ export default function KeyBackupScreen() {
 
   const handleRestore = () => {
     if (!user?.id) return;
-    if (restorePassphrase.length < MIN_KEY_BACKUP_PASSPHRASE_LENGTH) {
+    if (restorePassphrase.length < MIN_KEY_BACKUP_RESTORE_PASSPHRASE_LENGTH) {
       setNotice({
         kind: 'error',
-        text: `Пароль должен содержать минимум ${MIN_KEY_BACKUP_PASSPHRASE_LENGTH} символов.`,
+        text: `Пароль должен содержать минимум ${MIN_KEY_BACKUP_RESTORE_PASSPHRASE_LENGTH} символов.`,
       });
       return;
     }
@@ -485,7 +506,7 @@ export default function KeyBackupScreen() {
                       isPassword
                       value={restorePassphrase}
                       onChangeText={setRestorePassphrase}
-                      placeholder={`Минимум ${MIN_KEY_BACKUP_PASSPHRASE_LENGTH} символов`}
+                      placeholder={`Минимум ${MIN_KEY_BACKUP_RESTORE_PASSPHRASE_LENGTH} символов`}
                       autoCapitalize="none"
                       autoCorrect={false}
                       textContentType="password"
