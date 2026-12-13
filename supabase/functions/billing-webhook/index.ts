@@ -104,6 +104,16 @@ const planIdFromPrice = (subscription: StripeObject): string | null => {
   return match?.[0] ?? null;
 };
 
+const findWorkspaceSubscription = async (admin: AdminClient, workspaceId: string) => {
+  const { data, error } = await admin
+    .from('workspace_subscriptions')
+    .select('provider_subscription_id, status, plan_id')
+    .eq('workspace_id', workspaceId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ?? null;
+};
+
 const findSubscriptionByProviderId = async (admin: AdminClient, providerSubscriptionId: string) => {
   const { data, error } = await admin
     .from('workspace_subscriptions')
@@ -145,6 +155,20 @@ const handleCheckoutCompleted = async (
     return;
   }
   if (!(await planExists(admin, planId))) return;
+
+  const customerId = asId(session.customer);
+  const subscriptionId = asId(session.subscription);
+
+  // A delayed checkout for an old subscription must not overwrite a newer live
+  // subscription that was created by a subsequent checkout.
+  const current = await findWorkspaceSubscription(admin, workspaceId);
+  if (
+    current?.provider_subscription_id &&
+    current.provider_subscription_id !== subscriptionId &&
+    ['active', 'trialing', 'past_due'].includes(current.status)
+  ) {
+    return;
+  }
   if (await isStaleEvent(admin, workspaceId, eventCreated)) return;
 
   const row: Record<string, unknown> = {
@@ -156,8 +180,6 @@ const handleCheckoutCompleted = async (
     updated_at: new Date().toISOString(),
   };
 
-  const customerId = asId(session.customer);
-  const subscriptionId = asId(session.subscription);
   if (customerId) row.provider_customer_id = customerId;
   if (subscriptionId) row.provider_subscription_id = subscriptionId;
 
@@ -263,6 +285,17 @@ const handleSubscriptionEvent = async (
   }
 
   if (!workspaceId) return;
+
+  const current = await findWorkspaceSubscription(admin, workspaceId);
+  if (
+    current?.provider_subscription_id &&
+    current.provider_subscription_id !== subscriptionId &&
+    ['active', 'trialing', 'past_due'].includes(current.status)
+  ) {
+    // Ignore a late event from an old subscription that would otherwise
+    // overwrite the currently billed one.
+    return;
+  }
   if (await isStaleEvent(admin, workspaceId, eventCreated)) return;
 
   const status = mapSubscriptionStatus(subscription.status);
