@@ -70,7 +70,18 @@
       "@config-plugins/react-native-webrtc",
       "expo-status-bar",
       "expo-web-browser",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "buildArchs": ["arm64-v8a", "x86_64"],
+            "extraProguardRules": "-keep class org.webrtc.** { *; }\n-keep class com.oney.WebRTCModule.** { *; }\n-keep class io.livekit.** { *; }\n-keep class livekit.** { *; }\n-keep class com.swmansion.reanimated.** { *; }\n-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod\n-dontwarn org.webrtc.**\n-dontwarn io.livekit.**\n-dontwarn livekit.**"
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

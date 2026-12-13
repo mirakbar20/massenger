@@ -137,6 +137,13 @@ try {
   if ((Test-Path -LiteralPath $notificationSource) -and (Test-Path -LiteralPath $notificationDrawable)) {
     Copy-Item -LiteralPath $notificationSource -Destination (Join-Path $notificationDrawable 'ic_notification.png') -Force
   }
+  # Resource shrinking cannot see the dynamic getIdentifier() lookup inside
+  # react-native-webrtc; keep the notification icon explicitly.
+  $rawResourceDir = Join-Path $projectRoot 'android\app\src\main\res\raw'
+  if (Test-Path -LiteralPath (Join-Path $projectRoot 'android\app\src\main\res')) {
+    New-Item -ItemType Directory -Force -Path $rawResourceDir | Out-Null
+    Set-Content -LiteralPath (Join-Path $rawResourceDir 'keep.xml') -Value '<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@drawable/ic_notification" />'
+  }
 
   # A release build must not use the public debug key. Pass a keystore via
   # MESSENGER_ANDROID_KEYSTORE + MESSENGER_ANDROID_KEYSTORE_PASSWORD +

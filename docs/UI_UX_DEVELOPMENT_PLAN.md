@@ -341,7 +341,7 @@ Progress log (2026-12-13, Step 4b):
 ### Step 5 — Low-end and release performance
 
 - [x] Opaque fallback for blur/glass on low-end/reduced transparency.
-- [ ] Enable R8/resource shrinking and AAB/ABI splits.
+- [x] Enable R8/resource shrinking and arm64/x86_64 ABI builds (AAB remains an EAS production step).
 - [ ] Cache first screen and defer non-critical startup work.
 - [ ] Add performance budgets/telemetry to release checks.
 
@@ -350,6 +350,13 @@ Progress log (2026-12-13, Step 5a):
 - `GlassSurface` and the phone tab bar switch from `BlurView` to an opaque surface on low-end devices, reduced motion, or reduced transparency.
 - Chat input, chat cards, inbox glass and tab bar now share the same fallback behavior.
 - Verified `typecheck`, `export:web`, public smoke 5/5 and authenticated chat/media smoke.
+
+Progress log (2026-12-13, Step 5b):
+- Added `expo-build-properties` with R8 minification, resource shrinking, arm64/x86_64 targets, and keep rules for WebRTC, LiveKit, Reanimated and the media-projection icon.
+- Added `tools:keep` for `@drawable/ic_notification` so resource shrinking cannot remove the foreground-service icon.
+- Rebuilt the signed APK: 107,516,886 bytes (was 119,715,474), SHA-256 `A0CAE19AAC840973C9E75DC6753925DB56291A494C989956CAD8359E09F0EF47`.
+- Verified signature `CN=Messenger QA`, version 1.1.1/code 3, ABIs arm64-v8a + x86_64; `ic_notification` and `FOREGROUND_SERVICE_MEDIA_PROJECTION` remain in the APK; `SYSTEM_ALERT_WINDOW` is absent.
+- AAB output is configured in EAS production but not built locally.
 
 ### Step 6 — Accessibility and polish
 

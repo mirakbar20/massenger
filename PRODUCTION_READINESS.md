@@ -98,12 +98,14 @@ required tables/columns and private buckets.
 
 ### Android QA build (2026-12-13)
 - `build-output/messenger-release.apk`, version 1.1.1 (versionCode 3), ABIs
-  `arm64-v8a` + `x86_64`, 119,715,474 bytes, SHA-256
-  `F5362C757843BEDF622410C452E29DC1FF711657D51DE8513E3126C3CC91CBDD`,
+  `arm64-v8a` + `x86_64`, 107,516,886 bytes, SHA-256
+  `A0CAE19AAC840973C9E75DC6753925DB56291A494C989956CAD8359E09F0EF47`,
   signed with a local QA release key (not a Play key).
 - Fixed release configuration: media-projection foreground-service permission,
   `ic_notification` drawable for react-native-webrtc, `allowBackup=false`,
   blocked `SYSTEM_ALERT_WINDOW`, corrected EAS project ID, ASCII staging root.
+- R8 minification/resource shrinking enabled through `expo-build-properties`;
+  keep rules cover WebRTC, LiveKit, Reanimated and the media-projection icon.
 - `apksigner` verifies v2 with `CN=Messenger QA`; manifest has no
   `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE_MEDIA_PROJECTION` is present.
 - Push is still not testable: `google-services.json`/FCM credentials are
