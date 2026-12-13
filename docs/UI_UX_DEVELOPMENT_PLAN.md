@@ -319,7 +319,8 @@ Progress log (2026-12-13, Step 3b):
 
 - [x] Add thumbnail-first image rendering and cache limits.
 - [x] Paint encrypted placeholders, then decrypt pages in a bounded background pass.
-- [ ] Visible-only decryption, plaintext cache and runtime message trimming.
+- [x] Session-scoped plaintext cache (500 entries) keyed by message revision and user.
+- [ ] Visible-only decryption and runtime message trimming.
 
 Progress log (2026-12-13, Step 4a):
 - Added 480 px Supabase render transforms for image bubbles; full resolution remains available to the viewer.
@@ -328,12 +329,13 @@ Progress log (2026-12-13, Step 4a):
 - Applied `202612120013_fix_storage_upload_meter.sql`; an actual 17,547-byte upload was metered correctly, registered, and rendered via a 480×480 signed transform.
 - Message formatting/decryption is limited to 4 concurrent rows (`MESSAGE_FORMAT_CONCURRENCY`) instead of one large `Promise.all` spike.
 - Verified `typecheck`, 18 tests, authenticated image-message render at 390 px, and `npm run export:web`.
-- Remaining: visible-only lazy decryption/plaintext cache and runtime message trimming.
+- Remaining: visible-only decryption and runtime message trimming.
 
 Progress log (2026-12-13, Step 4b):
 - Fetch, older-page and search-context paths now format encrypted rows as safe placeholders first and paint the list immediately.
 - A background pass decrypts only encrypted rows with 4-way concurrency and patches messages by ID, preserving new messages that arrive during the pass.
 - Added `Message.decryptionPending` for the placeholder state; non-encrypted messages are unchanged.
+- Added a session-scoped plaintext cache (max 500) keyed by user, message ID and revision, so reopening a page avoids re-decrypting unchanged messages.
 - Verified `typecheck`, public smoke 5/5, authenticated chat/media render, and `export:web`.
 
 ### Step 5 — Low-end and release performance

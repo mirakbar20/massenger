@@ -136,6 +136,22 @@ const MESSAGE_PAGE_SIZE = 50;
 const MAX_PERSISTED_MESSAGES_PER_CHAT = 120;
 /** Limit parallel decrypt/format work so a page does not monopolize JS/CPU. */
 const MESSAGE_FORMAT_CONCURRENCY = 4;
+const DECRYPTED_TEXT_CACHE_MAX = 500;
+const decryptedTextCache = new Map<string, string>();
+
+function messageDecryptionCacheKey(record: any, currentUserId: string): string {
+  const revision = record.updated_at || record.edited_at || record.created_at || '';
+  const contentLength = (record.content || record.text || '').length;
+  return `${currentUserId}:${record.id}:${revision}:${contentLength}`;
+}
+
+function rememberDecryptedText(key: string, text: string): void {
+  decryptedTextCache.set(key, text);
+  if (decryptedTextCache.size > DECRYPTED_TEXT_CACHE_MAX) {
+    const oldest = decryptedTextCache.keys().next().value;
+    if (oldest) decryptedTextCache.delete(oldest);
+  }
+}
 
 async function mapWithConcurrency<T, R>(
   items: T[],
@@ -449,8 +465,13 @@ async function formatMessageRecord(
   const parsedMessage = parseMessageRecord(record);
   let text = parsedMessage.text;
   const encrypted = Boolean(record.is_encrypted || looksEncrypted(record.content || record.text || ''));
+  const cacheKey = encrypted ? messageDecryptionCacheKey(record, currentUserId) : null;
+  const cachedText = cacheKey ? decryptedTextCache.get(cacheKey) : undefined;
+  let decryptionSucceeded = false;
 
-  if (encrypted && options?.decrypt === false) {
+  if (encrypted && cachedText !== undefined) {
+    text = cachedText;
+  } else if (encrypted && options?.decrypt === false) {
     text = '🔒 Зашифровано';
   } else if (encrypted) {
     try {
@@ -483,6 +504,7 @@ async function formatMessageRecord(
           }
         }
         if (context && !context.groupKey && keys[0]) context.groupKey = keys[0];
+        decryptionSucceeded = Boolean(decrypted);
         text = decrypted || '🔒 Групповой ключ недоступен на этом устройстве';
       } else if (privateKey) {
         // Для собственного сообщения собеседник — получатель: именно его
@@ -513,15 +535,22 @@ async function formatMessageRecord(
           }
         }
 
-        text = counterpartPublicKey
-          ? await decryptMessage(encryptedData, counterpartPublicKey, privateKey)
-          : '🔒 Не удалось расшифровать';
+        if (counterpartPublicKey) {
+          text = await decryptMessage(encryptedData, counterpartPublicKey, privateKey);
+          decryptionSucceeded = Boolean(text);
+        } else {
+          text = '🔒 Не удалось расшифровать';
+        }
       } else {
         text = '🔒 Не удалось расшифровать';
       }
     } catch {
       text = '🔒 Ошибка расшифровки';
     }
+  }
+
+  if (encrypted && decryptionSucceeded && cacheKey) {
+    rememberDecryptedText(cacheKey, text);
   }
 
   return {
@@ -540,7 +569,10 @@ async function formatMessageRecord(
     editedAt: record.edited_at || undefined,
     clientMessageId: record.client_message_id || undefined,
     isEncrypted: encrypted,
-    decryptionPending: encrypted && options?.decrypt === false ? true : undefined,
+    decryptionPending:
+      encrypted && options?.decrypt === false && cachedText === undefined && !decryptionSucceeded
+        ? true
+        : undefined,
   };
 }
 
